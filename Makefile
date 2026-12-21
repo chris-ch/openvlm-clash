@@ -57,7 +57,7 @@ rows: ## Measure how well image vectors fit the chip's embedding rows (MODEL=int
 chip-model: ## Round Qwen3-VL-2B to the 4-bit weights of the chip (needs openllm-clash next to this project)
 	$(OFFLINE) $(PYTHON) python/chip.py --model data/qwen3-vl-2b --output data/qwen3-vl-2b-chip/weights.safetensors
 
-chip-describe: ## Ask Qwen3-VL-2B about one image as on the chip, after `make chip-model` (IMAGE= QUESTION=)
+chip-describe: ## Ask Qwen3-VL-2B about one image as on the planned board, after `make chip-model` (IMAGE= QUESTION=)
 	$(OFFLINE) $(PYTHON) python/describe.py --model data/qwen3-vl-2b --chip data/qwen3-vl-2b-chip/weights.safetensors --image "$(IMAGE)" --question "$(QUESTION)"
 
 chip-scenes: ## Describe the 50 general scenes with Qwen3-VL-2B as on the chip (ARGS="--encoder8 128")

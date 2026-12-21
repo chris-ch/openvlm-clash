@@ -374,6 +374,12 @@ The weights stay in 8 bits; only the activations change.
 - **How it was judged:** by Claude. The two new versions were shuffled and judged before looking up which was which. The comparison with the 20 is not
   blind, and those were judged on another occasion, perhaps less strictly.
 
+`make chip-describe` uses this format since 2026-12-21 (a scale for every 128 values), so it answers as the planned board would. The three private photos above
+were described before that, with the encoder in 16 bits.
+
+**Checked:** in groups of 8 images, as in the test, it repeats the stored descriptions word for word (16 of 16). One image at a time, all 8 tried were worded
+differently: the graphics card then rounds the last digits differently. So part of the difference between two runs of the 50 scenes is such chance.
+
 ## How often can the board look?
 
 2026-12-21. The device does not have to follow a video. It takes a picture, describes it, and takes the next one. **The sampling period follows from
@@ -398,6 +404,35 @@ the processing time**, not the other way round. **Estimates only:** nothing has 
 - **Good for slow changes:** progress of a building site, how full a car park, shelf or container is, snow, water, plants, a searchable diary of a place.
   **Not for** short events, intruders or fire alarms.
 - **A long period solves speed, not mistakes.** The false alarms of the first test remain, and an unchanged scene can give the same mistake every time.
+
+## Would another open model improve our chances?
+
+2026-12-21. Looked up in the model cards on Hugging Face. **Nothing here was run by us**; sizes and times are estimates.
+
+**Same kind of model as today, larger: Qwen3-VL-4B.** Scores without thinking, from the [Qwen3-VL report](https://arxiv.org/abs/2511.21631):
+RealWorldQA 70.9 against 63.9 for the 2B, HallusionBench 57.6 against 51.4.
+
+- **Same building blocks and the same image encoder**, but 2,560 wide instead of 2,048, and 36 layers instead of 28. The chip would have to be built for
+  these sizes; whether it still fits the FPGA is **not checked**.
+- **Memory:** 4.0 billion weights in the language part, 2.1 GB in 4 bits with scales. With the encoder in 8 bits and the KV cache about 2.7 to 2.9 GB of the 4 GB.
+  Tight; openllm-clash reserves 2 GB today.
+- **Speed:** 2.3 times as many weights to read for every token. With 256 vectors and the encoder on the ARM processor 36 to 61 s, so a period of 45 to 75 s.
+  That is inside the target of 2 minutes.
+
+**Newer models.** All in one table, measured by [Liquid AI](https://huggingface.co/LiquidAI/LFM3-VL-2B), who make one of them. The Qwen3.5 scores
+are probably with thinking; Qwen's own card gives the 2B 71.2 and 51.3 [without](https://huggingface.co/Qwen/Qwen3.5-2B).
+
+| | RealWorldQA | HallusionBench | On our chip |
+| --- | --- | --- | --- |
+| Qwen3.5-4B | 81.0 | 66.2 | 24 of 32 layers use linear attention: new hardware |
+| Qwen3.5-2B | 75.7 | 61.1 | 18 of 24 layers use linear attention: new hardware |
+| LFM3-VL-2B (October 2026) | 79.3, without thinking 73.1 | 65.6, without thinking 52.5 | 13 of 24 layers are convolutions: new hardware. Own licence |
+| MiniCPM-V 4.7 1B | 68.2 | 53.6 | As Qwen3.5 |
+| Gemma 4 E2B | 61.2 | 56.7 | Other structure, and weaker |
+| InternVL3.5-4B | 67.8 | 58.0 | No better than Qwen3-VL-2B on our 50 scenes |
+
+- Scores from different tables cannot be compared: Qwen3-VL-2B has 63.9 in its report and 69.5 in the Qwen3.5 card.
+- **Proposed:** test Qwen3-VL-4B on the 50 scenes, and Qwen3.5-4B to see whether new hardware would be worth it.
 
 ## Which device could analyse any image?
 

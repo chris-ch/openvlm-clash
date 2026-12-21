@@ -124,9 +124,11 @@ def main() -> None:
     describer = Describer(arguments.model)
     loading_seconds = time.perf_counter() - start
     if arguments.chip:
-        from chip import apply_formats  # needs openllm-clash
+        from chip import apply_formats, round_encoder_activations, round_encoder_weights  # needs openllm-clash
 
         apply_formats(describer.model, arguments.chip)
+        round_encoder_weights(describer.model)
+        round_encoder_activations(describer.model, 128)  # the format proposed for the ARM processor
         print(describer.ask_all([image], arguments.question)[0])
         return
     describer.ask(image, arguments.question, arguments.tiles, max_new_tokens=2)  # the first run is slower: not counted
