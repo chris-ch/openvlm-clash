@@ -24,6 +24,9 @@ IMAGE    := data/images/trial-01.jpg
 QUESTION := Describe this image in two or three sentences.
 TILES    := 1
 
+# For `make hardware-size`: clocks to try, at the same time.
+MHZ := 300 250
+
 # For `make compare`: trial (to tune the questions) or test (the images that count).
 SET := trial
 
@@ -32,7 +35,7 @@ unexport VIRTUAL_ENV
 
 .DEFAULT_GOAL := help
 .PHONY: help setup setup-tests setup-4b setup-qwen35 describe compare scenes rows chip-model chip-describe chip-scenes chip-causes chip-compare \
-        chip35-model chip35-scenes chip35-state
+        chip35-model chip35-scenes chip35-state hardware-test hardware-size state-vectors
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' Makefile
@@ -86,8 +89,18 @@ chip35-model: ## Round Qwen3.5-4B to 4-bit weights for new hardware (needs openl
 	$(OFFLINE) $(PYTHON) python/chip35.py --model data/qwen3.5-4b --output $(CHIP35) --examples
 	$(OFFLINE) $(PYTHON) python/chip35.py --model data/qwen3.5-4b --output $(CHIP35)
 
-chip35-state: ## How many bits does the state of Qwen3.5-4B need? (after chip35-scenes)
-	$(OFFLINE) $(PYTHON) python/chip35.py --model data/qwen3.5-4b --output $(CHIP35) --state
+chip35-state: ## How many bits does the state of Qwen3.5-4B need? (after chip35-scenes; ARGS="16 unit")
+	$(OFFLINE) $(PYTHON) python/chip35.py --model data/qwen3.5-4b --output $(CHIP35) --state $(ARGS)
 
 chip35-scenes: ## Describe the 50 general scenes with Qwen3.5-4B in small numbers (ARGS=--check|--batch)
 	$(OFFLINE) $(PYTHON) python/scenes.py --model data/qwen3.5-4b --chip35 $(CHIP35) $(ARGS)
+
+state-vectors: ## Write the test vectors for the state unit, from the integers in python/state.py
+	$(PYTHON) python/state_vectors.py
+
+hardware-test: ## Test the state unit against those vectors (Haskell/Clash, in the container of openllm-clash)
+	tools/container.sh cabal test openvlm-test --test-show-details=direct $(ARGS)
+
+hardware-size: ## Size and speed of the state unit on the KR260, needs Vivado (MHZ="300 250")
+	tools/container.sh ./synth.sh
+	tools/synth-unit.sh $(MHZ)

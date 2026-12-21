@@ -24,7 +24,7 @@ runs Qwen3-1.7B on that board in simulation. Everything below was measured on a 
 - **The chip would need small changes** to accept images, judging from its code, and one large one: the image encoder.
 - **Larger models:** of two with 4 billion parameters, Qwen3-VL-4B was hardly better than the 2B (20 against 23 descriptions with a mistake, judged together). Qwen3.5-4B was
   clearly better (14, twice), but needs a kind of layer that the chip does not have. The smaller Qwen3.5-2B had 20.
-  In simulated 4-bit weights and 8-bit values Qwen3.5-4B shows no visible loss. On paper, new hardware for it fits the KR260 and needs 35 to 65 s per image. Models above that do not fit the 4 GB of the board; we did not test them.
+  In simulated 4-bit weights and 8-bit values Qwen3.5-4B shows no visible loss. On paper, new hardware for it fits the KR260 and needs 35 to 65 s per image. Its least certain part is [built and tested](doc/state-unit.md) in simulation and fits easily. Models above that do not fit the 4 GB of the board; we did not test them.
 
 The tests are small, and the descriptions were judged by an AI assistant; see the results for the limits. All tests can be repeated with `make`.
 
@@ -32,6 +32,7 @@ The tests are small, and the descriptions were judged by an AI assistant; see th
 | --- | --- |
 | [Plan](doc/plan.md) | Steps, and what decides whether to go on |
 | [Results](doc/results.md) | Findings, measurements and decisions |
+| [State unit](doc/state-unit.md) | Hardware for the linear attention of Qwen3.5: arithmetic and order of work |
 | [Start prompt](doc/start-prompt.md) | How to take over in a new Claude Code session |
 
 ## Try it
@@ -45,7 +46,7 @@ make describe IMAGE=~/photo.jpg QUESTION="Is there a person?"
 The answers come from Qwen3-VL-2B, at the image's own resolution. In our test 14 of 50 descriptions still contained a mistake. To repeat the tests, `make setup-tests` downloads the
 other models; the test images have to be fetched from the links in `images/`.
 
-Run `make` to list the commands. The Python parts need [uv](https://docs.astral.sh/uv/) and an NVIDIA GPU with 8 GB.
+Run `make` to list the commands. The hardware tests (`make hardware-test`) also need Docker and openllm-clash next to this project. The Python parts need [uv](https://docs.astral.sh/uv/) and an NVIDIA GPU with 8 GB.
 
 ## Licence
 

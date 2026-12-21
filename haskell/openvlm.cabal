@@ -1,0 +1,91 @@
+cabal-version:  3.4
+
+name:           openvlm
+version:        0.1.0.0
+synopsis:       Hardware for the linear attention of Qwen3.5
+license:        MIT
+build-type:     Simple
+
+-- package-wide defaults
+common project-defaults
+  default-language: Haskell2010
+  default-extensions:
+    AllowAmbiguousTypes
+    BangPatterns
+    DataKinds
+    DeriveAnyClass
+    DeriveGeneric
+    DerivingVia
+    DoAndIfThenElse
+    FlexibleContexts
+    FlexibleInstances
+    GeneralizedNewtypeDeriving
+    ImplicitParams
+    InstanceSigs
+    KindSignatures
+    LambdaCase
+    MonoLocalBinds
+    MultiWayIf
+    NamedFieldPuns
+    NoImplicitPrelude
+    NoStarIsType
+    NumericUnderscores
+    OverloadedStrings
+    RecordWildCards
+    ScopedTypeVariables
+    TemplateHaskell
+    TupleSections
+    TypeApplications
+    TypeFamilies
+    TypeOperators
+    UndecidableInstances
+  ghc-options:
+    -Wall
+    -Wcompat
+    -Widentities
+    -Wincomplete-record-updates
+    -Wincomplete-uni-patterns
+    -Wmissing-export-lists
+    -Wmissing-home-modules
+    -Wpartial-fields
+    -Wredundant-constraints
+    -O2
+    -haddock
+
+library
+  import: project-defaults
+  exposed-modules:
+      OpenVLM.State.Combiner
+      OpenVLM.State.Format
+      OpenVLM.State.Rows
+      OpenVLM.State.Tile
+      OpenVLM.State.Unit
+  hs-source-dirs:
+      src
+  -- Clash needs clash-lib to write attributes into the Verilog.
+  build-depends:
+      base
+    , clash-lib
+    , clash-prelude
+    , openllm
+  build-tool-depends:
+      clash-ghc:clash
+
+test-suite openvlm-test
+  import: project-defaults
+  type: exitcode-stdio-1.0
+  main-is: Spec.hs
+  other-modules:
+      OpenVLM.StateSpec
+  hs-source-dirs:
+      test
+  build-depends:
+      base
+    , clash-prelude
+    , hspec
+    , openvlm
+  ghc-options:
+    -threaded
+    -rtsopts
+    "-with-rtsopts=-N6"
+    -main-is Spec.main

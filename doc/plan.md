@@ -13,7 +13,8 @@ any hardware:
 - [x] How many bits does the state of the linear attention need? 12 are enough, 8 are not. Proposed: 16, see [results](results.md#how-many-bits-does-the-state-need)
 - [x] Estimate the size of the new hardware on the FPGA: about half of the LUTs and two thirds of the DSPs and block RAMs, on paper, see
       [results](results.md#how-large-would-the-hardware-for-qwen35-4b-be)
-- [ ] Build the state unit alone in Clash and place it with Vivado, to check the estimate. Needs no board
+- [x] Build the state unit alone in Clash and place it with Vivado: 7,526 LUTs instead of the estimated 12,000, 300 MHz, see
+      [results](results.md#the-state-unit-built-and-measured)
 
 The list below was written for Qwen3-VL-2B.
 

@@ -29,9 +29,11 @@ from transformers.models.qwen3_5 import modeling_qwen3_5 as library
 from chip import DAMPING, VECTORS, Stop, as_rows, examples, round_encoder_activations, round_encoder_weights
 from chip import encode_scales, gptq, inverse_factor, quantize_groups, round_blocks  # from openllm-clash
 from rows import GROUP
+import state as integer
 
 ROWS = 8192  # of the embedding table at a time
-STATE_BITS = (24, 16, 12, 10, 8)  # compared by --state
+INTEGERS = "unit"  # the state as the state unit in haskell/ calculates it
+STATE_BITS = (24, 16, 12, 10, 8, INTEGERS)  # compared by --state
 TRANSITION = (("mlp.gate_proj", "mlp.up_proj"), ("mlp.down_proj",))
 # Matrices in one entry see the same input. Each entry is calibrated with the earlier ones already rounded.
 STAGES = {
@@ -101,6 +103,28 @@ class State:
                 state = round_blocks(state, 0, self.bits)
             results.append((q[..., None, :] @ state).squeeze(-2))
         return torch.stack(results, 1).to(torch.bfloat16), state if output_final_state else None
+
+
+class IntegerState:
+    """The same rule in plain integers, as the state unit in haskell/ calculates it."""
+
+    def __init__(self) -> None:
+        self.calls, self.sample = 0, []
+
+    def __call__(self, query, key, value, g, beta, initial_state=None, output_final_state=False, **_):
+        self.calls += 1
+        repeats = value.shape[2] // key.shape[2]
+        query, key = (x.repeat_interleave(repeats, 2) for x in (query, key))
+        assert initial_state is None and not output_final_state, "only for whole texts, as in --state"
+        table = integer.Table(value.shape[0] * value.shape[2], value.device)
+        results = []
+        for inputs in zip(*(x.unbind(1) for x in (query, key, value, beta, g.float().exp())), strict=True):
+            given = integer.token(*(x.flatten(0, 1) for x in inputs))
+            results.append(integer.step(table, given))
+            if self.calls == 12 and len(results) <= 24:  # one table of a layer in the middle, for the test of the hardware
+                self.sample.append({name: tuple(y[5:6].cpu() for y in x) if isinstance(x, tuple) else x[5:6].cpu() for name, x in given.items()})
+        result = torch.stack(results, 1).unflatten(0, (value.shape[0], value.shape[2])).movedim(2, 1)
+        return (result / 2**16).to(torch.bfloat16), None
 
 
 def use_state(state: State) -> None:
@@ -232,7 +256,7 @@ def quantise(model, inputs: list[dict[str, torch.Tensor]]) -> dict[str, torch.Te
     return result
 
 
-def compare_states(folder: Path, weights: Path) -> None:
+def compare_states(folder: Path, weights: Path, settings: list) -> None:
     """How much do fewer bits in the state change the predictions? All else is rounded in every case.
 
     Any small change flips roundings elsewhere and moves the predictions. 24 bits, practically exact, show how much.
@@ -252,29 +276,31 @@ def compare_states(folder: Path, weights: Path) -> None:
         return (expected.exp() * (expected - found)).sum(-1).mean().item()
 
     model = loaded(folder, weights)
-    exact, to_original, same = [], {bits: [] for bits in STATE_BITS}, {bits: 0 for bits in STATE_BITS}
-    to_exact: dict[int, list] = {bits: [] for bits in STATE_BITS}
+    exact, to_original, same = [], {bits: [] for bits in settings}, {bits: 0 for bits in settings}
+    to_exact: dict[int, list] = {bits: [] for bits in settings}
     for text, first in zip(texts, original, strict=True):
         first = first.cuda().float()
         use_state(State(None))
         expected = predictions(model, *text)
         exact.append(distance(first, expected))
-        for bits in STATE_BITS:
-            state = State(bits)
+        for bits in settings:
+            state = IntegerState() if bits == INTEGERS else State(bits)
             use_state(state)
             found = predictions(model, *text)
             assert state.calls == 24, state.calls
             to_exact[bits].append(distance(expected, found))
             to_original[bits].append(distance(first, found))
+            if bits == INTEGERS and text is texts[0]:
+                torch.save(state.sample, "data/results/state-tokens.pt")
             same[bits] += (first.argmax(-1) == found.argmax(-1)).sum().item()
     count, before = sum(len(part) for part in original), torch.tensor(exact)
     print(f"{len(texts)} scenes, {count} words or parts of words")
     print(f"State not rounded: distance {before.mean():.4f} from the unrounded model")
     print(f"{'bits':>4}{'from unrounded state':>22}{'from unrounded model':>22}{'more':>9}{'+-':>8}{'same first choice':>19}")
-    for bits in STATE_BITS:
+    for bits in settings:
         found = torch.tensor(to_original[bits])
         more = found - before
-        print(f"{bits:4}{torch.tensor(to_exact[bits]).mean():22.4f}{found.mean():22.4f}{more.mean():9.4f}"
+        print(f"{bits:>4}{torch.tensor(to_exact[bits]).mean():22.4f}{found.mean():22.4f}{more.mean():9.4f}"
               f"{more.std() / len(more) ** 0.5:8.4f}{100 * same[bits] / count:18.1f}%")
     print("distance: Kullback-Leibler divergence; more: than with a state that is not rounded.")
 
@@ -284,13 +310,14 @@ def main() -> None:
     parser.add_argument("--model", type=Path, required=True, help="folder of the unchanged model")
     parser.add_argument("--output", type=Path, required=True, help="file for the 4-bit weights")
     parser.add_argument("--examples", action="store_true", help="only write the example answers, with the weights in 8 bits")
-    parser.add_argument("--state", action="store_true", help="instead, compare the state in fewer bits")
+    parser.add_argument("--state", nargs="*", type=lambda x: x if x == INTEGERS else int(x),
+                        help=f"instead, compare the state in fewer bits, or \"{INTEGERS}\"; without a list: {STATE_BITS}")
     arguments = parser.parse_args()
     logging.set_verbosity_error()
     logging.disable_progress_bar()
 
-    if arguments.state:
-        compare_states(arguments.model, arguments.output)
+    if arguments.state is not None:
+        compare_states(arguments.model, arguments.output, arguments.state or list(STATE_BITS))
         return
     processor = AutoProcessor.from_pretrained(arguments.model, local_files_only=True)
     saved = arguments.output.with_name("examples.json")

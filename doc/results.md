@@ -23,6 +23,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-21 | Image encoder: 8-bit weights, and 8-bit activations with a scale for every 128 values (proposed) | As good as 16-bit activations in our test. It misses the limit by 2 descriptions, so quality has to be checked on the pictures of the real use |
 | 2026-12-21 | A 4B model is worth it if it has at least 7 fewer descriptions with a mistake than Qwen3-VL-2B, judged shuffled together, and at least 46 questions right | Fixed before the run. Smaller differences are within chance |
 | 2026-12-21 | Qwen3.5-4B is the model to aim for (proposed) | 14 descriptions with a mistake against 23 and 24, in two runs. It fits the memory, but needs new hardware |
+| 2026-12-21 | **Stay with Qwen3.5-4B** | Decided by the user, after a look at other architectures. Moondream 3.1 (9 billion weights, 2 billion used for each word) does not fit 4 GB; no good small model with ternary weights or diffusion was found. LFM3-VL-2B would fit, perhaps 10 s faster (estimate), but was not tested |
 | 2026-12-21 | Qwen3.5-4B survives small numbers if it has at most 3 more descriptions with a mistake than the unrounded model, judged shuffled together, and at least 46 questions right | Fixed before the run |
 | 2026-12-21 | The state gets the fewest bits that change the predictions by at most 0.01 (KL distance, mean of the 50 scenes), and that then pass a shuffled reading: at most 3 more descriptions with a mistake than with 16 bits, at least 46 questions right | Fixed before the run |
 | 2026-12-21 | Corrected rule for the state: the fewest bits whose distance from the *unrounded model* is at most 0.01 larger than with an unrounded state; the reading stays as above | The first rule could not work: it measured 0.047 even for 16 bits. Changed after that first run, but before the new one, see [the state](#how-many-bits-does-the-state-need) |
@@ -593,7 +594,43 @@ Time, from the same assumptions (16 GB/s of memory, 128 weights per cycle):
   estimated before, and well within 2 minutes.
 - **The image encoder is the largest uncertainty**, not the new hardware. It has never been timed on the ARM processor.
 - **Not included:** time in which the ARM processor and Linux use the same memory, and the power.
-- **To make this firmer:** build the state unit alone and place it on the FPGA in Vivado. That needs no board.
+- **To make this firmer:** build the state unit alone and place it on the FPGA in Vivado. That needs no board. *Done in the next section.*
+
+### The state unit, built and measured
+
+2026-12-21. The largest and least certain part of the estimate above, written in Clash ([`haskell/`](../haskell), arithmetic in [state-unit.md](state-unit.md)) and placed alone on the FPGA of
+the KR260 with Vivado, without a board: `make hardware-size`, about 6 minutes. 32 values per cycle, up to four tokens per pass, state in 16 bits, two banks of 8 tables.
+
+| | Estimate | **After place and route** | Share of the KR260 |
+| --- | --- | --- | --- |
+| LUTs | 12,000 | **7,526** | 6.4% |
+| Registers | | 11,852 | 5.1% |
+| DSPs | 165 | **136** | 11% |
+| Block RAMs | 2 | 2.5 | 2% |
+| UltraRAMs | 16 | 16 | 25% |
+| Clock | 250 MHz needed | **300 MHz met**, 0.24 ns to spare | |
+| One table, four tokens | 2,660 cycles | **4,055 cycles** in simulation | |
+
+- **Smaller than estimated**, because no lane shifts anything: rows with different exponents are aligned through the one factor that all lanes share. The eight tiles with the 32 lanes need only
+  2,000 LUTs together.
+- **Slower than estimated:** preparing the exponents and the change is not overlapped with the sweeps yet. For all 24 layers that is 12.5 ms per pass of four tokens instead of 8, so 143 ms instead
+  of 139 per pass. It does not change the time for an image visibly.
+- **Bit-exact:** the simulated hardware gives the same results, exponents and values as the integers in Python, for 7 made-up cases and one from the real model (24 tokens of one table), each with four tokens per pass and in passes of 1, 2 and 3 tokens, while
+  the other bank is being loaded (`make hardware-test`). Six faults added on purpose were all caught; one only after a case with a fast-fading state was added.
+- **A weakness found on the way:** at first both banks shared one memory for the exponents, so loading one bank could have lost results of the other. Each has its own now.
+- **On the real model:** the unit's integers, simulated in Python on the 50 descriptions (`make chip35-state ARGS="16 unit"`, about 10 minutes), are as good as an exact state: the distance from the
+  unrounded model changes by -0.0002 ± 0.005, where 0.01 is allowed. The descriptions written with it were not judged by reading.
+- **Not included:** the factors a, b and n, the short convolution, and loading the tables from the board's memory.
+
+The estimate for the complete hardware, with the measured numbers for this unit. **Still an estimate:** the other additions are not built.
+
+| | LUTs | DSPs | Block RAMs | UltraRAMs |
+| --- | --- | --- | --- | --- |
+| Total | about 56,000 | about 770 | about 93 | about 33 |
+| Share of the KR260 | 48% | 62% | 65% | 52% |
+
+- **Placed alone, a block is easier than in a full chip.** The 300 MHz leave room for the 250 MHz that are needed.
+- **What is left as a risk:** block RAM, and the image encoder on the ARM processor, which has never been timed.
 
 ## Which device could analyse any image?
 
