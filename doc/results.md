@@ -28,6 +28,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-21 | The state gets the fewest bits that change the predictions by at most 0.01 (KL distance, mean of the 50 scenes), and that then pass a shuffled reading: at most 3 more descriptions with a mistake than with 16 bits, at least 46 questions right | Fixed before the run |
 | 2026-12-21 | Corrected rule for the state: the fewest bits whose distance from the *unrounded model* is at most 0.01 larger than with an unrounded state; the reading stays as above | The first rule could not work: it measured 0.047 even for 16 bits. Changed after that first run, but before the new one, see [the state](#how-many-bits-does-the-state-need) |
 | 2026-12-21 | State of the linear attention in 16 bits (proposed) | 12 bits pass too, but save almost no time; 8 bits fail |
+| 2026-12-21 | **The image encoder goes on the FPGA, and as much as possible of the rest too** | Decided by the user, against the proposal to start with the ARM processor. It fits on paper and saves 6 to 33 s per picture (estimate); the price is a second kind of layer to design and test, see [the encoder on the FPGA](#what-would-the-image-encoder-need-on-the-fpga) |
 | 2026-12-21 | Not Qwen3-VL-4B (proposed) | 3 fewer descriptions with a mistake where 7 were required, see [the test](#two-4b-models-on-the-50-scenes) |
 | 2026-12-21 | **New hardware is fine;** the vision device does not have to use the same chip design as openllm-clash | Decided by the user. Reuse is welcome, not required. A different kind of layer is a cost, not a reason to exclude a model |
 | 2026-12-21 | The sampling period follows from the processing time; 2 minutes is good enough for some uses | Decided by the user, see [how often](#how-often-can-the-board-look) |
@@ -406,6 +407,8 @@ the processing time**, not the other way round. **Estimates only:** nothing has 
 - **How it is calculated:** encoder on the ARM processor 15 to 40 s for 256 vectors, growing with the number of multiplications; on the chip 2.4 s growing with
   the vectors, plus 0.6 to 1.6 s for attention growing with their square. Then 15 ms for each vector and for 30 tokens of question, and 80 words or parts of
   words of answer at 62 ms. This is more careful than the "one to two minutes at best" guessed before for full detail on the chip.
+- **Correction, later on 2026-12-21:** the times with the encoder on the chip are too low; with 8-bit weights it takes 7 to 9 s for 256 vectors, not 3 to 4, see
+  [the encoder on the FPGA](#what-would-the-image-encoder-need-on-the-fpga).
 - **A period of 2 minutes** (720 pictures a day) is enough for 256 vectors with the encoder on the ARM processor, so **without the largest hardware job**. For
   512 vectors it just misses the 20% margin.
 - **What a period means:** something that lasts shorter than the period can be missed. With 2 minutes, something visible for 30 s is caught about one time in
@@ -631,6 +634,66 @@ The estimate for the complete hardware, with the measured numbers for this unit.
 
 - **Placed alone, a block is easier than in a full chip.** The 300 MHz leave room for the 250 MHz that are needed.
 - **What is left as a risk:** block RAM, and the image encoder on the ARM processor, which has never been timed.
+
+### What would the image encoder need on the FPGA?
+
+2026-12-21. **An estimate on paper; nothing was designed or built, and the encoder has not been timed on an ARM processor.** Only the number of weights is counted, from the model's files. Picture of
+512 × 512, so 1,024 patches and 256 image vectors; 8-bit weights and values, the format that was tested; 250 MHz and 16 GB/s of memory, as for the language part.
+
+**The work**
+
+| | Weights | Multiplications |
+| --- | --- | --- |
+| 24 layers, matrices | 302 million | 310 billion |
+| 24 layers, attention of every patch to every patch | | 52 billion |
+| Patches in, and joining 4 patches to one image vector | 29 million | 9 billion |
+| **Total** (and 2 million learned positions) | **334 million** | **about 370 billion** |
+
+This is as much as about 88 tokens of the language part.
+
+**The time on the FPGA**, on the engine that the language part has anyway
+
+| | 8-bit weights | 4-bit weights, quality not tested |
+| --- | --- | --- |
+| Matrices: 256 passes of 4 patches | 5.0 s | 2.5 s |
+| Attention | 0.8 to 1.6 s | 0.8 to 1.6 s |
+| Vector work (norms, GELU, rotation, sums, rounding), 4 values per cycle | 0.8 s | 0.8 s |
+| **Total, up to 20% added for waiting** | **7 to 9 s** | **4 to 6 s** |
+
+- **Correction:** the 3 to 4 s used [before](#speed-and-memory-on-the-kr260) were too low. They assumed 4-bit weights, which were never tested for the encoder, and left out the vector work.
+- **Keeping weights on the chip for more patches does not help:** with 8-bit weights the multipliers are as busy as the memory. Doubling the multipliers as well would save about 2.5 s, but takes some 270 DSPs more
+  (about 85% of the FPGA's) and further block RAM. Not worth it.
+
+**The time saved**
+
+| Image vectors | Language part | Encoder on ARM | Encoder on FPGA | One picture, ARM | One picture, FPGA |
+| --- | --- | --- | --- | --- | --- |
+| 256 | 20 to 25 s | 15 to 40 s | 7 to 9 s | 35 to 65 s | **27 to 34 s** |
+| 512 | 30 to 34 s | 34 to 91 s | 15 to 22 s | 64 to 125 s | **45 to 56 s** |
+| 1,296 (full detail) | 58 to 62 s | 119 to 317 s | 50 to 85 s | 3 to 6.5 min | **about 2 to 2.5 min** |
+
+- **At 256 vectors** it saves between 6 and 33 s. The width of that range comes almost only from the ARM processor.
+- **The ARM processor cannot be much faster than 15 s:** four cores at 1.33 GHz with 8 multiplications per cycle each would need 9 s at their theoretical best, which real programs do not reach.
+  The 8 per cycle are our assumption for this older core (Cortex-A53), not a measurement.
+
+**The extra hardware**, on top of the complete estimate [above](#the-state-unit-built-and-measured)
+
+| | LUTs | DSPs | Block RAMs |
+| --- | --- | --- | --- |
+| Language part, from above | 56,000 | 770 | 93 |
+| 8-bit weights for 4 patches at once, with a scale per row and for every 128 inputs | 2,000 | 8 | 0 |
+| LayerNorm (subtracts the mean), GELU, biases | 1,800 | 4 | 2 |
+| Attention in both directions, 16 heads of 64, rotation in two directions, 4 more exponentials | 2,500 | 8 | 4 |
+| Patches in, image vectors out, order of work | 2,500 | 0 | 2 |
+| **Total** | **about 65,000** | **about 790** | **about 101** |
+| Share of the KR260 | 55% | 63% | 70% |
+
+- **The additions are small in area**, because the engine can already multiply 8 by 8 bits for its attention. UltraRAM stays at 33 (52%).
+- **They are not small in effort:** a second kind of layer, with its own order of work, integer rules and tests. Block RAM and the clock get tighter.
+- **Left to software:** cutting the picture into patches, and stretching the learned positions to its size.
+
+**Proposed at first:** keep the encoder on the ARM processor, because 35 to 65 s fits the period of 2 minutes. **Decided by the user instead: on the FPGA**, with as much of the rest as possible.
+The time on an ARM processor is then only a comparison, no longer a condition.
 
 ## Which device could analyse any image?
 
