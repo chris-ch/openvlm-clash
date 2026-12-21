@@ -7,12 +7,13 @@
 Take a picture, describe it, take the next one. No cloud, no video, no alarms. Model: Qwen3-VL-2B in the chip's formats, 256 image vectors.
 
 - [ ] openllm-clash runs on the real board
-- [ ] Find a number format for the image encoder that passes on the laptop. Plain 8 bits does not: 29 descriptions with a mistake, 23 allowed, see
-      [results](results.md#the-image-encoder-in-8-bits). First to try: 8-bit weights with finer activations
+- [x] Number format for the image encoder: 8 bits, with a scale for every 128 values. 25 descriptions with a mistake where 23 were allowed; finer
+      values do not help further, see [results](results.md#with-finer-values-in-the-encoder)
 - [ ] Measure the image encoder on the ARM processor. All periods depend on this number, today an estimate of 15 to 40 s
 - [ ] Agree with openllm-clash on the changes: image vectors as input, and a step that adds rows after the first three layers
 - [ ] Set the sampling period from the measured time, by the [rule](results.md#how-often-can-the-board-look). First target: 2 minutes
-- [ ] Choose one use with slow changes, and test it on its own pictures with limits agreed before
+- [ ] Choose one use with slow changes, and test it on its own pictures with limits agreed before. Include the 8-bit image
+      encoder, with more than 50 pictures if possible
 - [ ] Only if a use needs it: the image encoder on the chip, for shorter periods or more detail
 
 The steps below are the history of the first question.

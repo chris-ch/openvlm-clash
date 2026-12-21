@@ -97,22 +97,34 @@ def round_encoder_weights(model) -> None:
 
 
 def encoder_attention(module, query, key, value, attention_mask, **options):
-    rounded = (round_blocks(vectors, 0) for vectors in (query, key, value))
-    return sdpa_attention_forward(module, *rounded, attention_mask, **options)
+    if module.block is not None:
+        query, key, value = (round_blocks(vectors, module.block) for vectors in (query, key, value))
+    return sdpa_attention_forward(module, query, key, value, attention_mask, **options)
 
 
 ALL_ATTENTION_FUNCTIONS.register("int8-encoder", encoder_attention)
 
 
-def round_encoder_activations(model) -> None:
-    """INT8 for the input of every matrix in the image encoder and for Q, K and V, one scale per vector. Norms, GELU and
-    softmax stay in floating point, as they would on an ARM processor."""
+def round_encoder_activations(model, matrices: int | None = 0, attention: int | None = 0):
+    """INT8 for the input of every matrix in the image encoder, and for Q, K and V. The number is how many values share
+    a scale: 0 is one per vector, None leaves 16 bits. Norms, GELU and softmax stay in floating point, as they would on
+    an ARM processor. Returns a function that ends the rounding."""
     encoder = model.model.visual
-    for module in encoder.modules():
-        if isinstance(module, torch.nn.Linear):
-            module.register_forward_pre_hook(lambda _, inputs: (round_blocks(inputs[0], 0),))
+    hooks = [] if matrices is None else [
+        module.register_forward_pre_hook(lambda _, inputs: (round_blocks(inputs[0], matrices),))
+        for module in encoder.modules() if isinstance(module, torch.nn.Linear)]
+    before = encoder.config._attn_implementation
     for block in encoder.blocks:
+        block.attn.block = attention
         block.attn.config._attn_implementation = "int8-encoder"
+
+    def end() -> None:
+        for hook in hooks:
+            hook.remove()
+        for block in encoder.blocks:
+            block.attn.config._attn_implementation = before
+
+    return end
 
 
 def apply_formats(model, weights: Path) -> None:

@@ -101,11 +101,21 @@ def main() -> None:
     if arguments.encoder:
         round_encoder_weights(model)
         measure("image encoder: weights in 8 bits", False)
-        round_encoder_activations(model)
-        assert model.model.visual.blocks[0].attn.config._attn_implementation == "int8-encoder"
-        measure("image encoder: weights and activations", False)
+        finer = {
+            "one scale per vector": (0, 0), "only into the matrices": (0, None), "only Q, K and V": (None, 0),
+            "a scale for every 128": (128, 0), "a scale for every 32": (32, 32),
+        }
+        for name, blocks in finer.items():
+            end = round_encoder_activations(model, *blocks)
+            assert model.model.visual.blocks[0].attn.config._attn_implementation == "int8-encoder"
+            measure(f"and activations, {name}", False)
+            end()
         round_weights(model, arguments.weights)
-        measure("everything, image encoder in 8 bits", True, round_image_vectors)
+        measure("everything, encoder: only weights in 8 bits", True, round_image_vectors)
+        for name in ("one scale per vector", "a scale for every 128", "a scale for every 32"):
+            end = round_encoder_activations(model, *finer[name])
+            measure(f"everything, {name}", True, round_image_vectors)
+            end()
         return
     measure("unchanged, again", False)
     measure("image vectors in 4 bits", False, round_image_vectors)

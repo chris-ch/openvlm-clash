@@ -20,6 +20,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-21 | Keep only Qwen3-VL-2B on the laptop | For trying out images locally, with `make describe`. The other models and the 4-bit weights can be made again with `make` |
 | 2026-12-21 | **Paused, not stopped:** wait until openllm-clash runs on the real board, then build a photo describer with Qwen3-VL-2B | Decided by the user. Clear photos are described well also in the chip's formats. This replaces "stop the project" |
 | 2026-12-21 | The image encoder in 8 bits passes with at least 44 questions right and at most 23 descriptions with a mistake | Fixed before the run: 3 worse than with the encoder in 16 bits. It did not pass, see [the image encoder](#the-image-encoder-in-8-bits) |
+| 2026-12-21 | Image encoder: 8-bit weights, and 8-bit activations with a scale for every 128 values (proposed) | As good as 16-bit activations in our test. It misses the limit by 2 descriptions, so quality has to be checked on the pictures of the real use |
 | 2026-12-21 | The sampling period follows from the processing time; 2 minutes is good enough for some uses | Decided by the user, see [how often](#how-often-can-the-board-look) |
 
 ## Choice of model
@@ -342,8 +343,36 @@ processor, where 8-bit numbers are the fast way. Everything else stays in the fo
 - **The two measures do not agree well:** the distance grows by only 0.018, but the mistakes by 9. The distance compares single words along a given text,
   so it can miss details that go wrong when the model writes by itself. The size of the loss is therefore uncertain.
 - **Where the distance comes from:** more than half of the encoder's part appears when the activations are rounded too. So the first thing to try
-  is 8-bit weights with finer activations. **Not tested.**
+  is 8-bit weights with finer activations: see below.
 - **Consequence:** the 15 to 40 s for the encoder on the ARM processor must not be used together with "no loss of quality" until a format passes.
+
+### With finer values in the encoder
+
+2026-12-21. **Measured on the laptop**, same commands (`ARGS="--encoder8 128"`, `ARGS="--encoder8 weights"`), same limits, fixed before the run.
+The weights stay in 8 bits; only the activations change.
+
+| Encoder alone, 8-bit weights | Distance | Same first choice |
+| --- | --- | --- |
+| Activations in 16 bits | 0.010 | 96.2% |
+| Only Q, K and V in 8 bits | 0.011 | 96.0% |
+| Only the inputs of the matrices in 8 bits, one scale per vector | 0.027 | 93.7% |
+| All in 8 bits, a scale for every 128 inputs of the matrices | 0.017 | 95.5% |
+| All in 8 bits, a scale for every 32 values | 0.015 | 95.4% |
+
+| Everything in small formats, encoder with 8-bit weights and | Distance | Questions right | Key facts | Descriptions with a mistake |
+| --- | --- | --- | --- | --- |
+| **Limit** | | **at least 44** | | **at most 23** |
+| Activations in 8 bits, one scale per vector (above) | 0.129 | 48 | 139 | 29 |
+| Activations in 8 bits, a scale for every 128 | 0.123 | 47 | 143 | **25** |
+| Activations in 16 bits | 0.115 | 48 | 143 | **26** |
+
+- **Neither passes, but finer values help.** Q, K and V are fine with one scale per vector; the inputs of the matrices are not.
+- **A scale for every 128 values is enough.** Neither blocks of 32 nor 16 bits are clearly better. This is the proposed format.
+- **The rest is not caused by the activations:** in 16 bits there are still 26. What remains is the 8-bit weights, chance, or the judging.
+- **50 descriptions cannot settle it.** Compared with the encoder in 16 bits (20), the version with 128 has 8 new mistakes and 3 fewer; chance alone gives a
+  difference like that about one time in four. For the 29 above it was 11 against 2, one time in fifty.
+- **How it was judged:** by Claude. The two new versions were shuffled and judged before looking up which was which. The comparison with the 20 is not
+  blind, and those were judged on another occasion, perhaps less strictly.
 
 ## How often can the board look?
 
