@@ -57,6 +57,7 @@ library
   exposed-modules:
       OpenVLM.Encoder.Gelu
       OpenVLM.Encoder.VectorUnit
+      OpenVLM.Engine
       OpenVLM.State.Combiner
       OpenVLM.State.Format
       OpenVLM.State.Rows
@@ -79,6 +80,7 @@ test-suite openvlm-test
   main-is: Spec.hs
   other-modules:
       OpenVLM.EncoderSpec
+      OpenVLM.EngineSpec
       OpenVLM.StateSpec
       OpenVLM.Vectors
   hs-source-dirs:

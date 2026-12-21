@@ -765,6 +765,34 @@ the KR260 with Vivado, without a board: `make hardware-size UNIT=encoder_vector_
 - **One unit for both parts (not built):** the language part needs the same unit with the gated SiLU instead of GELU. The library has it; it only has to be passed through. Then these additions are all that the encoder costs here.
 - **Less room in the clock than the state unit had** (0.11 ns against 0.24 at 300 MHz). At the 250 MHz needed, 0.55 ns are left.
 
+### The matrix engine, built and measured
+
+2026-12-21. The second block for the image encoder in Clash, and the heart of the whole design, because the language part can use it too ([`Engine.hs`](../haskell/src/OpenVLM/Engine.hs), described in
+[encoder.md](encoder.md#the-matrix-engine)). It multiplies rows of 4-bit weights by the INT8 vectors of four positions, with a scale for every 128 inputs and a bias. The multipliers are those of openllm-clash, used
+as a library. Placed alone on the FPGA of the KR260 with Vivado, without a board, with the memories for four vectors: `make hardware-size UNIT=matrix_engine`, about 6 minutes.
+
+| | Engine of openllm-clash | **This engine** | More | Estimate for the additions |
+| --- | --- | --- | --- | --- |
+| LUTs | 11,011 | **12,159** | 1,148 | 2,000 |
+| Registers | 7,099 | 8,449 | 1,350 | |
+| DSPs | 272 | **276** | 4 | 8 |
+| Block RAMs | 58 | **58** | 0 | 0 |
+| Clock | 300 MHz, 0.07 ns to spare | **300 MHz met**, 0.11 ns to spare | | 250 MHz needed |
+
+- **It also does more than the old engine:** shifting the sums into S16.16, adding the bias and clipping are inside. In openllm-clash the first and the last are a separate block with a multiplier for each position.
+- **Bit-exact:** the simulated hardware gives the same results as the integers in Python, for rows of 256 to 9,216 inputs, the largest possible sums of 4,096 inputs, rows of a real matrix with real inputs, and Q times K
+  for heads of 64 and 256; without pauses and with a memory that stalls. All 40 hardware tests pass, 10 of them for the engine. Seven faults added on purpose were all caught.
+- **Time (calculated from the beats):** 2.8 s per picture for all matrices of the encoder at 250 MHz and 16 GB/s. The estimate was 2.5 s, without the beats for scales and biases. The encoder as a whole stays at 4 to 6 s.
+- **Block RAM is the scarce part:** 58 of the 144, 40%, only to hold four vectors of up to 16,384 values that are read 128 at a time. The language part needs these memories anyway.
+- **Not tested here:** the language part of Qwen3.5-4B on this engine. Rows as long as its longest ones were tested with random numbers only.
+
+The estimate for the complete hardware, with the measured numbers for both blocks. **Still an estimate:** attention for the encoder, the order of work and most of the language part are not built.
+
+| | LUTs | DSPs | Block RAMs | UltraRAMs |
+| --- | --- | --- | --- | --- |
+| Total | about 63,500 | about 790 | about 101 | about 33 |
+| Share of the KR260 | 54% | 63% | 70% | 52% |
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**

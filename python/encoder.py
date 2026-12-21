@@ -31,13 +31,26 @@ GELU_LIMIT = 8  # beyond it, GELU(x) is x or 0
 class Matrix:
     """4-bit weights, an 8-bit scale for every 32, one power of two for all, and a bias in S16.16."""
 
-    def __init__(self, integers: torch.Tensor, scales: torch.Tensor, bias: torch.Tensor) -> None:
-        self.exponent = math.ceil(math.log2(scales.max().item() / 255))
+    def __init__(self, integers: torch.Tensor, scales: torch.Tensor, bias: torch.Tensor, exponent: int | None = None) -> None:
+        self.exponent = math.ceil(math.log2(scales.max().item() / 255)) if exponent is None else exponent
         coded = (scales.double() / 2.0**self.exponent).round().clamp(1, 255).long()
         scaled = integers.long() * coded.repeat_interleave(GROUP, -1)
         low = ((scaled + 16) & 31) - 16  # in two halves, so that sums in float32 are exact
         self.low, self.high = (half.float().unflatten(1, (-1, BLOCK)).permute(1, 2, 0) for half in (low, (scaled - low) >> 5))
         self.bias = rounded(bias.double() * 2**16)
+        self.integers, self.coded = integers.to(torch.int8), coded.to(torch.uint8)
+
+    def beats(self, row: int) -> list[int]:
+        """One row as it lies in memory, in beats of 512 bits with element 0 in the lowest bits: first the scales and right
+        behind them the bias, then the weights, 128 per beat."""
+        weights, scales = self.integers[row].tolist(), self.coded[row].tolist()
+        head = sum(scale << (8 * i) for i, scale in enumerate(scales)) | (int(self.bias[row]) & 0xFFFFFFFF) << (8 * len(scales))
+        body = sum((weight & 15) << (4 * i) for i, weight in enumerate(weights))
+
+        def cut(number: int, bits: int) -> list[int]:
+            return [number >> first & (1 << 512) - 1 for first in range(0, bits, 512)]
+
+        return cut(head, 8 * len(scales) + 32) + cut(body, 4 * len(weights))
 
 
 class Encoder(Integer):
@@ -74,6 +87,7 @@ class Encoder(Integer):
 
     def tables(self) -> None:
         super().tables()
+        self.amounts = (torch.tensor(99, device=self.device), torch.tensor(-99, device=self.device))  # by which sums are shifted
         x = torch.arange(513, dtype=torch.float64, device=self.device) / 32 - GELU_LIMIT
         self.gelu_table = rounded(functional.gelu(x, approximate="tanh") * 2**16)
 
@@ -93,7 +107,9 @@ class Encoder(Integer):
         for half, weight in ((5, matrix.high), (0, matrix.low)):
             total = total + ((inputs @ weight).long() << half)  # block, position, row
         total = (total * m.T[..., None]).sum(0)
-        return saturate(shift(total, e - matrix.exponent) + matrix.bias, 32, self.saturated, name)
+        amount = e - matrix.exponent
+        self.amounts = (torch.minimum(self.amounts[0], amount.min()), torch.maximum(self.amounts[1], amount.max()))
+        return saturate(shift(total, amount) + matrix.bias, 32, self.saturated, name)
 
     def layernorm(self, x: torch.Tensor, name: str) -> torch.Tensor:
         mean = shift(x.sum(-1, keepdim=True), 10)  # of 1,024 values
@@ -149,7 +165,10 @@ class Encoder(Integer):
             some = torch.tensor([0, 500, int(x.abs().amax(-1).argmax())], device=x.device)
             self.sample = {"x": x[some], "weight": self.norms[name + "norm2"][:WIDTH], "bias": self.offsets[name + "norm2"], "gelu": h[some, :WIDTH]}
         h = self.gelu(h)
-        return saturate(x + self.times(name + "mlp.linear_fc2", self.blocks(h)), 32, self.saturated, "hidden")
+        h = self.blocks(h)
+        if i == 12 and "inputs" not in self.sample:
+            self.sample["inputs"] = tuple(part[[0, 300, 500, 1023]] for part in h)
+        return saturate(x + self.times(name + "mlp.linear_fc2", h), 32, self.saturated, "hidden")
 
     @torch.inference_mode()
     def __call__(self, pixels: torch.Tensor, grid: torch.Tensor) -> torch.Tensor:
@@ -216,6 +235,16 @@ def steps(encoder: Encoder) -> None:
     print(f"attention: {(encoder.attend_all(q, k, v) / 2**16 - exact).abs().max() / exact.abs().max():.1e} of the largest value")
 
 
+def save_sample(encoder: Encoder) -> None:
+    """Values from layer 12, for the test of the hardware (encoder_vectors.py)."""
+    matrix = encoder.matrices["blocks.12.mlp.linear_fc2"]
+    rows = slice(0, 6)
+    matrix_part = {"integers": matrix.integers[rows], "coded": matrix.coded[rows], "matrix bias": matrix.bias[rows], "exponent": torch.tensor(matrix.exponent)}
+    values = {**encoder.sample, **matrix_part}
+    torch.save({name: tuple(x.cpu() for x in value) if isinstance(value, tuple) else value.cpu() for name, value in values.items()},
+               "data/results/encoder-sample.pt")
+
+
 def compare(folder: Path, weights: Path, language: Path, only_steps: bool) -> None:
     import chip35
     from causes import examples, predictions
@@ -226,18 +255,22 @@ def compare(folder: Path, weights: Path, language: Path, only_steps: bool) -> No
     source = AutoModelForImageTextToText.from_pretrained(folder, local_files_only=True, dtype=torch.float32, device_map="cpu").eval()
     encoder = Encoder(source, weights)
     steps(encoder)
-    if only_steps:
-        return
     texts = examples(processor, "scenes-qwen3.5-4b-chip", enable_thinking=False)
     # Image vectors: unrounded in 32 bits, and in integers.
     visual, exact, integers = source.model.visual.cuda(), [], []
     encoder.source = visual
+    if only_steps:
+        encoder(texts[0][0]["pixel_values"], texts[0][0]["image_grid_thw"])
+        save_sample(encoder)
+        print(f"sums of rows are shifted right by {int(encoder.amounts[0])} to {int(encoder.amounts[1])} bits")
+        return
     with torch.inference_mode():
         for inputs, _ in texts:
             pixels, grid = inputs["pixel_values"], inputs["image_grid_thw"]
             exact.append(visual(pixels.cuda(), grid_thw=grid.cuda()).pooler_output.cpu())
             integers.append((encoder(pixels, grid).double() / 2**16).float().cpu())
-    torch.save({name: value.cpu() for name, value in encoder.sample.items()}, "data/results/encoder-sample.pt")
+    save_sample(encoder)
+    print(f"sums of rows are shifted right by {int(encoder.amounts[0])} to {int(encoder.amounts[1])} bits")
     print("values that overflow:", {name: int(count) for name, count in encoder.saturated.items() if count} or "none")
     del source, visual, encoder
     gc.collect()

@@ -97,7 +97,7 @@ spec = parallel $ describe "Vector unit of the image encoder" $ do
     resultsOf os `shouldMatch` P.concatMap pairs (chunks 64 (field "y" c))
   it "takes 23 cycles for a result, and 4 more for the mean" $ do
     let os = outputs (vector Addition (P.replicate 1024 1) (P.replicate 1024 1) junk 0)
-        at f = P.head [ i | (i, o) <- P.zip [0 :: Int ..] os, f o ]
+        at f = P.minimum [ i | (i, o) <- P.zip [0 :: Int ..] os, f o ]
         firstResult = at (\o -> case results o of { Just _ -> True; _ -> False })
         lastResult = P.last [ i | (i, o) <- P.zip [0 ..] os, Just (_, True) <- [results o] ]
         meanAt = P.last (catMaybes [ i <$ mean o | (i, o) <- P.zip [0 ..] os ])

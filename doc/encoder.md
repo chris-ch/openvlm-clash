@@ -4,7 +4,8 @@ Integer arithmetic for the image encoder of Qwen3.5-4B, as the planned hardware 
 [`python/encoder.py`](../python/encoder.py). How well it works is in the
 [results](results.md#the-image-encoder-in-integers).
 
-**Built so far:** the vector unit, in [`haskell/src/OpenVLM/Encoder`](../haskell/src/OpenVLM/Encoder). See [below](#the-vector-unit).
+**Built so far:** the [vector unit](#the-vector-unit) in [`haskell/src/OpenVLM/Encoder`](../haskell/src/OpenVLM/Encoder), and the [matrix engine](#the-matrix-engine) in
+[`haskell/src/OpenVLM/Engine.hs`](../haskell/src/OpenVLM/Engine.hs).
 
 ## What it calculates
 
@@ -81,3 +82,34 @@ values - mean  ->  vector unit of openllm-clash (LayerNorm, rotation, addition) 
 | Rotation of Q or K | 256 |
 
 Other work can go in between the groups of a LayerNorm.
+
+## The matrix engine
+
+It multiplies the rows of a matrix, as they arrive from memory, by the vectors of four positions. One beat of 512 bits per cycle. It is made for both the image encoder and the language part.
+
+**A row in memory:** beats of 64 scales, one for every 32 weights; the bias as a 32-bit number right behind the last scale; then 128 weights per beat. The bias needs no memory on the chip this way. It costs an
+extra beat only where the scales fill their beats completely.
+
+| Inputs | Where | Beats per row |
+| --- | --- | --- |
+| 1,024 | encoder | 1 + 8 |
+| 1,536 | patch embedding, two 4-bit terms | 1 + 12 |
+| 4,096 | encoder, second matrix of the feed-forward network | 3 + 32 |
+| 2,560 | language part | 2 + 20 |
+| 9,216 | language part, feed-forward network | 5 + 72 |
+
+**Order of the calculation:**
+
+```text
+128 weights x 4 vectors  ->  4 groups of 32, times their scales  ->  sum of the beat
+    ->  x mantissa of the block  ->  added up in 48 bits  ->  shifted right  ->  + bias  ->  clipped to S16.16
+```
+
+The first line is done by the multipliers of openllm-clash, used as a library. In its own engine the mantissa comes at the end of a row; here it comes after every beat, which allows a different one for every 128
+inputs. If all mantissas are equal, the result is the same as before, bit for bit. So the language part can keep one scale per vector.
+
+**Q times K** uses the same multipliers: 64 elements of K per beat, for four queries. Then there is no mantissa and no bias, and the plain sum comes out.
+
+**48 bits are enough** for any row of up to 4,096 inputs. For 9,216 inputs the worst imaginable row would exceed them by 11%, but the largest one in Qwen3.5-4B reaches 6.4% of the range, whatever the inputs are.
+
+Results come 21 cycles after the last beat of a row (16 for Q times K). Rows can follow each other without a pause.

@@ -23,7 +23,10 @@ any hardware:
       [results](results.md#the-image-encoder-in-integers)
 - [x] Build the new vector operations in Clash (LayerNorm with mean and bias, GELU), test them bit for bit, and place them with Vivado: 4,607 LUTs, 300 MHz,
       see [results](results.md#the-vector-unit-of-the-image-encoder-built-and-measured)
-- [ ] Then the scale for every 128 inputs in the engine, and attention with heads of 64
+- [x] The matrix engine with a scale for every 128 inputs and a bias: 12,159 LUTs, 276 DSPs, 300 MHz, see
+      [results](results.md#the-matrix-engine-built-and-measured)
+- [ ] Attention for the encoder: heads of 64, every patch looks at every patch
+- [ ] Conversion to INT8 with a scale for every 128 values, and the order of work for one layer; then a complete small encoder in simulation
 
 The list below was written for Qwen3-VL-2B.
 

@@ -7,7 +7,8 @@ sister=../../Qwen3-1.7B.clash/haskell
 case ${1:-} in
   state_unit)          top=stateUnitTop;         source=src/OpenVLM/State/Unit.hs ;;
   encoder_vector_unit) top=encoderVectorUnitTop; source=src/OpenVLM/Encoder/VectorUnit.hs ;;
-  *) echo "usage: synth.sh state_unit|encoder_vector_unit" >&2; exit 1 ;;
+  matrix_engine)       top=matrixEngineTop;      source=src/OpenVLM/Engine.hs ;;
+  *) echo "usage: synth.sh state_unit|encoder_vector_unit|matrix_engine" >&2; exit 1 ;;
 esac
 OUT=../temp/verilog/$1
 rm -rf "$OUT"  # Clash refuses to write over files of an interrupted run

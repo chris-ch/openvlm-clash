@@ -4,7 +4,8 @@ import Clash.Prelude
 
 import Test.Hspec
 import qualified OpenVLM.EncoderSpec (spec)
+import qualified OpenVLM.EngineSpec (spec)
 import qualified OpenVLM.StateSpec (spec)
 
 main :: IO ()
-main = hspec (OpenVLM.StateSpec.spec >> OpenVLM.EncoderSpec.spec)
+main = hspec (OpenVLM.StateSpec.spec >> OpenVLM.EncoderSpec.spec >> OpenVLM.EngineSpec.spec)

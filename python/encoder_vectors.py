@@ -8,7 +8,7 @@ from pathlib import Path
 
 import torch
 
-from encoder import GELU_LIMIT, WIDTH, Encoder
+from encoder import BLOCK, GELU_LIMIT, WIDTH, Encoder, Matrix
 from integer import rounded, saturate, shift
 
 LARGEST = 2**31 - 1
@@ -30,6 +30,43 @@ def norm(encoder: Encoder, x: torch.Tensor, weight: torch.Tensor, bias: torch.Te
     x = saturate(first + part, 32)
     return {"first": first, "second": part, "sum": x, "mean": shift(x.sum(-1), 10), "weight": weight, "bias": bias,
             "normalised": encoder.layernorm(x, "given")}
+
+
+def product(encoder: Encoder, matrix: Matrix, inputs: tuple) -> dict:
+    """Rows as they lie in memory, four vectors, and the results row after row."""
+    encoder.matrices = {"given": matrix}
+    q, m, e = inputs
+    assert len(q) == 4
+    return {"columns": torch.tensor(matrix.integers.shape[1]), "beats": [beat for row in range(len(matrix.integers)) for beat in matrix.beats(row)],
+            "q": q, "m": m, "amount": e - matrix.exponent, "y": encoder.times("given", inputs).T}
+
+
+def matrices(encoder: Encoder, generator, sample: dict | None) -> dict[str, dict]:
+    result = {}
+    for columns in (256, 768, 1536, 4096, 9216):  # the last two: feed-forward networks of the encoder and of the language part
+        integers = torch.randint(-8, 8, (6, columns), generator=generator)
+        scales = torch.randint(1, 256, (6, columns // 32), generator=generator).double()
+        scales[0, 0] = 255
+        x = torch.randn(4, columns, dtype=torch.float64, generator=generator) * torch.logspace(-1, 2, columns // BLOCK, dtype=torch.float64).repeat_interleave(BLOCK)
+        bias = torch.randn(6, dtype=torch.float64, generator=generator) * 100
+        result[f"{columns} columns"] = product(encoder, Matrix(integers, scales * 2.0**-12, bias), encoder.blocks(rounded(x * 2**16)))
+    # The largest possible sums of 4,096 columns, in all combinations of signs, with results that have to be clipped.
+    sign = torch.tensor([[1, 1], [1, -1], [-1, 1], [-1, -1]]).repeat(1, 2048)
+    integers = torch.where(sign > 0, 7, -8)
+    matrix = Matrix(integers, torch.full((4, 128), 255.0), torch.tensor([32767.0, -32768, 0, 1]))
+    q = (sign * 127).unflatten(1, (-1, BLOCK))
+    result["largest"] = product(encoder, matrix, (q, torch.full((4, 32), 2**16 - 1), torch.tensor([[27], [0], [13], [40]])))
+    if sample:
+        exponent = int(sample["exponent"])
+        matrix = Matrix(sample["integers"], sample["coded"].double() * 2.0**exponent, sample["matrix bias"].double() / 2**16, exponent)
+        result["real matrix"] = product(encoder, matrix, sample["inputs"])
+    # Q times K: heads of 64 (encoder) and 256 (language part). Four queries, 5 keys, INT8 up to both ends.
+    for size in (64, 256):
+        q, k = (torch.randint(-127, 128, (n, size), generator=generator) for n in (4, 5))
+        q[1], k[2], k[3] = 127, 127, -127
+        beats = [sum((x & 255) << (8 * i) for i, x in enumerate(part)) for key in k.tolist() for part in (key[n : n + 64] for n in range(0, size, 64))]
+        result[f"heads of {size}"] = {"beats": beats, "q": q, "y": k @ q.T}
+    return result
 
 
 def main() -> None:
@@ -60,13 +97,14 @@ def main() -> None:
     cos, sin = rounded(angle.cos() * 2**14), rounded(angle.sin() * 2**14)
     q = torch.cat((whole(noise(4, 1, 64) * 3), signs[None, :, :64]))
     cases["rotation"] = {"x": q, "cos": cos, "sin": sin, "y": encoder.turn(q, cos, sin)}
-    if arguments.real.exists():
-        sample = torch.load(arguments.real)
+    sample = torch.load(arguments.real) if arguments.real.exists() else None
+    cases |= matrices(encoder, generator, sample)
+    if sample:
         cases["real"] = norm(encoder, sample["x"], sample["weight"], sample["bias"], generator)
         cases["real gelu"] = {"x": sample["gelu"], "y": encoder.gelu(sample["gelu"])}
     text = []
     for name, case in cases.items():
-        text += [f"name {name}: 0", *(f"{field}: " + " ".join(map(str, x.flatten().tolist())) for field, x in case.items()), ""]
+        text += [f"name {name}: 0", *(f"{field}: " + " ".join(map(str, x if isinstance(x, list) else x.flatten().tolist())) for field, x in case.items()), ""]
     arguments.output.write_text("\n".join(text))
     print(f"{arguments.output}: {', '.join(cases)}; {arguments.output.stat().st_size / 1e6:.1f} MB; values that overflow, on purpose: "
           f"{ {name: int(count) for name, count in encoder.saturated.items() if count} }")
