@@ -33,7 +33,7 @@ The tests are small, and the descriptions were judged by an AI assistant; see th
 | [Plan](doc/plan.md) | Steps, and what decides whether to go on |
 | [Results](doc/results.md) | Findings, measurements and decisions |
 | [State unit](doc/state-unit.md) | Hardware for the linear attention of Qwen3.5: arithmetic and order of work |
-| [Image encoder](doc/encoder.md) | Integer arithmetic for the image encoder of Qwen3.5; its vector unit and matrix engine are built, the rest not yet |
+| [Image encoder](doc/encoder.md) | Integer arithmetic for the image encoder of Qwen3.5; its vector unit, matrix engine and attention are built, the rest not yet |
 | [Start prompt](doc/start-prompt.md) | How to take over in a new Claude Code session |
 
 ## Try it

@@ -4,8 +4,8 @@ Integer arithmetic for the image encoder of Qwen3.5-4B, as the planned hardware 
 [`python/encoder.py`](../python/encoder.py). How well it works is in the
 [results](results.md#the-image-encoder-in-integers).
 
-**Built so far:** the [vector unit](#the-vector-unit) in [`haskell/src/OpenVLM/Encoder`](../haskell/src/OpenVLM/Encoder), and the [matrix engine](#the-matrix-engine) in
-[`haskell/src/OpenVLM/Engine.hs`](../haskell/src/OpenVLM/Engine.hs).
+**Built so far:** the [vector unit](#the-vector-unit) in [`haskell/src/OpenVLM/Encoder`](../haskell/src/OpenVLM/Encoder), the [matrix engine](#the-matrix-engine) in
+[`haskell/src/OpenVLM/Engine.hs`](../haskell/src/OpenVLM/Engine.hs), and the [attention](#the-attention) in [`haskell/src/OpenVLM/Attention`](../haskell/src/OpenVLM/Attention).
 
 ## What it calculates
 
@@ -113,3 +113,23 @@ inputs. If all mantissas are equal, the result is the same as before, bit for bi
 **48 bits are enough** for any row of up to 4,096 inputs. For 9,216 inputs the worst imaginable row would exceed them by 11%, but the largest one in Qwen3.5-4B reaches 6.4% of the range, whatever the inputs are.
 
 Results come 21 cycles after the last beat of a row (16 for Q times K). Rows can follow each other without a pause.
+
+## The attention
+
+It computes four queries of one head at once. The matrix engine multiplies Q by K; this unit does the rest. First all K vectors of the head arrive, then all V vectors, 64 values per cycle.
+
+```text
+Q x K from the engine  ->  x scales of Q and K, / 8  ->  score memory, and the largest score of each query
+largest - score  ->  exponential  ->  x scale of V  ->  x V, added up  ->  / sum of the exponentials  ->  S16.16
+```
+
+| | Heads of 64 (encoder) | Heads of 256 (language part) |
+| --- | --- | --- |
+| Divisor of the scores | 8 | 16 |
+| Cycles for one K or V vector | 1 | 4 |
+
+- **Positions:** a multiple of four, 8,192 at most.
+- **Time for four queries:** one pass over K, 28 cycles, one pass over V. For 1,024 patches that is 2,076 cycles. The next head can start while the results of the last one are still being divided.
+- **Four sums per multiplier.** 64 multipliers per query serve 256 values, so each takes turns between four sums, one for each quarter of the vector. Heads of 64 use the same four as partial sums, added together at
+  the end.
+- **The same scale rules as openllm-clash,** with one difference: the scale of Q keeps all of its 16 bits, because dividing by 8 or 16 is only a shift.

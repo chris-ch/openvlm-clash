@@ -3,9 +3,10 @@ module Spec (main) where
 import Clash.Prelude
 
 import Test.Hspec
+import qualified OpenVLM.AttentionSpec (spec)
 import qualified OpenVLM.EncoderSpec (spec)
 import qualified OpenVLM.EngineSpec (spec)
 import qualified OpenVLM.StateSpec (spec)
 
 main :: IO ()
-main = hspec (OpenVLM.StateSpec.spec >> OpenVLM.EncoderSpec.spec >> OpenVLM.EngineSpec.spec)
+main = hspec (OpenVLM.StateSpec.spec >> OpenVLM.EncoderSpec.spec >> OpenVLM.EngineSpec.spec >> OpenVLM.AttentionSpec.spec)

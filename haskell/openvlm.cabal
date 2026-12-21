@@ -55,6 +55,9 @@ common project-defaults
 library
   import: project-defaults
   exposed-modules:
+      OpenVLM.Attention.Scores
+      OpenVLM.Attention.Unit
+      OpenVLM.Attention.ValueSum
       OpenVLM.Encoder.Gelu
       OpenVLM.Encoder.VectorUnit
       OpenVLM.Engine
@@ -79,6 +82,7 @@ test-suite openvlm-test
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
+      OpenVLM.AttentionSpec
       OpenVLM.EncoderSpec
       OpenVLM.EngineSpec
       OpenVLM.StateSpec

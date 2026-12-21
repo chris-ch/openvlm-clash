@@ -793,6 +793,41 @@ The estimate for the complete hardware, with the measured numbers for both block
 | Total | about 63,500 | about 790 | about 101 | about 33 |
 | Share of the KR260 | 54% | 63% | 70% | 52% |
 
+### The attention, built and measured
+
+2026-12-21. The third block for the image encoder in Clash ([`haskell/src/OpenVLM/Attention`](../haskell/src/OpenVLM/Attention), described in [encoder.md](encoder.md#the-attention)). It serves four queries at once: it
+turns the products Q times K of the matrix engine into weights, and adds up the V vectors with them. Heads of 64 for the encoder, of 256 for the language part. Placed alone on the FPGA of the KR260 with Vivado,
+without a board and without the engine: `make hardware-size UNIT=attention`, about 10 minutes.
+
+| | **This unit** | Of which scores and exponentials | Of which the sum of V |
+| --- | --- | --- | --- |
+| LUTs | **8,490** | 1,582 | 6,881 |
+| Registers | 46,103 | 1,953 | 42,160 |
+| DSPs | **288** | 20 | 268 |
+| Block RAMs | **3** | 3 | 0 |
+| UltraRAMs | **4** | 4 | 0 |
+| Clock | **300 MHz met**, 0.38 ns to spare | | |
+
+- **It replaces hardware instead of adding to it.** openllm-clash needs two of its attention units for four positions. Their sums of V alone take 6,490 LUTs and 268 DSPs. So this unit costs at most 2,000 LUTs more, the
+  estimate was 2,500, and no additional DSPs worth mentioning.
+- **Why not the unit of openllm-clash:** it takes a position every second cycle, because its heads have 128 values. With heads of 64 half of the time would be lost. Its exponential, divider and rounding are
+  used as a library.
+- **Bit-exact:** the simulated hardware, together with the matrix engine, gives the same results as the integers in Python: heads of 64 and 256 with ordinary, tiny and the largest values, a single
+  winner, all positions equal, 4,120 positions, and a head of layer 12 of the real model with all 1,024 patches; also one head right after the other, and with a memory that stalls. All 46 hardware
+  tests pass, 6 of them for the attention. Nine faults added on purpose were all caught.
+- **Time:** 2,076 cycles for four patches and one head, counted in simulation. That makes **0.8 s per picture** at 250 MHz (calculated), the lower end of the estimate of 0.8 to 1.6 s. It
+  needs 64 bytes of K or V in every cycle, which is all of the 16 GB/s, unless K and V of a head are kept on the chip.
+- **Many registers:** 20% of the FPGA's, because every multiplier keeps four sums of 48 bits. Registers are not scarce here, but no other block comes close.
+
+**The encoder as a whole:** 2.8 s for the matrices, 0.8 s for attention, 0.3 s for vector work and about 0.5 s for the conversion to INT8 (estimate) make 4.4 s, or 5.3 s with 20% for waiting. The 4 to 6 s stay.
+
+The estimate for the complete hardware, with the measured numbers for the blocks. **Still an estimate:** the conversion to INT8, the order of work and most of the language part are not built.
+
+| | LUTs | DSPs | Block RAMs | UltraRAMs |
+| --- | --- | --- | --- | --- |
+| Total | about 63,000 | about 780 | about 98 | about 33 |
+| Share of the KR260 | 54% | 63% | 68% | 52% |
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**

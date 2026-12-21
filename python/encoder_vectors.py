@@ -9,7 +9,7 @@ from pathlib import Path
 import torch
 
 from encoder import BLOCK, GELU_LIMIT, WIDTH, Encoder, Matrix
-from integer import rounded, saturate, shift
+from integer import KV_BITS, rounded, saturate, shift
 
 LARGEST = 2**31 - 1
 
@@ -69,6 +69,49 @@ def matrices(encoder: Encoder, generator, sample: dict | None) -> dict[str, dict
     return result
 
 
+def heads(encoder: Encoder, generator, sample: dict | None) -> dict[str, dict]:
+    """Four queries of one head, and all positions."""
+    result = {}
+
+    def add(name: str, q, k, v) -> None:
+        case = {"y": encoder.attend_all(q, k, v).flatten()}
+        for letter, (integers, mantissa, exponent) in zip("qkv", (q, k, v), strict=True):
+            case |= {letter: integers, letter + "m": mantissa, letter + "e": exponent}
+        result[name] = case
+
+    def rounded_heads(q, k, v) -> list:
+        return [encoder.quantise(rounded(x[:, None] * 2**16).clamp(-LARGEST, LARGEST), bits) for x, bits in ((q, 16), (k, KV_BITS), (v, KV_BITS))]
+
+    for size in (64, 256):
+        def noise(count: int) -> torch.Tensor:
+            return torch.randn(count, size, dtype=torch.float64, generator=generator)
+
+        add(f"{size} ordinary", *rounded_heads(noise(4), noise(40) * torch.linspace(0.1, 3, 40)[:, None], noise(40) * torch.logspace(-2, 2, 40)[:, None]))
+        add(f"{size} short", *rounded_heads(noise(4), noise(4), noise(4)))
+        winner = noise(24) * 0.1
+        winner[17] = 30
+        add(f"{size} one winner", *rounded_heads(noise(4).abs(), winner, noise(24)))
+        add(f"{size} equal", *rounded_heads(noise(4), noise(1).expand(16, size), noise(16)))
+        signs = noise(8).sign()
+        add(f"{size} largest", *rounded_heads(signs[:4] * 32000, signs * 0.002, signs * 32000))
+        add(f"{size} tiny", *rounded_heads(noise(4) * 1e-3, noise(12) * 1e-3, noise(12) * 1e-4))
+    # 40 positions, 103 times: more than one memory holds. The file has them once.
+    q, k, v = rounded_heads(*(torch.randn(n, 64, dtype=torch.float64, generator=generator) for n in (4, 40, 40)))
+    add("64 repeated", q, k, v)
+    result["64 repeated"]["y"] = encoder.attend_all(q, *([x.repeat(103, *[1] * (x.dim() - 1)) for x in y] for y in (k, v))).flatten()
+    if sample and "queries" in sample:
+        add("real head", sample["queries"], sample["keys"], sample["values"])
+    return result
+
+
+def written(path: Path, cases: dict) -> None:
+    text = []
+    for name, case in cases.items():
+        text += [f"name {name}: 0", *(f"{field}: " + " ".join(map(str, x if isinstance(x, list) else x.flatten().tolist())) for field, x in case.items()), ""]
+    path.write_text("\n".join(text))
+    print(f"{path}: {', '.join(cases)}; {path.stat().st_size / 1e6:.1f} MB")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--output", type=Path, default=Path("haskell/test/vectors/encoder.txt"))
@@ -102,12 +145,9 @@ def main() -> None:
     if sample:
         cases["real"] = norm(encoder, sample["x"], sample["weight"], sample["bias"], generator)
         cases["real gelu"] = {"x": sample["gelu"], "y": encoder.gelu(sample["gelu"])}
-    text = []
-    for name, case in cases.items():
-        text += [f"name {name}: 0", *(f"{field}: " + " ".join(map(str, x if isinstance(x, list) else x.flatten().tolist())) for field, x in case.items()), ""]
-    arguments.output.write_text("\n".join(text))
-    print(f"{arguments.output}: {', '.join(cases)}; {arguments.output.stat().st_size / 1e6:.1f} MB; values that overflow, on purpose: "
-          f"{ {name: int(count) for name, count in encoder.saturated.items() if count} }")
+    written(arguments.output, cases)
+    written(arguments.output.with_name("attention.txt"), heads(encoder, generator, sample))
+    print(f"values that overflow, on purpose: { {name: int(count) for name, count in encoder.saturated.items() if count} }")
 
 
 if __name__ == "__main__":

@@ -25,7 +25,8 @@ any hardware:
       see [results](results.md#the-vector-unit-of-the-image-encoder-built-and-measured)
 - [x] The matrix engine with a scale for every 128 inputs and a bias: 12,159 LUTs, 276 DSPs, 300 MHz, see
       [results](results.md#the-matrix-engine-built-and-measured)
-- [ ] Attention for the encoder: heads of 64, every patch looks at every patch
+- [x] Attention for the encoder, heads of 64, every patch looks at every patch: 8,490 LUTs, 288 DSPs, 300 MHz, 0.8 s per picture, see
+      [results](results.md#the-attention-built-and-measured)
 - [ ] Conversion to INT8 with a scale for every 128 values, and the order of work for one layer; then a complete small encoder in simulation
 
 The list below was written for Qwen3-VL-2B.

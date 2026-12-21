@@ -130,10 +130,11 @@ class Encoder(Integer):
         return saturate(shift(torch.cat((a * cos - b * sin, b * cos + a * sin), -1), 14), 32, self.saturated, "rotary")
 
     def attend_all(self, q, k, v) -> torch.Tensor:
-        """Every patch looks at every patch. Returns positions, heads, 64 in S16.16."""
+        """Every patch looks at every patch. Returns positions, heads, 64 in S16.16. Heads of 256 work too."""
+        root = {64: 3, 256: 4}[q[0].shape[-1]]
         (q, qm, qe), (k, km, ke), (v, vm, ve) = ([part.transpose(0, 1).double() for part in x] for x in (q, k, v))
         dots = (q.float() @ k.float().mT).double()  # below 2^20
-        scores = (dots * (qm * 2.0 ** -(qe + 19)) * (km * 2.0**-ke).mT + 0.5).floor()  # / 8, S16.16
+        scores = (dots * (qm * 2.0 ** -(qe + 16 + root)) * (km * 2.0**-ke).mT + 0.5).floor()  # S16.16
         scores = saturate(scores, 32, self.saturated, "score")
         distance = scores.amax(-1, keepdim=True) - scores
         e = self.exp_table[distance.clamp(0, len(self.exp_table) - 1).int()]
@@ -158,12 +159,15 @@ class Encoder(Integer):
         q, k, v = h.view(len(x), 3, HEADS, HEAD).unbind(1)
         q = self.quantise(self.turn(q, cos, sin))
         k = self.quantise(self.turn(k, cos, sin), KV_BITS)
-        out = self.attend_all(q, k, self.quantise(v, KV_BITS)).flatten(1)
+        v = self.quantise(v, KV_BITS)
+        if i == 12 and "queries" not in self.sample:
+            self.sample |= {"queries": tuple(x[[0, 300, 500, 1023], 5:6] for x in q), "keys": tuple(x[:, 5:6] for x in k), "values": tuple(x[:, 5:6] for x in v)}
+        out = self.attend_all(q, k, v).flatten(1)
         x = saturate(x + self.times(name + "attn.proj", self.blocks(out)), 32, self.saturated, "hidden")
         h = self.times(name + "mlp.linear_fc1", self.blocks(self.layernorm(x, name + "norm2")))
-        if i == 12 and not self.sample:  # for the test of the hardware: three patches, one with the largest value
+        if i == 12 and "x" not in self.sample:  # for the test of the hardware: three patches, one with the largest value
             some = torch.tensor([0, 500, int(x.abs().amax(-1).argmax())], device=x.device)
-            self.sample = {"x": x[some], "weight": self.norms[name + "norm2"][:WIDTH], "bias": self.offsets[name + "norm2"], "gelu": h[some, :WIDTH]}
+            self.sample |= {"x": x[some], "weight": self.norms[name + "norm2"][:WIDTH], "bias": self.offsets[name + "norm2"], "gelu": h[some, :WIDTH]}
         h = self.gelu(h)
         h = self.blocks(h)
         if i == 12 and "inputs" not in self.sample:
