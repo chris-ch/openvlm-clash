@@ -10,8 +10,10 @@ Take a picture, describe it, take the next one. No cloud, no video, no alarms. M
 any hardware:
 
 - [x] Does it survive 4-bit weights and INT8 on the 50 scenes? Yes, with the state in 16 bits: 16 descriptions with a mistake, unrounded 22
-- [ ] How many bits does the state of the linear attention need?
-- [ ] Estimate the size of the new hardware on the FPGA
+- [x] How many bits does the state of the linear attention need? 12 are enough, 8 are not. Proposed: 16, see [results](results.md#how-many-bits-does-the-state-need)
+- [x] Estimate the size of the new hardware on the FPGA: about half of the LUTs and two thirds of the DSPs and block RAMs, on paper, see
+      [results](results.md#how-large-would-the-hardware-for-qwen35-4b-be)
+- [ ] Build the state unit alone in Clash and place it with Vivado, to check the estimate. Needs no board
 
 The list below was written for Qwen3-VL-2B.
 

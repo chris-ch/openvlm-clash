@@ -14,6 +14,7 @@ The model does not fit a GPU of 8 GB. So the weights are found layer by layer, a
 """
 
 import argparse
+import gc
 import json
 import time
 from pathlib import Path
@@ -30,6 +31,7 @@ from chip import encode_scales, gptq, inverse_factor, quantize_groups, round_blo
 from rows import GROUP
 
 ROWS = 8192  # of the embedding table at a time
+STATE_BITS = (24, 16, 12, 10, 8)  # compared by --state
 TRANSITION = (("mlp.gate_proj", "mlp.up_proj"), ("mlp.down_proj",))
 # Matrices in one entry see the same input. Each entry is calibrated with the earlier ones already rounded.
 STAGES = {
@@ -230,15 +232,66 @@ def quantise(model, inputs: list[dict[str, torch.Tensor]]) -> dict[str, torch.Te
     return result
 
 
+def compare_states(folder: Path, weights: Path) -> None:
+    """How much do fewer bits in the state change the predictions? All else is rounded in every case.
+
+    Any small change flips roundings elsewhere and moves the predictions. 24 bits, practically exact, show how much.
+    """
+    from causes import examples as scenes, predictions
+    from scenes import loaded as unrounded
+
+    processor = AutoProcessor.from_pretrained(folder, local_files_only=True)
+    texts = scenes(processor, "scenes-qwen3.5-4b-chip", enable_thinking=False)
+    model = unrounded(folder)[0]
+    original = [predictions(model, *text).half().cpu() for text in texts]
+    del model
+    gc.collect()
+    torch.cuda.empty_cache()
+
+    def distance(expected: torch.Tensor, found: torch.Tensor) -> float:
+        return (expected.exp() * (expected - found)).sum(-1).mean().item()
+
+    model = loaded(folder, weights)
+    exact, to_original, same = [], {bits: [] for bits in STATE_BITS}, {bits: 0 for bits in STATE_BITS}
+    to_exact: dict[int, list] = {bits: [] for bits in STATE_BITS}
+    for text, first in zip(texts, original, strict=True):
+        first = first.cuda().float()
+        use_state(State(None))
+        expected = predictions(model, *text)
+        exact.append(distance(first, expected))
+        for bits in STATE_BITS:
+            state = State(bits)
+            use_state(state)
+            found = predictions(model, *text)
+            assert state.calls == 24, state.calls
+            to_exact[bits].append(distance(expected, found))
+            to_original[bits].append(distance(first, found))
+            same[bits] += (first.argmax(-1) == found.argmax(-1)).sum().item()
+    count, before = sum(len(part) for part in original), torch.tensor(exact)
+    print(f"{len(texts)} scenes, {count} words or parts of words")
+    print(f"State not rounded: distance {before.mean():.4f} from the unrounded model")
+    print(f"{'bits':>4}{'from unrounded state':>22}{'from unrounded model':>22}{'more':>9}{'+-':>8}{'same first choice':>19}")
+    for bits in STATE_BITS:
+        found = torch.tensor(to_original[bits])
+        more = found - before
+        print(f"{bits:4}{torch.tensor(to_exact[bits]).mean():22.4f}{found.mean():22.4f}{more.mean():9.4f}"
+              f"{more.std() / len(more) ** 0.5:8.4f}{100 * same[bits] / count:18.1f}%")
+    print("distance: Kullback-Leibler divergence; more: than with a state that is not rounded.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", type=Path, required=True, help="folder of the unchanged model")
     parser.add_argument("--output", type=Path, required=True, help="file for the 4-bit weights")
     parser.add_argument("--examples", action="store_true", help="only write the example answers, with the weights in 8 bits")
+    parser.add_argument("--state", action="store_true", help="instead, compare the state in fewer bits")
     arguments = parser.parse_args()
     logging.set_verbosity_error()
     logging.disable_progress_bar()
 
+    if arguments.state:
+        compare_states(arguments.model, arguments.output)
+        return
     processor = AutoProcessor.from_pretrained(arguments.model, local_files_only=True)
     saved = arguments.output.with_name("examples.json")
     if arguments.examples:

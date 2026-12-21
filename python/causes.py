@@ -27,10 +27,10 @@ def round_image_vectors_8(module, inputs, output):
     return output
 
 
-def examples(processor) -> list[tuple[dict, int]]:
+def examples(processor, source: str = "scenes-qwen3-vl-2b", **template) -> list[tuple[dict, int]]:
     """Question, image and description, and where the description begins."""
     result = []
-    for line in Path("data/results/scenes-qwen3-vl-2b.jsonl").read_text().splitlines():
+    for line in (Path("data/results") / f"{source}.jsonl").read_text().splitlines():
         scene = json.loads(line)
         image = load_image(Path("data/images") / f"{scene['id']}.jpg").resize((SIDE, SIDE), Image.Resampling.BICUBIC)
         question = {"role": "user", "content": [{"type": "image", "image": image}, {"type": "text", "text": DESCRIBE}]}
@@ -39,10 +39,12 @@ def examples(processor) -> list[tuple[dict, int]]:
         def prepared(conversation: list, **options):
             return processor.apply_chat_template(
                 conversation, tokenize=True, return_dict=True, return_tensors="pt",
-                processor_kwargs={"images_kwargs": {"do_resize": False}}, **options)
+                processor_kwargs={"images_kwargs": {"do_resize": False}}, **template, **options)
 
         start = prepared([question], add_generation_prompt=True)["input_ids"].shape[1]
-        result.append((dict(prepared([question, answer])), start))
+        complete = prepared([question, answer])
+        assert torch.equal(complete["input_ids"][:, :start], prepared([question], add_generation_prompt=True)["input_ids"])
+        result.append((dict(complete), start))
     return result
 
 

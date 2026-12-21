@@ -40,6 +40,7 @@ def main() -> None:
     parser.add_argument("--check", action="store_true", help="only three trial images, to see that everything works")
     parser.add_argument("--chip", type=Path, help="4-bit weights from chip.py: answer as the chip would")
     parser.add_argument("--chip35", type=Path, help="4-bit weights from chip35.py: answer as new hardware would")
+    parser.add_argument("--state", type=int, default=16, help="with --chip35: bits for the state of the linear attention")
     parser.add_argument("--encoder8", nargs="?", const="vector", choices=("vector", "128", "weights"),
                         help="the image encoder in 8 bits: one scale per vector, one for every 128 values, or only the weights")
     parser.add_argument("--detail", action="store_true", help="Qwen3-VL only: the image's own resolution, as in describe.py")
@@ -59,6 +60,9 @@ def main() -> None:
 
         model, processor = chip35.loaded(arguments.model, arguments.chip35), AutoProcessor.from_pretrained(arguments.model, local_files_only=True)
         name += "-chip"
+        if arguments.state != 16:
+            chip35.use_state(chip35.State(arguments.state))
+            name += f"-state{arguments.state}"
     else:
         model, processor = loaded(arguments.model)
     if arguments.chip:

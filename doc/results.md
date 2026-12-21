@@ -24,6 +24,9 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-21 | A 4B model is worth it if it has at least 7 fewer descriptions with a mistake than Qwen3-VL-2B, judged shuffled together, and at least 46 questions right | Fixed before the run. Smaller differences are within chance |
 | 2026-12-21 | Qwen3.5-4B is the model to aim for (proposed) | 14 descriptions with a mistake against 23 and 24, in two runs. It fits the memory, but needs new hardware |
 | 2026-12-21 | Qwen3.5-4B survives small numbers if it has at most 3 more descriptions with a mistake than the unrounded model, judged shuffled together, and at least 46 questions right | Fixed before the run |
+| 2026-12-21 | The state gets the fewest bits that change the predictions by at most 0.01 (KL distance, mean of the 50 scenes), and that then pass a shuffled reading: at most 3 more descriptions with a mistake than with 16 bits, at least 46 questions right | Fixed before the run |
+| 2026-12-21 | Corrected rule for the state: the fewest bits whose distance from the *unrounded model* is at most 0.01 larger than with an unrounded state; the reading stays as above | The first rule could not work: it measured 0.047 even for 16 bits. Changed after that first run, but before the new one, see [the state](#how-many-bits-does-the-state-need) |
+| 2026-12-21 | State of the linear attention in 16 bits (proposed) | 12 bits pass too, but save almost no time; 8 bits fail |
 | 2026-12-21 | Not Qwen3-VL-4B (proposed) | 3 fewer descriptions with a mistake where 7 were required, see [the test](#two-4b-models-on-the-50-scenes) |
 | 2026-12-21 | **New hardware is fine;** the vision device does not have to use the same chip design as openllm-clash | Decided by the user. Reuse is welcome, not required. A different kind of layer is a cost, not a reason to exclude a model |
 | 2026-12-21 | The sampling period follows from the processing time; 2 minutes is good enough for some uses | Decided by the user, see [how often](#how-often-can-the-board-look) |
@@ -520,7 +523,77 @@ the second run shows how far a result moves by itself. Same limits as above.
 - **Checked:** in a run with counters, each token used all 201 rounded matrices, 24 linear and 8 normal attention layers. Without rounding, our token-by-token rule for the state
   gives the same state as the library.
 - **How it was judged:** by Claude, both versions shuffled, verdicts stored before looking up which was which.
-- **Open:** fewer than 16 bits for the state, and the size on the FPGA.
+- **Open then, answered in the next two sections:** fewer than 16 bits for the state, and the size on the FPGA.
+
+### How many bits does the state need?
+
+2026-12-21. **Measured on the laptop**, `make chip35-state` (about 5 minutes). Everything else is rounded as in the section above. Each setting read the same 50 descriptions (3,476 words or parts of
+words). Distance is the Kullback-Leibler divergence of the predictions; 0 means no change.
+
+| Bits | Distance from the same model with an exact state | Distance from the unrounded model | More than with an exact state (limit 0.01) |
+| --- | --- | --- | --- |
+| Exact | 0 | 0.134 | |
+| 24, practically exact | 0.041 | 0.129 | -0.005 ± 0.005 |
+| 16 | 0.047 | 0.137 | +0.003 ± 0.006 |
+| **12** | 0.050 | 0.140 | **+0.006 ± 0.005** |
+| 10 | 0.063 | 0.146 | +0.012 ± 0.005 |
+| 8 | 0.131 | 0.194 | +0.059 ± 0.007 |
+
+- **The first limit was badly chosen, and was changed after the first run.** It allowed 0.01 in the first column. But even 24 bits give 0.041 there: any tiny change flips some of the other roundings, and
+  32 layers spread it. The last column does not have this problem.
+- **8 bits are clearly too few.** 10 bits miss the limit narrowly. 12 bits pass.
+
+Then the 50 scenes with 12 bits (`make chip35-scenes ARGS="--state 12"`), judged shuffled with the answers for 16 bits:
+
+| | Questions right | Key facts mentioned | Descriptions with a mistake |
+| --- | --- | --- | --- |
+| **Limit, fixed before** | **at least 46** | | **at most 3 more than with 16 bits** |
+| 16 bits, judged again | 47 | 143 | 17 |
+| **12 bits** | **47** | 143 | **15** |
+
+- **12 bits pass.** 6 new mistakes and 8 fewer, which is within chance.
+- **Proposed all the same: 16 bits.** 12 bits would save only 1 ms of about 140 ms per pass, and 16 fit the memory better. What the test gives is a margin: 16 bits are not at the edge.
+- **How it was judged:** by Claude, verdicts stored before looking up which was which. The answers for 16 bits had been read once before, so some could be recognised.
+- **Limits of the test:** the texts are short, about 360 tokens with the image. Rounding errors in the state could add up over longer ones; not tested.
+
+### How large would the hardware for Qwen3.5-4B be?
+
+2026-12-21. **An estimate on paper; nothing was designed or built.** Starting point: the complete openllm-clash chip, measured after place and route
+([its results](https://github.com/chris-ch/openllm-clash/blob/main/doc/qwen3-results.md#four-positions-per-pass)). The parts that Qwen3.5-4B needs in addition are estimated from its measured blocks.
+Four tokens per pass, 250 MHz, state in 16 bits, image encoder on the ARM processor.
+
+| | LUTs | DSPs | Block RAMs | UltraRAMs |
+| --- | --- | --- | --- | --- |
+| openllm-clash, measured | 38,272 | 601 | 68 | 12 |
+| Wider vectors (2,560 and 9,216), attention heads of 256 instead of 128 | 4,000 | 10 | 15 | 4 |
+| State unit: reads and updates 32 values per cycle | 12,000 | 165 | 2 | 16 |
+| Short convolution over 4 tokens | 2,000 | 16 | 6 | 1 |
+| Sigmoid, softplus, exponential, gates | 2,000 | 8 | 2 | 0 |
+| Control, image vectors as input | 2,500 | 0 | 0 | 0 |
+| **Total** | **about 61,000** | **about 800** | **about 93** | **about 33** |
+| Share of the KR260 | 52% | 64% | 65% | 52% |
+| Plausible range | 44 to 62% | 60 to 72% | 55 to 76% | 45 to 60% |
+
+- **It should fit.** The state unit is the largest addition and the least certain, because nothing like it has been built here. The published design for the same FPGA uses 67% of the LUTs.
+- **Block RAM and the clock are the risks.** More than half of the FPGA used makes 250 MHz harder to reach.
+- **Why the state unit can be small:** it has 50 million multiplications per token, against 4,200 million for the weights. The 32 tables of a layer are independent, so one table at a time is
+  brought in from memory (32 kB), updated for all four tokens, and written back. It never needs a whole layer on the chip.
+- **Four tokens per pass still work**, although each token changes the state for the next: updating for one token and reading for the next happen in the same sweep, so four tokens take five sweeps.
+
+Time, from the same assumptions (16 GB/s of memory, 128 weights per cycle):
+
+| | Reading the question, 4 tokens per pass | Writing, 1 token per pass |
+| --- | --- | --- |
+| Weights | 111 ms | 131 ms |
+| Vector work, scaled from the measured 19,547 cycles per layer | 16 ms | 4 ms |
+| State: calculation and memory | 11 ms | 7 ms |
+| **One pass** | **about 140 ms** | **about 140 ms** |
+
+- **One image:** 287 tokens to read take about 10 s, 70 to 100 to write 10 to 14 s. With 15 to 40 s for the image encoder: **35 to 65 s**, a little less than the 45 to 75 s
+  estimated before, and well within 2 minutes.
+- **The image encoder is the largest uncertainty**, not the new hardware. It has never been timed on the ARM processor.
+- **Not included:** time in which the ARM processor and Linux use the same memory, and the power.
+- **To make this firmer:** build the state unit alone and place it on the FPGA in Vivado. That needs no board.
 
 ## Which device could analyse any image?
 
