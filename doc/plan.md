@@ -29,7 +29,8 @@ any hardware:
       [results](results.md#the-attention-built-and-measured)
 - [x] Conversion to INT8 with a scale for every 64, 128 or 256 values, without pauses: 2,300 LUTs, 8 DSPs, 300 MHz, see
       [results](results.md#the-conversion-to-int8-built-and-measured)
-- [ ] The order of work for one layer; then a complete small encoder in simulation
+- [x] The order of work for one layer, on paper: two halves per layer, about 4 s per picture, see [encoder-order.md](encoder-order.md)
+- [ ] Build that order of work, and run a small encoder (few patches, two layers) in simulation against the integers in Python
 - [ ] Test the language part of Qwen3.5-4B with a scale for every 128 values instead of one for each vector, on the laptop
 
 The list below was written for Qwen3-VL-2B.

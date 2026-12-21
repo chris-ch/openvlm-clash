@@ -4,6 +4,8 @@ Integer arithmetic for the image encoder of Qwen3.5-4B, as the planned hardware 
 [`python/encoder.py`](../python/encoder.py). How well it works is in the
 [results](results.md#the-image-encoder-in-integers).
 
+The order in which the blocks work is designed in [encoder-order.md](encoder-order.md), not built yet.
+
 **Built so far:** the [vector unit](#the-vector-unit) in [`haskell/src/OpenVLM/Encoder`](../haskell/src/OpenVLM/Encoder), the [matrix engine](#the-matrix-engine) in
 [`haskell/src/OpenVLM/Engine.hs`](../haskell/src/OpenVLM/Engine.hs), the [attention](#the-attention) in [`haskell/src/OpenVLM/Attention`](../haskell/src/OpenVLM/Attention), and the
 [conversion to INT8](#the-conversion-to-int8) in [`haskell/src/OpenVLM/Converter.hs`](../haskell/src/OpenVLM/Converter.hs).

@@ -860,6 +860,19 @@ The estimate for the complete hardware. **Still an estimate:** the order of work
 | Total | about 64,000 | about 780 | about 98 | about 31 |
 | Share of the KR260 | 55% | 63% | 68% | 48% |
 
+### The order of work in the encoder, designed
+
+2026-12-21. **A design on paper; not built.** [encoder-order.md](encoder-order.md) says which block works when, and where values wait between the blocks. Like openllm-clash, a short program of steps fixed in the hardware runs
+the blocks one after the other; the ARM processor only starts it. The cycles are those of the built blocks.
+
+- **A layer has two halves.** Attention needs K and V of all 1,024 patches, so first Q, K and V are made for all 256 groups of four patches and written to DRAM; then each group goes through
+  attention and the feed-forward network.
+- **About 4 s per picture (calculated):** 157,696 cycles per group and layer, 3.9 s for the 24 layers, 0.08 s for start and end. Of these, the matrices take 2.7 s, attention 0.8 s, and 0.4 s go to the
+  vector unit and the converter while the engine waits. The estimate was 4 to 6 s.
+- **The memory is the limit,** not the blocks: weights are read again for each group, and K and V (2 MB) for each group too. The hidden state of all patches (4 MB) does not fit on the chip and stays in DRAM.
+- **New memories on the chip:** a wide memory (2 UltraRAMs) and a hidden memory (4 block RAMs), which the language part has as well and can share, plus about 3 block RAMs. Control logic: 3,000 to 5,000 LUTs (estimate).
+- **Left for later:** letting the vector unit work on the next group while the engine multiplies, which would save up to 0.4 s for a second wide memory.
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**
