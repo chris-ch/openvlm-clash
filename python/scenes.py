@@ -41,6 +41,7 @@ def main() -> None:
     parser.add_argument("--chip", type=Path, help="4-bit weights from chip.py: answer as the chip would")
     parser.add_argument("--chip35", type=Path, help="4-bit weights from chip35.py: answer as new hardware would")
     parser.add_argument("--state", type=int, default=16, help="with --chip35: bits for the state of the linear attention")
+    parser.add_argument("--encoder4", type=Path, help="with --chip35: 4-bit weights for the image encoder, from encoder35.py")
     parser.add_argument("--encoder8", nargs="?", const="vector", choices=("vector", "128", "weights"),
                         help="the image encoder in 8 bits: one scale per vector, one for every 128 values, or only the weights")
     parser.add_argument("--detail", action="store_true", help="Qwen3-VL only: the image's own resolution, as in describe.py")
@@ -63,6 +64,11 @@ def main() -> None:
         if arguments.state != 16:
             chip35.use_state(chip35.State(arguments.state))
             name += f"-state{arguments.state}"
+        if arguments.encoder4:
+            from encoder35 import use_weights
+
+            use_weights(model, arguments.encoder4)
+            name += "-encoder4"
     else:
         model, processor = loaded(arguments.model)
     if arguments.chip:

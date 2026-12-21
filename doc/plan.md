@@ -17,7 +17,8 @@ any hardware:
       [results](results.md#the-state-unit-built-and-measured)
 - [x] Estimate on paper what it takes to run the image encoder on the FPGA: 7 to 9 s instead of 15 to 40 s, for about 9,000 LUTs more, see
       [results](results.md#what-would-the-image-encoder-need-on-the-fpga). **Decided: it goes on the FPGA**
-- [ ] Test the encoder of Qwen3.5-4B with 4-bit weights on the 50 scenes, with limits fixed before. It decides the weight format in hardware, and would save about 2.5 s
+- [x] Test the encoder of Qwen3.5-4B with 4-bit weights on the 50 scenes: it passes, 18 descriptions with a mistake against 19 with 8 bits, see
+      [results](results.md#does-the-image-encoder-survive-4-bit-weights)
 - [ ] Write down the encoder's integer arithmetic (LayerNorm, GELU, biases, attention in both directions) and check it on the 50 scenes
 - [ ] Build the encoder's new vector operations in Clash, test them bit for bit, and place them with Vivado
 

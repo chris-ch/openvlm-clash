@@ -1,0 +1,7 @@
+{
+  // Run the language server in the Haskell container of openllm-clash instead of via GHCup.
+  "haskell.manageHLS": "PATH",
+  "haskell.serverExecutablePath": "${workspaceFolder}/tools/hls.sh",
+  // Same setting as openllm-clash: loading several components at once needs a newer Cabal library than the one of GHC 9.8.4.
+  "haskell.sessionLoading": "singleComponent"
+}

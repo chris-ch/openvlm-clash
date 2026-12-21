@@ -29,6 +29,8 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-21 | Corrected rule for the state: the fewest bits whose distance from the *unrounded model* is at most 0.01 larger than with an unrounded state; the reading stays as above | The first rule could not work: it measured 0.047 even for 16 bits. Changed after that first run, but before the new one, see [the state](#how-many-bits-does-the-state-need) |
 | 2026-12-21 | State of the linear attention in 16 bits (proposed) | 12 bits pass too, but save almost no time; 8 bits fail |
 | 2026-12-21 | **The image encoder goes on the FPGA, and as much as possible of the rest too** | Decided by the user, against the proposal to start with the ARM processor. It fits on paper and saves 6 to 33 s per picture (estimate); the price is a second kind of layer to design and test, see [the encoder on the FPGA](#what-would-the-image-encoder-need-on-the-fpga) |
+| 2026-12-21 | The image encoder of Qwen3.5-4B gets 4-bit weights if it has at most 3 more descriptions with a mistake than with 8-bit weights, judged shuffled together, and at least 46 questions right | Agreed with the user, fixed before the run |
+| 2026-12-21 | Image encoder of Qwen3.5-4B: 4-bit weights in groups of 32, 8-bit values with a scale for every 128 (proposed) | Passes the limits, saves about 2.5 s per picture, and is the weight format the engine has already. See [the test](#does-the-image-encoder-survive-4-bit-weights) |
 | 2026-12-21 | Not Qwen3-VL-4B (proposed) | 3 fewer descriptions with a mistake where 7 were required, see [the test](#two-4b-models-on-the-50-scenes) |
 | 2026-12-21 | **New hardware is fine;** the vision device does not have to use the same chip design as openllm-clash | Decided by the user. Reuse is welcome, not required. A different kind of layer is a cost, not a reason to exclude a model |
 | 2026-12-21 | The sampling period follows from the processing time; 2 minutes is good enough for some uses | Decided by the user, see [how often](#how-often-can-the-board-look) |
@@ -694,6 +696,28 @@ This is as much as about 88 tokens of the language part.
 
 **Proposed at first:** keep the encoder on the ARM processor, because 35 to 65 s fits the period of 2 minutes. **Decided by the user instead: on the FPGA**, with as much of the rest as possible.
 The time on an ARM processor is then only a comparison, no longer a condition.
+
+### Does the image encoder survive 4-bit weights?
+
+2026-12-21. **Measured on the laptop**, `make chip35-encoder` (about 3 minutes), then `make chip35-encoder-scenes`. Qwen3.5-4B in small numbers as [above](#does-qwen35-4b-survive-small-numbers);
+only the weights of the encoder change.
+
+- **4 bits** in groups of 32 with 8-bit scales, the format of the language part (GPTQ, calibrated on our 42 building-site images; none of the 50 scenes was used): all matrices of the 24 layers and of
+  the merger. The patch embedding keeps 8 bits
+- **Values** stay in 8 bits, with a scale for every 128 inputs of the matrices
+
+| Encoder weights | Distance from the unrounded model | Questions right | Descriptions with a mistake |
+| --- | --- | --- | --- |
+| **Limit, fixed before** | | **at least 46** | **at most 3 more than with 8 bits** |
+| 8 bits, judged again | 0.137 | 48 | 19 |
+| **4 bits** | 0.157 | **47** | **18** |
+
+- **It passes.** 8 new mistakes and 9 fewer, which is what chance alone gives.
+- **But it is not free:** the distance grows by 0.020 ± 0.007, more than for 10 bits in the state. 50 descriptions cannot show an effect that small.
+- **To watch: reading small text.** The question that only the 4 bits got wrong is a misread name ("Martin Anns"), and two of the 8 new mistakes are misread signs. Too few to conclude anything.
+- **What it saves (estimate):** half of the weight reading, so 4 to 6 s for the encoder instead of 7 to 9, and **24 to 31 s per picture**. In memory 0.18 GB instead of 0.33. The engine
+  can use the weights in the format it already has; only the patch embedding would still need 8-bit weights.
+- **How it was judged:** by Claude against the pictures, both versions shuffled, verdicts stored before looking up which was which. The key facts were not counted this time.
 
 ## Which device could analyse any image?
 

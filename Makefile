@@ -35,7 +35,7 @@ unexport VIRTUAL_ENV
 
 .DEFAULT_GOAL := help
 .PHONY: help setup setup-tests setup-4b setup-qwen35 describe compare scenes rows chip-model chip-describe chip-scenes chip-causes chip-compare \
-        chip35-model chip35-scenes chip35-state hardware-test hardware-size state-vectors
+        chip35-model chip35-scenes chip35-state chip35-encoder chip35-encoder-scenes hardware-test hardware-size state-vectors
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' Makefile
@@ -94,6 +94,15 @@ chip35-state: ## How many bits does the state of Qwen3.5-4B need? (after chip35-
 
 chip35-scenes: ## Describe the 50 general scenes with Qwen3.5-4B in small numbers (ARGS=--check|--batch)
 	$(OFFLINE) $(PYTHON) python/scenes.py --model data/qwen3.5-4b --chip35 $(CHIP35) $(ARGS)
+
+ENCODER35 := data/qwen3.5-4b-chip/encoder.safetensors
+
+chip35-encoder: ## Round the image encoder of Qwen3.5-4B to 4-bit weights and compare it with 8 bits (after chip35-scenes)
+	$(OFFLINE) $(PYTHON) python/encoder35.py --model data/qwen3.5-4b --output $(ENCODER35)
+	$(OFFLINE) $(PYTHON) python/encoder35.py --model data/qwen3.5-4b --output $(ENCODER35) --compare $(CHIP35)
+
+chip35-encoder-scenes: ## Describe the 50 general scenes with that encoder (ARGS=--check|--batch)
+	$(OFFLINE) $(PYTHON) python/scenes.py --model data/qwen3.5-4b --chip35 $(CHIP35) --encoder4 $(ENCODER35) $(ARGS)
 
 state-vectors: ## Write the test vectors for the state unit, from the integers in python/state.py
 	$(PYTHON) python/state_vectors.py
