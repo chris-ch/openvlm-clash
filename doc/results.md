@@ -31,6 +31,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-21 | **The image encoder goes on the FPGA, and as much as possible of the rest too** | Decided by the user, against the proposal to start with the ARM processor. It fits on paper and saves 6 to 33 s per picture (estimate); the price is a second kind of layer to design and test, see [the encoder on the FPGA](#what-would-the-image-encoder-need-on-the-fpga) |
 | 2026-12-21 | The image encoder of Qwen3.5-4B gets 4-bit weights if it has at most 3 more descriptions with a mistake than with 8-bit weights, judged shuffled together, and at least 46 questions right | Agreed with the user, fixed before the run |
 | 2026-12-21 | Image encoder of Qwen3.5-4B: 4-bit weights in groups of 32, 8-bit values with a scale for every 128 (proposed) | Passes the limits, saves about 2.5 s per picture, and is the weight format the engine has already. See [the test](#does-the-image-encoder-survive-4-bit-weights) |
+| 2026-12-21 | The integer arithmetic of the image encoder is good enough if the distance from the unrounded model grows by at most 0.01 against the simulated 4-bit encoder (mean of the 50 scenes), and no value overflows | The same limit as for the state unit. Fixed before the run |
 | 2026-12-21 | Not Qwen3-VL-4B (proposed) | 3 fewer descriptions with a mistake where 7 were required, see [the test](#two-4b-models-on-the-50-scenes) |
 | 2026-12-21 | **New hardware is fine;** the vision device does not have to use the same chip design as openllm-clash | Decided by the user. Reuse is welcome, not required. A different kind of layer is a cost, not a reason to exclude a model |
 | 2026-12-21 | The sampling period follows from the processing time; 2 minutes is good enough for some uses | Decided by the user, see [how often](#how-often-can-the-board-look) |
@@ -718,6 +719,29 @@ only the weights of the encoder change.
 - **What it saves (estimate):** half of the weight reading, so 4 to 6 s for the encoder instead of 7 to 9, and **24 to 31 s per picture**. In memory 0.18 GB instead of 0.33. The engine
   can use the weights in the format it already has; only the patch embedding would still need 8-bit weights.
 - **How it was judged:** by Claude against the pictures, both versions shuffled, verdicts stored before looking up which was which. The key facts were not counted this time.
+
+### The image encoder in integers
+
+2026-12-21. **Measured on the laptop**, `make chip35-encoder-integers`. The complete encoder in the integer arithmetic of the planned hardware ([encoder.md](encoder.md)), from the
+colour values to the image vectors, simulated in Python. The language part stays as in the tests before. 50 scenes, each with the same description to read.
+
+| Encoder | Distance from the unrounded model | More than simulated |
+| --- | --- | --- |
+| **Limit, fixed before** | | **at most 0.01, and nothing overflows** |
+| 4-bit weights, simulated with floating point | 0.157 | |
+| **Integers** | 0.151 | **-0.006 ± 0.005** |
+| Integers, image vectors not rounded to 4-bit rows | 0.159 | +0.002 ± 0.005 |
+
+- **It passes.** No value overflows, and the difference is within chance. The image vectors are 23.5% away from the unrounded ones, against 23.6% in the simulation: that distance comes from the small
+  numbers themselves, not from the integer arithmetic.
+- **The engine needs no 8-bit weights.** The patch embedding, the only matrix that still had them, works as the sum of two 4-bit terms. That removes most of the 2,000 LUTs estimated for them
+  above; only the scale for every 128 inputs is left.
+- **The 4-bit rows for the image vectors are not needed (proposed: drop them).** They came from the embedding table of openllm-clash. New hardware can take the vectors as they are, 2.6 MB per picture,
+  which also saves the search for the best scales in software.
+- **Errors of the single steps** (`ARGS=--steps`): LayerNorm 0.008% of the largest value, GELU 0.0001 (0.0005 in the last network, which has a slightly different GELU in the model), attention 0.2%.
+  The matrix product is identical to plain 64-bit integers.
+- **An error found by this check:** the first version applied the unit of the scales twice, so attention was completely wrong. Corrected before the comparison was run.
+- **Not judged by reading.** Only the predictions were compared; no new descriptions were written with the integer encoder. Only pictures of 512 × 512 were tried.
 
 ## Which device could analyse any image?
 

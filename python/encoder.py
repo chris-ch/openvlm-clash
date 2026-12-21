@@ -1,0 +1,281 @@
+"""The image encoder of Qwen3.5 in plain integers, as the planned hardware would calculate it.
+
+All rules are in doc/encoder.md. Rounding, quantisation, the square root and the exponential are those of the chip of
+openllm-clash. New are: LayerNorm (mean and bias), GELU, a scale for every 128 inputs of a matrix, attention in both
+directions, and the patch embedding as two 4-bit terms.
+
+A comment such as S16.16 gives the integer and fraction bits of a value.
+"""
+
+import argparse
+import gc
+import math
+from pathlib import Path
+
+import torch
+from safetensors.torch import load_file
+from torch.nn import functional
+from transformers import AutoModelForImageTextToText, AutoProcessor, logging
+
+from chip import VECTORS, as_rows, quantize_groups  # makes openllm-clash available
+from integer import EXP_FRACTION, KV_BITS, Integer, bit_length, rounded, saturate, shift
+from rows import GROUP
+
+BLOCK = 128  # inputs of a matrix with a scale of their own
+HEADS, HEAD, WIDTH = 16, 64, 1024
+PIXEL = (round(2**22 / 127.5), 6)  # scale of a colour value: mantissa / 2^exponent in units of 2^-16, like all scales
+GELU_LIMIT = 8  # beyond it, GELU(x) is x or 0
+
+
+class Matrix:
+    """4-bit weights, an 8-bit scale for every 32, one power of two for all, and a bias in S16.16."""
+
+    def __init__(self, integers: torch.Tensor, scales: torch.Tensor, bias: torch.Tensor) -> None:
+        self.exponent = math.ceil(math.log2(scales.max().item() / 255))
+        coded = (scales.double() / 2.0**self.exponent).round().clamp(1, 255).long()
+        scaled = integers.long() * coded.repeat_interleave(GROUP, -1)
+        low = ((scaled + 16) & 31) - 16  # in two halves, so that sums in float32 are exact
+        self.low, self.high = (half.float().unflatten(1, (-1, BLOCK)).permute(1, 2, 0) for half in (low, (scaled - low) >> 5))
+        self.bias = rounded(bias.double() * 2**16)
+
+
+class Encoder(Integer):
+    """`model` is the unchanged one, for norms, biases and positions; `weights` the 4-bit weights of encoder35.py."""
+
+    def __init__(self, model, weights: Path) -> None:
+        self.device, self.exact, self.saturated, self.matrices = "cuda", set(), {}, {}
+        self.tables()
+        encoder, stored = model.model.visual, load_file(weights, device="cuda")
+        for name in sorted({name.rsplit(".", 1)[0] for name in stored}):
+            self.matrices[name] = Matrix(stored[name + ".integers"], stored[name + ".scales"], encoder.get_submodule(name).bias.cuda())
+        norms = {name: module for name, module in encoder.named_modules() if isinstance(module, torch.nn.LayerNorm)}
+        self.norms = {name: rounded(norm.weight.double().cuda() * 2**20) for name, norm in norms.items()}  # S12.20
+        self.offsets = {name: rounded(norm.bias.double().cuda() * 2**16) for name, norm in norms.items()}  # S16.16
+        self.matrices["patch"] = self.patch_matrix(encoder.patch_embed.proj)
+        self.layers, self.source = len(encoder.blocks), encoder
+
+    @staticmethod
+    def patch_matrix(proj) -> Matrix:
+        """A still picture fills both frames with the same patch, so their weights are added. A weight is the sum of two
+        4-bit ones: the second holds what the first leaves over. The inputs then come twice."""
+        weight = proj.weight.cuda().float().sum(2).flatten(1)
+        first, scales = quantize_groups(weight, GROUP, "max")
+        unit = 2.0 ** math.ceil(math.log2(scales.max().item() / 255))
+        scales = (scales / unit).round().clamp(1, 255) * unit
+        second, small = quantize_groups(weight - first * scales.repeat_interleave(GROUP, -1), GROUP, "max")
+        # A colour value c from 0 to 255 stands for (c - 127.5) / 127.5 and enters as c - 128. The bias takes the half.
+        return Matrix(torch.cat((first, second), 1), torch.cat((scales, small), 1), proj.bias.cuda().double() + weight.double().sum(1) / 255)
+
+    def tables(self) -> None:
+        super().tables()
+        x = torch.arange(513, dtype=torch.float64, device=self.device) / 32 - GELU_LIMIT
+        self.gelu_table = rounded(functional.gelu(x, approximate="tanh") * 2**16)
+
+    # --- steps -----------------------------------------------------------------------------------
+
+    def blocks(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """INT8 with a scale for every 128 values: 16-bit mantissas and one exponent for the whole vector."""
+        q, m, e = self.quantise(x.unflatten(-1, (-1, BLOCK)))
+        lowest = e.amin(-2, keepdim=True)
+        return q, shift(m, e - lowest)[..., 0], lowest[..., 0]
+
+    def times(self, name: str, a) -> torch.Tensor:
+        """Matrix times vectors, plus bias. S16.16"""
+        matrix, (q, m, e) = self.matrices[name], a
+        inputs = q.float().transpose(0, 1)  # block, position, 128
+        total = 0
+        for half, weight in ((5, matrix.high), (0, matrix.low)):
+            total = total + ((inputs @ weight).long() << half)  # block, position, row
+        total = (total * m.T[..., None]).sum(0)
+        return saturate(shift(total, e - matrix.exponent) + matrix.bias, 32, self.saturated, name)
+
+    def layernorm(self, x: torch.Tensor, name: str) -> torch.Tensor:
+        mean = shift(x.sum(-1, keepdim=True), 10)  # of 1,024 values
+        return saturate(self.rmsnorm(x - mean, name) + self.offsets[name], 32, self.saturated, "norm")
+
+    def gelu(self, x: torch.Tensor) -> torch.Tensor:
+        limit = GELU_LIMIT << 16
+        place = (x + limit).clamp(0, 2 * limit - 1)
+        index, rest = place >> 11, place & 2047
+        a, b = self.gelu_table[index], self.gelu_table[index + 1]
+        y = a + shift((b - a) * rest, 11)
+        return torch.where(x >= limit, x, torch.where(x < -limit, 0, y))
+
+    def turn(self, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
+        """x: positions, heads, 64. Pairs element i with i + 32; the angle depends on row or column of the patch."""
+        a, b = x.chunk(2, -1)
+        return saturate(shift(torch.cat((a * cos - b * sin, b * cos + a * sin), -1), 14), 32, self.saturated, "rotary")
+
+    def attend_all(self, q, k, v) -> torch.Tensor:
+        """Every patch looks at every patch. Returns positions, heads, 64 in S16.16."""
+        (q, qm, qe), (k, km, ke), (v, vm, ve) = ([part.transpose(0, 1).double() for part in x] for x in (q, k, v))
+        dots = (q.float() @ k.float().mT).double()  # below 2^20
+        scores = (dots * (qm * 2.0 ** -(qe + 19)) * (km * 2.0**-ke).mT + 0.5).floor()  # / 8, S16.16
+        scores = saturate(scores, 32, self.saturated, "score")
+        distance = scores.amax(-1, keepdim=True) - scores
+        e = self.exp_table[distance.clamp(0, len(self.exp_table) - 1).int()]
+        weights = (e * (vm * 2.0 ** (1 - EXP_FRACTION - ve)).mT + 0.5).floor()  # U9.17
+        weights = saturate(weights, 27, self.saturated, "V scale")
+        total, divisor = (weights @ v).long(), e.sum(-1, keepdim=True).long()  # total below 2^43
+        down = bit_length(divisor) - 18
+        out = shift(shift(total, down) * (2**35 // shift(divisor, down)), 35 - EXP_FRACTION + 1)
+        return saturate(out, 32, self.saturated, "attention").transpose(0, 1)
+
+    # --- encoder ---------------------------------------------------------------------------------
+
+    def start(self, colours: torch.Tensor) -> torch.Tensor:
+        """Colour values 0 to 255 of each patch: patches, 768."""
+        q = (colours - 128).repeat(1, 2).unflatten(1, (-1, BLOCK))
+        m, e = PIXEL
+        return self.times("patch", (q, torch.full(q.shape[:2], m, device=q.device), torch.full((len(q), 1), e, device=q.device)))
+
+    def layer(self, i: int, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
+        name = f"blocks.{i}."
+        h = self.times(name + "attn.qkv", self.blocks(self.layernorm(x, name + "norm1")))
+        q, k, v = h.view(len(x), 3, HEADS, HEAD).unbind(1)
+        q = self.quantise(self.turn(q, cos, sin))
+        k = self.quantise(self.turn(k, cos, sin), KV_BITS)
+        out = self.attend_all(q, k, self.quantise(v, KV_BITS)).flatten(1)
+        x = saturate(x + self.times(name + "attn.proj", self.blocks(out)), 32, self.saturated, "hidden")
+        h = self.gelu(self.times(name + "mlp.linear_fc1", self.blocks(self.layernorm(x, name + "norm2"))))
+        return saturate(x + self.times(name + "mlp.linear_fc2", self.blocks(h)), 32, self.saturated, "hidden")
+
+    @torch.inference_mode()
+    def __call__(self, pixels: torch.Tensor, grid: torch.Tensor) -> torch.Tensor:
+        """Image vectors in S16.16. `pixels` as the library prepares them, in float32."""
+        frames = pixels.cuda().view(len(pixels), 3, 2, -1)
+        assert torch.equal(frames[:, :, 0], frames[:, :, 1]) and pixels.dtype == torch.float32
+        colours = (frames[:, :, 0].double() * 127.5 + 127.5).flatten(1)
+        assert (colours - colours.round()).abs().max() < 1e-3
+        positions, cos, sin = self.positions(grid)
+        x = self.start(colours.round().long()) + positions
+        for i in range(self.layers):
+            x = self.layer(i, x, cos, sin)
+        h = self.layernorm(x, "merger.norm").view(-1, 4 * WIDTH)
+        h = self.gelu(self.times("merger.linear_fc1", self.blocks(h)))
+        return self.times("merger.linear_fc2", self.blocks(h))
+
+    def positions(self, grid: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Software prepares these once for each size of picture: learned positions in S16.16, cos and sin in S2.14."""
+        from transformers.models.qwen3_5 import modeling_qwen3_5 as library
+
+        source, grid = self.source, grid.cuda()
+        indices, parts = library.get_vision_interpolation_indices_and_weights(
+            grid, num_grid_per_side=source.num_grid_per_side, mode=source.interpolation_mode,
+            align_corners=source.interpolation_align_corners, spatial_merge_size=source.spatial_merge_size, kwargs={})
+        table = source.pos_embed.weight.cuda().double()
+        learned = rounded((table[indices] * parts[:, :, None].double()).sum(1) * 2**16)
+        places = library.get_vision_position_ids(grid, source.spatial_merge_size, kwargs={}).cuda()  # row and column
+        speed = 10000.0 ** (-torch.arange(16, dtype=torch.float64, device="cuda") / 16)
+        angle = (places.view(len(learned), 2, 1).double() * speed).flatten(1)[:, None]
+        return learned, rounded(angle.cos() * 2**14), rounded(angle.sin() * 2**14)
+
+
+def steps(encoder: Encoder) -> None:
+    """Largest errors of the new steps, against exact arithmetic."""
+    generator = torch.Generator("cuda").manual_seed(0)
+    size = 10.0 ** torch.linspace(-1.5, 3.5, 2000, dtype=torch.float64, device="cuda")[:, None]
+    x = rounded((torch.randn(2000, WIDTH, dtype=torch.float64, device="cuda", generator=generator) + 0.5) * size * 2**16)
+    name = "blocks.5.norm1"
+    v = x.double() / 2**16
+    v = v - v.mean(-1, keepdim=True)
+    exact = v / (v.square().mean(-1, keepdim=True) + 1e-6).sqrt() * encoder.norms[name] / 2**20 + encoder.offsets[name] / 2**16
+    print(f"LayerNorm: {((encoder.layernorm(x, name) / 2**16 - exact).abs().amax(-1) / exact.abs().amax(-1)).max():.1e} of the largest value")
+    s = torch.arange(-12 * 2**16, 12 * 2**16, 3, device="cuda")
+    for kind in ("tanh", "none"):
+        error = (encoder.gelu(s) / 2**16 - functional.gelu(s.double() / 2**16, approximate=kind)).abs().max()
+        print(f"GELU ({'approximate, in the layers' if kind == 'tanh' else 'exact, in the merger'}): {error:.1e}")
+    q, m, e = encoder.blocks(x)
+    back, given = q * m[..., None] * 2.0 ** -e[..., None], x.unflatten(-1, (-1, BLOCK))
+    error = ((back - given).abs().amax(-1) / given.abs().amax(-1)).max()
+    print(f"a scale for every 128: {error:.1e} of the largest value of the block (half a step is 3.9e-03)")
+    # The matrix product against plain 64-bit integers.
+    matrix = encoder.matrices["blocks.3.mlp.linear_fc2"]
+    weight = ((matrix.high.long() << 5) + matrix.low.long()).permute(2, 0, 1)
+    inputs = encoder.blocks(x[:8].repeat(1, 4))
+    q, m, e = inputs
+    plain = torch.stack([((weight * part).sum(-1) * scale).sum(-1) for part, scale in zip(q, m, strict=True)])
+    same = torch.equal(encoder.times("blocks.3.mlp.linear_fc2", inputs), saturate(shift(plain, e - matrix.exponent) + matrix.bias, 32))
+    print("matrix product equal to 64-bit integers:", same)
+    # Attention against exact softmax, on rounded Q, K and V.
+    q, k, v = (rounded(torch.randn(256, HEADS, HEAD, dtype=torch.float64, device="cuda", generator=generator) * width * 2**16) for width in (1.2, 1.2, 1.0))
+    q, k, v = encoder.quantise(q), encoder.quantise(k, KV_BITS), encoder.quantise(v, KV_BITS)
+    a, b, c = ((x * m * 2.0 ** -(e + 16)).transpose(0, 1) for x, m, e in (q, k, v))
+    exact = ((a @ b.mT / 8).softmax(-1) @ c).transpose(0, 1)
+    print(f"attention: {(encoder.attend_all(q, k, v) / 2**16 - exact).abs().max() / exact.abs().max():.1e} of the largest value")
+
+
+def compare(folder: Path, weights: Path, language: Path, only_steps: bool) -> None:
+    import chip35
+    from causes import examples, predictions
+    from encoder35 import use_weights
+    from scenes import loaded as unrounded
+
+    processor = AutoProcessor.from_pretrained(folder, local_files_only=True)
+    source = AutoModelForImageTextToText.from_pretrained(folder, local_files_only=True, dtype=torch.float32, device_map="cpu").eval()
+    encoder = Encoder(source, weights)
+    steps(encoder)
+    if only_steps:
+        return
+    texts = examples(processor, "scenes-qwen3.5-4b-chip", enable_thinking=False)
+    # Image vectors: unrounded in 32 bits, and in integers.
+    visual, exact, integers = source.model.visual.cuda(), [], []
+    encoder.source = visual
+    with torch.inference_mode():
+        for inputs, _ in texts:
+            pixels, grid = inputs["pixel_values"], inputs["image_grid_thw"]
+            exact.append(visual(pixels.cuda(), grid_thw=grid.cuda()).pooler_output.cpu())
+            integers.append((encoder(pixels, grid).double() / 2**16).float().cpu())
+    print("values that overflow:", {name: int(count) for name, count in encoder.saturated.items() if count} or "none")
+    del source, visual, encoder
+    gc.collect()
+    torch.cuda.empty_cache()
+
+    model = unrounded(folder)[0]
+    original = [predictions(model, *text).half().cpu() for text in texts]
+    del model
+    gc.collect()
+    torch.cuda.empty_cache()
+
+    model = chip35.loaded(folder, language)
+    use_weights(model, weights)
+    visual = model.model.visual
+    visual._forward_hooks.clear()  # the 4-bit rows are applied here instead
+    chosen: dict = {}
+
+    def replace(module, inputs, output):
+        vectors = output.pooler_output if chosen["given"] is None else chosen["given"].to(output.pooler_output)
+        chosen["seen"] = vectors.float().cpu()
+        output.pooler_output = torch.cat([as_rows(image) for image in vectors.split(VECTORS)]) if chosen["rows"] else vectors
+        return output
+
+    visual.register_forward_hook(replace)
+    settings = {"simulated, as before": (False, True), "integers": (True, True), "integers, vectors not in 4-bit rows": (True, False)}
+    distances = {}
+    for name, (given, rows) in settings.items():
+        found, away = [], []
+        for index, (text, first) in enumerate(zip(texts, original, strict=True)):
+            chosen.update(given=integers[index] if given else None, rows=rows)
+            second, first = predictions(model, *text), first.cuda().float()
+            found.append((first.exp() * (first - second)).sum(-1).mean().item())
+            away.append(((chosen["seen"] - exact[index]).norm() / exact[index].norm()).item())
+        distances[name] = torch.tensor(found)
+        more = distances[name] - distances["simulated, as before"]
+        print(f"{name:<36} distance {distances[name].mean():.4f}, more: {more.mean():+.4f} +- {more.std() / len(more) ** 0.5:.4f}; "
+              f"image vectors {100 * sum(away) / len(away):.1f}% away from the unrounded ones", flush=True)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--model", type=Path, required=True, help="folder of the unchanged model")
+    parser.add_argument("--encoder", type=Path, required=True, help="4-bit weights of the encoder, from encoder35.py")
+    parser.add_argument("--weights", type=Path, required=True, help="4-bit weights of the language part, from chip35.py")
+    parser.add_argument("--steps", action="store_true", help="only the errors of the single steps")
+    arguments = parser.parse_args()
+    logging.set_verbosity_error()
+    logging.disable_progress_bar()
+    compare(arguments.model, arguments.encoder, arguments.weights, arguments.steps)
+
+
+if __name__ == "__main__":
+    main()

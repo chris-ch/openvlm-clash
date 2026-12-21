@@ -19,8 +19,10 @@ any hardware:
       [results](results.md#what-would-the-image-encoder-need-on-the-fpga). **Decided: it goes on the FPGA**
 - [x] Test the encoder of Qwen3.5-4B with 4-bit weights on the 50 scenes: it passes, 18 descriptions with a mistake against 19 with 8 bits, see
       [results](results.md#does-the-image-encoder-survive-4-bit-weights)
-- [ ] Write down the encoder's integer arithmetic (LayerNorm, GELU, biases, attention in both directions) and check it on the 50 scenes
-- [ ] Build the encoder's new vector operations in Clash, test them bit for bit, and place them with Vivado
+- [x] Write down the encoder's integer arithmetic ([encoder.md](encoder.md)) and check it on the 50 scenes: as good as the simulation, nothing overflows, see
+      [results](results.md#the-image-encoder-in-integers)
+- [ ] Build the new vector operations in Clash (LayerNorm with mean and bias, GELU), test them bit for bit, and place them with Vivado
+- [ ] Then the scale for every 128 inputs in the engine, and attention with heads of 64
 
 The list below was written for Qwen3-VL-2B.
 
