@@ -1,7 +1,8 @@
 """Put Qwen3-VL into the number formats of the chip, simulated on the GPU.
 
 Weights get 4 bits, with an 8-bit scale for every 32 of them (GPTQ). Activations, queries and the KV cache get 8 bits,
-image vectors 4-bit rows. The image encoder stays in 16 bits. Rounding and INT8 come from openllm-clash.
+image vectors 4-bit rows. The image encoder stays in 16 bits, or gets 8 bits for the ARM processor. Rounding and INT8
+come from openllm-clash.
 
 GPTQ needs examples of what the model works on: questions about the building-site images, answered by the unchanged
 model. The 50 general scenes are not among them.
@@ -19,13 +20,15 @@ import torch
 from PIL import Image
 from safetensors.torch import load_file, save_file
 from transformers import AutoModelForImageTextToText, AutoProcessor, logging
+from transformers.integrations.sdpa_attention import sdpa_attention_forward
+from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS
 
 from describe import load_image
 from rows import GROUP, best_scales
 
 sys.path.append("../Qwen3-1.7B.clash/python")
 from gptq import STAGES, gptq, inverse_factor  # noqa: E402
-from int8 import enable  # noqa: E402
+from int8 import enable, round_blocks  # noqa: E402
 from quantize import encode_scales, quantize_groups  # noqa: E402
 
 QUESTIONS = (
@@ -83,6 +86,33 @@ def round_activations(model, activations: int | None = 0, queries: bool = True, 
         enable(parts)()
 
     return end
+
+
+@torch.no_grad()
+def round_encoder_weights(model) -> None:
+    """8-bit weights for the image encoder, one scale for every row."""
+    for module in model.model.visual.modules():
+        if isinstance(module, (torch.nn.Linear, torch.nn.Conv3d)):
+            module.weight.copy_(round_blocks(module.weight.flatten(1), 0).view_as(module.weight))
+
+
+def encoder_attention(module, query, key, value, attention_mask, **options):
+    rounded = (round_blocks(vectors, 0) for vectors in (query, key, value))
+    return sdpa_attention_forward(module, *rounded, attention_mask, **options)
+
+
+ALL_ATTENTION_FUNCTIONS.register("int8-encoder", encoder_attention)
+
+
+def round_encoder_activations(model) -> None:
+    """INT8 for the input of every matrix in the image encoder and for Q, K and V, one scale per vector. Norms, GELU and
+    softmax stay in floating point, as they would on an ARM processor."""
+    encoder = model.model.visual
+    for module in encoder.modules():
+        if isinstance(module, torch.nn.Linear):
+            module.register_forward_pre_hook(lambda _, inputs: (round_blocks(inputs[0], 0),))
+    for block in encoder.blocks:
+        block.attn.config._attn_implementation = "int8-encoder"
 
 
 def apply_formats(model, weights: Path) -> None:

@@ -12,7 +12,9 @@ import torch
 from PIL import Image
 from transformers import AutoModelForImageTextToText, AutoProcessor, logging
 
-from chip import SIDE, round_activations, round_image_vectors, round_weights
+from chip import (
+    SIDE, round_activations, round_encoder_activations, round_encoder_weights, round_image_vectors, round_weights,
+)
 from describe import load_image
 from int8 import round_blocks
 from scenes import DESCRIBE
@@ -57,6 +59,7 @@ def main() -> None:
     parser.add_argument("--model", type=Path, required=True, help="folder of the unchanged model")
     parser.add_argument("--weights", type=Path, required=True, help="4-bit weights from chip.py")
     parser.add_argument("--activations", action="store_true", help="instead, take the INT8 values apart")
+    parser.add_argument("--encoder", action="store_true", help="instead, the image encoder in 8 bits")
     arguments = parser.parse_args()
     logging.set_verbosity_error()
     logging.disable_progress_bar()
@@ -94,6 +97,15 @@ def main() -> None:
         measure("into down", False, matrices=("down_proj",))
         measure("into the output matrix", False, matrices=("lm_head",))
         measure("into down, a scale for every 128", False, matrices=("down_proj",), block=128)
+        return
+    if arguments.encoder:
+        round_encoder_weights(model)
+        measure("image encoder: weights in 8 bits", False)
+        round_encoder_activations(model)
+        assert model.model.visual.blocks[0].attn.config._attn_implementation == "int8-encoder"
+        measure("image encoder: weights and activations", False)
+        round_weights(model, arguments.weights)
+        measure("everything, image encoder in 8 bits", True, round_image_vectors)
         return
     measure("unchanged, again", False)
     measure("image vectors in 4 bits", False, round_image_vectors)

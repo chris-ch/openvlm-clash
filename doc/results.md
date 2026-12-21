@@ -19,6 +19,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-21 | Stop the project here | The question is answered. A device that only detects people or fire does not need a language model |
 | 2026-12-21 | Keep only Qwen3-VL-2B on the laptop | For trying out images locally, with `make describe`. The other models and the 4-bit weights can be made again with `make` |
 | 2026-12-21 | **Paused, not stopped:** wait until openllm-clash runs on the real board, then build a photo describer with Qwen3-VL-2B | Decided by the user. Clear photos are described well also in the chip's formats. This replaces "stop the project" |
+| 2026-12-21 | The image encoder in 8 bits passes with at least 44 questions right and at most 23 descriptions with a mistake | Fixed before the run: 3 worse than with the encoder in 16 bits. It did not pass, see [the image encoder](#the-image-encoder-in-8-bits) |
 | 2026-12-21 | The sampling period follows from the processing time; 2 minutes is good enough for some uses | Decided by the user, see [how often](#how-often-can-the-board-look) |
 
 ## Choice of model
@@ -311,6 +312,38 @@ before; the only change is that each image keeps its own shape and resolution, o
 **Three private photos, 2026-12-21** (an interior, a portrait outdoors, a market stall; not in the repository). `make describe` at full detail and `make
 chip-describe` as on the chip (4 bits, INT8, 256 vectors) both described all three essentially correctly. An impression, not a test: clear, well-lit
 photos with one subject. It supports the use "take a photo, read a description", which the decision to stop did not judge.
+
+## The image encoder in 8 bits
+
+2026-12-21. **Measured on the laptop**, `make chip-scenes ARGS=--encoder8` and `make chip-causes ARGS=--encoder`. The encoder would run on the ARM
+processor, where 8-bit numbers are the fast way. Everything else stays in the formats of the chip, with 256 image vectors.
+
+- **Rounded to 8 bits:** the weights, one scale for every row; the input of every matrix and Q, K and V, one scale per vector
+- **Not simulated:** norms, GELU and softmax stay in floating point, and the arithmetic is not that of a real ARM library
+
+| | Questions right | Key facts mentioned | Descriptions with a mistake |
+| --- | --- | --- | --- |
+| **Limit, fixed before** | **at least 44 of 50** | | **at most 23 of 50** |
+| Chip formats, encoder in 16 bits | 47 | 142 of 150 | 20 |
+| Chip formats, encoder in 8 bits | 48 | 139 of 150 | **29** |
+
+| Rounded | Distance from the unchanged model | Same first choice |
+| --- | --- | --- |
+| Encoder: weights | 0.010 | 96.2% |
+| Encoder: weights and activations | 0.026 | 93.7% |
+| Everything, encoder in 16 bits (earlier) | 0.111 | 85.8% |
+| Everything, encoder in 8 bits | 0.129 | 84.7% |
+
+- **It misses the limit for mistakes.** Questions and key facts hold; the details get worse. This simple way of rounding is not good enough.
+- 11 descriptions have a mistake only with the 8-bit encoder, and 2 only with the 16-bit one. Typical: a wrong direction of travel, a metal
+  wind pump called wooden, pots said to float, an invented bus operator.
+- **How sure is it?** Judged by Claude, **not blind**, after reading the earlier answers again, with enlarged images. The most doubtful of the new
+  mistakes are `street-4`, `damage-2` and `public-1`. Without them it would be 26, still over the limit.
+- **The two measures do not agree well:** the distance grows by only 0.018, but the mistakes by 9. The distance compares single words along a given text,
+  so it can miss details that go wrong when the model writes by itself. The size of the loss is therefore uncertain.
+- **Where the distance comes from:** more than half of the encoder's part appears when the activations are rounded too. So the first thing to try
+  is 8-bit weights with finer activations. **Not tested.**
+- **Consequence:** the 15 to 40 s for the encoder on the ARM processor must not be used together with "no loss of quality" until a format passes.
 
 ## How often can the board look?
 

@@ -20,6 +20,7 @@ runs Qwen3-1.7B on that board in simulation. Everything below was measured on a 
   descriptions had a mistake. Checked with the same care, the reduced images gave 22, not the 16 first counted.
 - **The number formats of the chip show no visible loss:** with simulated 4-bit weights and INT8, Qwen3-VL-2B answered 47 of 50
   questions, and 20 descriptions had a mistake, against those 22.
+- **The image encoder in 8 bits does lose quality:** still 48 of 50 questions right, but 29 descriptions had a mistake. It needs a finer format.
 - **The chip would need small changes** to accept images, judging from its code, and one large one: the image encoder.
 - **Larger models** have better published scores, but do not fit the 4 GB of the board. We did not test them.
 

@@ -248,3 +248,53 @@
 {"id": "public-3", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
 {"id": "public-4", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
 {"id": "public-5", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": "roof frame called seating area"}
+{"id": "street-1", "model": "qwen3-vl-2b-chip-encoder8", "question_right": false, "facts": 3, "wrong": "sign misread, lights called red and white"}
+{"id": "street-2", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": "invented line number 31"}
+{"id": "street-3", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": "graffiti called a sign"}
+{"id": "street-4", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": "probably wrong city (Hong Kong)"}
+{"id": "street-5", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "shop-1", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "shop-2", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": "prices misread"}
+{"id": "shop-3", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 1, "wrong": "brand misread"}
+{"id": "shop-4", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": "butcher's counter called a checkout, view from above called a low angle"}
+{"id": "shop-5", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": "lamp called a bottle"}
+{"id": "nature-1", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-2", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": "bridge said to span the lake"}
+{"id": "nature-3", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-4", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": "second wing called a crest"}
+{"id": "nature-5", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "home-1", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": "invented metal bowl on the table"}
+{"id": "home-2", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": "picture called a mirror"}
+{"id": "home-3", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "home-4", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "home-5", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 2, "wrong": "pots said to float on the water"}
+{"id": "machine-1", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 2, "wrong": "peeled wood called a roll of paper or material fed into the machine"}
+{"id": "machine-2", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": "metal wind pump called wooden"}
+{"id": "machine-3", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": "wrong direction of travel"}
+{"id": "machine-4", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 2, "wrong": "steering wheel said to be in the grille"}
+{"id": "machine-5", "model": "qwen3-vl-2b-chip-encoder8", "question_right": false, "facts": 3, "wrong": "scale misread, invented diameter"}
+{"id": "text-1", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": "colour of the text"}
+{"id": "text-2", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": "two posts instead of three"}
+{"id": "text-3", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "text-4", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "text-5", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-1", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "food-2", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-3", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-4", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-5", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "transport-1", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": "jet bridge said to be connected"}
+{"id": "transport-2", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 2, "wrong": "name misread"}
+{"id": "transport-3", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "transport-4", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": "invented operator and destination"}
+{"id": "transport-5", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": "name misread"}
+{"id": "damage-1", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": "number plate misread, wrong direction"}
+{"id": "damage-2", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": "door said to be missing"}
+{"id": "damage-3", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "damage-4", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "damage-5", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-1", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": "wooden swing frame called metal"}
+{"id": "public-2", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "public-3", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 2, "wrong": "wrong name of the building"}
+{"id": "public-4", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-5", "model": "qwen3-vl-2b-chip-encoder8", "question_right": true, "facts": 3, "wrong": "stadium called circular"}

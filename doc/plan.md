@@ -7,6 +7,8 @@
 Take a picture, describe it, take the next one. No cloud, no video, no alarms. Model: Qwen3-VL-2B in the chip's formats, 256 image vectors.
 
 - [ ] openllm-clash runs on the real board
+- [ ] Find a number format for the image encoder that passes on the laptop. Plain 8 bits does not: 29 descriptions with a mistake, 23 allowed, see
+      [results](results.md#the-image-encoder-in-8-bits). First to try: 8-bit weights with finer activations
 - [ ] Measure the image encoder on the ARM processor. All periods depend on this number, today an estimate of 15 to 40 s
 - [ ] Agree with openllm-clash on the changes: image vectors as input, and a step that adds rows after the first three layers
 - [ ] Set the sampling period from the measured time, by the [rule](results.md#how-often-can-the-board-look). First target: 2 minutes
@@ -62,7 +64,7 @@ With Qwen3-VL-2B, on the 50 general scenes.
 - [x] Language part and image vectors in the formats of the chip: 4-bit weights in groups of 32 (GPTQ), INT8 activations and KV
       cache, 4-bit rows for the image vectors (`make chip-model`, `make chip-scenes`)
 - [x] Find out which of these changes the model most (`make chip-causes`): the weights, then INT8; not the image vectors
-- [ ] The image encoder
+- [x] The image encoder in 8 bits: does not pass, 29 descriptions with a mistake where 23 were allowed
 - [x] The first test (32 building-site images) with Qwen3-VL-2B: it fails like InternVL. Presence is seen well, states are not
 - [ ] Decide what the device promises, see below
 

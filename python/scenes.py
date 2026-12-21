@@ -38,6 +38,7 @@ def main() -> None:
     parser.add_argument("--model", type=Path, required=True, help="folder of the model")
     parser.add_argument("--check", action="store_true", help="only three trial images, to see that everything works")
     parser.add_argument("--chip", type=Path, help="4-bit weights from chip.py: answer as the chip would")
+    parser.add_argument("--encoder8", action="store_true", help="the image encoder in 8 bits, as for the ARM processor")
     parser.add_argument("--detail", action="store_true", help="Qwen3-VL only: the image's own resolution, as in describe.py")
     arguments = parser.parse_args()
     logging.set_verbosity_error()
@@ -55,6 +56,12 @@ def main() -> None:
 
         apply_formats(model, arguments.chip)
         name += "-chip"
+    if arguments.encoder8:
+        from chip import round_encoder_activations, round_encoder_weights
+
+        round_encoder_weights(model)
+        round_encoder_activations(model)
+        name += "-encoder8"
     # Every model gets 256 image vectors, which is what costs time on the chip. Qwen3-VL has larger patches.
     internvl = model.config.model_type == "internvl"
     side, fixed = (448, {"crop_to_patches": False}) if internvl else (512, {"do_resize": False})
