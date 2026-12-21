@@ -15,6 +15,7 @@ REVISION_2B := 3f301ffcf3dcbb47893afae6650ea3e78d96fb6d
 REVISION_4B := 6bd4487402110ef9889ba50eb7aefeb302526fed
 REVISION_QWEN_VL := 89644892e4d85e24eaac8bacfd4f463576704203
 REVISION_QWEN_VL_4B := ebb281ec70b05090aa6165b016eac8ec08e71b17
+REVISION_QWEN35_2B := 15852e8c16360a2fea060d615a32b45270f8a8fc
 REVISION_QWEN35_4B := 851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a
 
 # For `make describe`; override on the command line, e.g. make describe IMAGE=~/photo.jpg QUESTION="Is there a person?"
@@ -30,7 +31,7 @@ SET := trial
 unexport VIRTUAL_ENV
 
 .DEFAULT_GOAL := help
-.PHONY: help setup setup-tests setup-4b describe compare scenes rows chip-model chip-describe chip-scenes chip-causes chip-compare
+.PHONY: help setup setup-tests setup-4b setup-qwen35 describe compare scenes rows chip-model chip-describe chip-scenes chip-causes chip-compare
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' Makefile
@@ -48,13 +49,16 @@ setup-4b: ## Download Qwen3-VL-4B and Qwen3.5-4B, only needed to repeat their te
 	$(FETCH) Qwen/Qwen3-VL-4B-Instruct --revision $(REVISION_QWEN_VL_4B) --local-dir data/qwen3-vl-4b
 	$(FETCH) Qwen/Qwen3.5-4B --revision $(REVISION_QWEN35_4B) --local-dir data/qwen3.5-4b
 
+setup-qwen35: ## Download Qwen3.5-2B (5 GB)
+	$(FETCH) Qwen/Qwen3.5-2B --revision $(REVISION_QWEN35_2B) --local-dir data/qwen3.5-2b
+
 describe: ## Ask one question about one image (IMAGE= QUESTION=, for InternVL also MODEL= TILES=)
 	$(OFFLINE) $(PYTHON) python/describe.py --model data/$(MODEL) --image "$(IMAGE)" --question "$(QUESTION)" --tiles $(TILES)
 
 compare: ## Compare all ways of answering with the right answers (SET=trial|test)
 	$(OFFLINE) $(PYTHON) python/compare.py --set $(SET) --qwen $(QWEN)
 
-scenes: ## Describe the 50 general scenes and answer their questions (MODEL=internvl3.5-2b|internvl3.5-4b|qwen3-vl-2b|qwen3-vl-4b|qwen3.5-4b ARGS=--detail)
+scenes: ## Describe the 50 general scenes and answer their questions (MODEL=internvl3.5-2b|internvl3.5-4b|qwen3-vl-2b|qwen3-vl-4b|qwen3.5-2b|qwen3.5-4b ARGS=--detail|--batch)
 	$(OFFLINE) $(PYTHON) python/scenes.py --model data/$(MODEL) $(ARGS)
 
 rows: ## Measure how well image vectors fit the chip's embedding rows (MODEL=internvl3.5-2b|qwen3-vl-2b)

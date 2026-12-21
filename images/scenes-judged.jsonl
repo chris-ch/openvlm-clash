@@ -548,3 +548,153 @@
 {"id": "public-3", "model": "qwen3-vl-4b", "question_right": true, "facts": 3, "wrong": ""}
 {"id": "public-4", "model": "qwen3-vl-4b", "question_right": true, "facts": 3, "wrong": ""}
 {"id": "public-5", "model": "qwen3-vl-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "street-1", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": "red and white gates called black and white"}
+{"id": "street-2", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": "invented destination"}
+{"id": "street-3", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": "three doors instead of two"}
+{"id": "street-4", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": "wrong country"}
+{"id": "street-5", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "shop-1", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": "invented bananas"}
+{"id": "shop-2", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": "tins said to be on the floor"}
+{"id": "shop-3", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 2, "wrong": "invented soft drinks"}
+{"id": "shop-4", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "shop-5", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": "brand misread"}
+{"id": "nature-1", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-2", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-3", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-4", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-5", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "home-1", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": "invented blue stove"}
+{"id": "home-2", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "home-3", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "home-4", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "home-5", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "machine-1", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "machine-2", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "machine-3", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "machine-4", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "machine-5", "model": "qwen3.5-4b-batch4", "question_right": false, "facts": 3, "wrong": "needle misread in bar"}
+{"id": "text-1", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "text-2", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "text-3", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "text-4", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "text-5", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-1", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-2", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-3", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-4", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-5", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "transport-1", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "transport-2", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": "name misread"}
+{"id": "transport-3", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "transport-4", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "transport-5", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "damage-1", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": "damage said to be at the rear, number plate misread"}
+{"id": "damage-2", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": "invented open door"}
+{"id": "damage-3", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "damage-4", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": "concrete planter called wooden"}
+{"id": "damage-5", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-1", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-2", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-3", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-4", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-5", "model": "qwen3.5-4b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "street-1", "model": "qwen3.5-2b-batch4", "question_right": false, "facts": 3, "wrong": "sign misread"}
+{"id": "street-2", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": "invented destination"}
+{"id": "street-3", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "street-4", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": "invented business name"}
+{"id": "street-5", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": "number plate misread, dog said to be carried"}
+{"id": "shop-1", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "shop-2", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "shop-3", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 2, "wrong": "invented ketchup, mustard and sign text"}
+{"id": "shop-4", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "shop-5", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": "invented view of the street"}
+{"id": "nature-1", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-2", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-3", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": "white rock said to have snow"}
+{"id": "nature-4", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-5", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "home-1", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": "invented piano and beams"}
+{"id": "home-2", "model": "qwen3.5-2b-batch4", "question_right": false, "facts": 3, "wrong": ""}
+{"id": "home-3", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": "one lamp for each mirror instead of two"}
+{"id": "home-4", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "home-5", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "machine-1", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": "log said to be unwound from a spool"}
+{"id": "machine-2", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "machine-3", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "machine-4", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "machine-5", "model": "qwen3.5-2b-batch4", "question_right": false, "facts": 3, "wrong": "needle said to show a low pressure"}
+{"id": "text-1", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "text-2", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": "two posts instead of three"}
+{"id": "text-3", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "text-4", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "text-5", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-1", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-2", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-3", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-4", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-5", "model": "qwen3.5-2b-batch4", "question_right": false, "facts": 3, "wrong": "four slices of cake instead of three"}
+{"id": "transport-1", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "transport-2", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": "name misread"}
+{"id": "transport-3", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": "bus called a van"}
+{"id": "transport-4", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": "destination misread"}
+{"id": "transport-5", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": "name misread"}
+{"id": "damage-1", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": "wrong car make"}
+{"id": "damage-2", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "damage-3", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "damage-4", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "damage-5", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-1", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-2", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": "seats said to have one uniform colour"}
+{"id": "public-3", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-4", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": "invented sign text"}
+{"id": "public-5", "model": "qwen3.5-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "street-1", "model": "qwen3-vl-2b-batch4", "question_right": false, "facts": 3, "wrong": "sign misread"}
+{"id": "street-2", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": "invented line number"}
+{"id": "street-3", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": "graffiti misread"}
+{"id": "street-4", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "street-5", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "shop-1", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "shop-2", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": "price misread"}
+{"id": "shop-3", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 2, "wrong": "brands misread"}
+{"id": "shop-4", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "shop-5", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": "lamp called a bottle"}
+{"id": "nature-1", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-2", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-3", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-4", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": "second wing called a crest"}
+{"id": "nature-5", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "home-1", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": "bucket said to be on the table"}
+{"id": "home-2", "model": "qwen3-vl-2b-batch4", "question_right": false, "facts": 3, "wrong": "picture called a mirror"}
+{"id": "home-3", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": "one lamp for each mirror instead of two"}
+{"id": "home-4", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "home-5", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 2, "wrong": "hanging baskets said to be on the table"}
+{"id": "machine-1", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 2, "wrong": "peeled wood called paper"}
+{"id": "machine-2", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "machine-3", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": "wrong direction of travel"}
+{"id": "machine-4", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": "headlights said to be on"}
+{"id": "machine-5", "model": "qwen3-vl-2b-batch4", "question_right": false, "facts": 3, "wrong": "scale misread"}
+{"id": "text-1", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "text-2", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": "two posts instead of three"}
+{"id": "text-3", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "text-4", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "text-5", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-1", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 2, "wrong": "two slices of toast"}
+{"id": "food-2", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-3", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-4", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-5", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "transport-1", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": "jet bridge said to be connected"}
+{"id": "transport-2", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 2, "wrong": "name misread"}
+{"id": "transport-3", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 2, "wrong": "invented wooden rack"}
+{"id": "transport-4", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "transport-5", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": "name misread"}
+{"id": "damage-1", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": "wrong car model"}
+{"id": "damage-2", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "damage-3", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "damage-4", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": "tree said to have crashed through the planter"}
+{"id": "damage-5", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": "crown said to be under water"}
+{"id": "public-1", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-2", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-3", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-4", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-5", "model": "qwen3-vl-2b-batch4", "question_right": true, "facts": 3, "wrong": ""}

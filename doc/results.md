@@ -22,6 +22,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-21 | The image encoder in 8 bits passes with at least 44 questions right and at most 23 descriptions with a mistake | Fixed before the run: 3 worse than with the encoder in 16 bits. It did not pass, see [the image encoder](#the-image-encoder-in-8-bits) |
 | 2026-12-21 | Image encoder: 8-bit weights, and 8-bit activations with a scale for every 128 values (proposed) | As good as 16-bit activations in our test. It misses the limit by 2 descriptions, so quality has to be checked on the pictures of the real use |
 | 2026-12-21 | A 4B model is worth it if it has at least 7 fewer descriptions with a mistake than Qwen3-VL-2B, judged shuffled together, and at least 46 questions right | Fixed before the run. Smaller differences are within chance |
+| 2026-12-21 | Qwen3.5-4B is the model to aim for (proposed) | 14 descriptions with a mistake against 23 and 24, in two runs. It fits the memory, but needs new hardware |
 | 2026-12-21 | Not Qwen3-VL-4B (proposed) | 3 fewer descriptions with a mistake where 7 were required, see [the test](#two-4b-models-on-the-50-scenes) |
 | 2026-12-21 | **New hardware is fine;** the vision device does not have to use the same chip design as openllm-clash | Decided by the user. Reuse is welcome, not required. A different kind of layer is a cost, not a reason to exclude a model |
 | 2026-12-21 | The sampling period follows from the processing time; 2 minutes is good enough for some uses | Decided by the user, see [how often](#how-often-can-the-board-look) |
@@ -456,7 +457,44 @@ The 4B models had their weights in 8 bits, except for the image encoder, to fit 
 - **How it was judged:** by Claude, with the three models shuffled and the verdicts stored before looking up which was which. The style of a model can still give it
   away, and the answers of the 2B had been read before. As always, small wrong details count.
 - **Open for Qwen3.5-4B:** linear attention in hardware, whether it survives 4 bits, and memory. Qwen3.5-2B has the same kind of layers and would be about as fast as
-  the model of today; it is **not tested**.
+  the model of today; it is tested in the next section.
+
+### Qwen3.5-2B, and the best model a second time
+
+2026-12-21. **Measured on the laptop**, `make setup-qwen35`, then `make scenes MODEL=... ARGS="--batch 4"`. Groups of 4 images instead of 8 change the last digits of the
+calculation, and with them the wording: only 9 (Qwen3-VL-2B) and 3 (Qwen3.5-4B) of the 50 descriptions stayed the same. So the known answers could not be recognised, and
+the second run shows how far a result moves by itself. Same limits as above.
+
+| | Questions right | Key facts mentioned | Descriptions with a mistake | First run |
+| --- | --- | --- | --- | --- |
+| **Limit** | **at least 46** | | **at least 7 fewer than Qwen3-VL-2B** | |
+| Qwen3-VL-2B | 47 | 143 | 24 | 23 |
+| Qwen3.5-2B | 46 | 149 | 20 | |
+| Qwen3.5-4B | 49 | 148 | **14** | 14 |
+
+- **Qwen3.5-4B is confirmed:** 3 new mistakes and 13 fewer than Qwen3-VL-2B. Chance alone gives that about one time in fifty.
+- **Qwen3.5-2B does not reach the limit:** 4 fewer, which is within chance.
+- **The judging is steady** when done in the same way: the totals of both repeated models moved by at most 1, though 5 and 8 single verdicts changed.
+- **How it was judged:** as above, by Claude, shuffled, verdicts stored first.
+
+### What would Qwen3.5-4B need on the board?
+
+2026-12-21. Sizes counted in the model files, the calculation read in its code. **Times are estimates** that assume an engine as fast as that of openllm-clash.
+
+| | Qwen3-VL-2B | Qwen3.5-4B |
+| --- | --- | --- |
+| Weights of the language part, with the embedding table | 1.7 billion | 4.2 billion |
+| The same in 4 bits with scales | 0.9 GB | 2.2 GB |
+| Image encoder in 8 bits | 0.4 GB | 0.3 GB |
+| Period with 256 image vectors, encoder on the ARM processor | 1 min | 45 to 75 s, so up to 1 min 15 s |
+
+- **It fits the 4 GB**, with about 2.6 GB used, and stays within the target of 2 minutes.
+- **8 of 32 layers** use normal attention, with an extra gate on the output. No DeepStack is needed.
+- **24 of 32 layers** use linear attention (gated delta network). Instead of a cache that grows with the text, each layer keeps a fixed state: 32 tables of 128 x 128 values, 1 MB in 16 bits.
+  Each token reads and updates it. In all 25 MB, and about 50 MB of traffic for a token, against 2.2 GB of weights.
+- **New calculations:** the update of that state, a short convolution over 4 tokens, and sigmoid, softplus and exponential functions. The large matrices stay
+  the same kind of work, and they are most of it.
+- **Not known:** whether the state keeps its precision in few bits, whether the model survives 4-bit weights, and how much of the FPGA this takes.
 
 ## Which device could analyse any image?
 

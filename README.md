@@ -23,7 +23,7 @@ runs Qwen3-1.7B on that board in simulation. Everything below was measured on a 
 - **The image encoder in 8 bits may cost some quality:** in the best 8-bit format, 47 of 50 questions were right and 25 descriptions had a mistake; 23 were allowed.
 - **The chip would need small changes** to accept images, judging from its code, and one large one: the image encoder.
 - **Larger models:** of two with 4 billion parameters, Qwen3-VL-4B was hardly better than the 2B (20 against 23 descriptions with a mistake, judged together). Qwen3.5-4B was
-  clearly better (14), but needs a kind of layer that the chip does not have. Models above that do not fit the 4 GB of the board; we did not test them.
+  clearly better (14, twice), but needs a kind of layer that the chip does not have. The smaller Qwen3.5-2B had 20. Models above that do not fit the 4 GB of the board; we did not test them.
 
 The tests are small, and the descriptions were judged by an AI assistant; see the results for the limits. All tests can be repeated with `make`.
 

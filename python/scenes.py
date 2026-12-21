@@ -42,6 +42,7 @@ def main() -> None:
     parser.add_argument("--encoder8", nargs="?", const="vector", choices=("vector", "128", "weights"),
                         help="the image encoder in 8 bits: one scale per vector, one for every 128 values, or only the weights")
     parser.add_argument("--detail", action="store_true", help="Qwen3-VL only: the image's own resolution, as in describe.py")
+    parser.add_argument("--batch", type=int, default=BATCH, help="images at a time; another number changes the last digits, so the wording")
     arguments = parser.parse_args()
     logging.set_verbosity_error()
     logging.disable_progress_bar()
@@ -69,7 +70,9 @@ def main() -> None:
     internvl = model.config.model_type == "internvl"
     side, fixed = (448, {"crop_to_patches": False}) if internvl else (512, {"do_resize": False})
 
-    batch = BATCH
+    batch = arguments.batch
+    if batch != BATCH:
+        name += f"-batch{batch}"
     if arguments.detail:
         assert not internvl, "InternVL has a fixed resolution"
         name, fixed, batch = name + "-detail", {}, 1

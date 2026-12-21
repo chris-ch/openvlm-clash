@@ -6,6 +6,15 @@
 
 Take a picture, describe it, take the next one. No cloud, no video, no alarms. Model: Qwen3-VL-2B in the chip's formats, 256 image vectors.
 
+**Proposed instead, 2026-12-21: Qwen3.5-4B, on new hardware.** It makes clearly fewer mistakes, see [results](results.md#qwen35-2b-and-the-best-model-a-second-time). Before
+any hardware:
+
+- [ ] Does it survive 4-bit weights and INT8 on the 50 scenes?
+- [ ] How many bits does the state of the linear attention need?
+- [ ] Estimate the size of the new hardware on the FPGA
+
+The list below was written for Qwen3-VL-2B.
+
 - [ ] openllm-clash runs on the real board
 - [x] Number format for the image encoder: 8 bits, with a scale for every 128 values. 25 descriptions with a mistake where 23 were allowed; finer
       values do not help further, see [results](results.md#with-finer-values-in-the-encoder)
