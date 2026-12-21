@@ -9,7 +9,8 @@ case ${1:-} in
   encoder_vector_unit) top=encoderVectorUnitTop; source=src/OpenVLM/Encoder/VectorUnit.hs ;;
   matrix_engine)       top=matrixEngineTop;      source=src/OpenVLM/Engine.hs ;;
   attention)           top=attentionTop;         source=src/OpenVLM/Attention/Unit.hs ;;
-  *) echo "usage: synth.sh state_unit|encoder_vector_unit|matrix_engine|attention" >&2; exit 1 ;;
+  converter)           top=converterTop;         source=src/OpenVLM/Converter.hs ;;
+  *) echo "usage: synth.sh state_unit|encoder_vector_unit|matrix_engine|attention|converter" >&2; exit 1 ;;
 esac
 OUT=../temp/verilog/$1
 rm -rf "$OUT"  # Clash refuses to write over files of an interrupted run

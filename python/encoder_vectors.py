@@ -104,6 +104,40 @@ def heads(encoder: Encoder, generator, sample: dict | None) -> dict[str, dict]:
     return result
 
 
+def conversions(encoder: Encoder, noise, sample: dict | None) -> dict[str, dict]:
+    """Vectors to INT8. `size` values have a scale of their own, `blocks` of them share an exponent."""
+    result = {}
+
+    def add(name: str, x: torch.Tensor, size: int, bits: int = 16) -> None:
+        if size == BLOCK:
+            q, m, e = encoder.blocks(x)
+        else:
+            q, m, e = encoder.quantise(x, bits)
+        result[name] = {"size": torch.tensor(size), "blocks": torch.tensor(x.shape[-1] // size), "short": torch.tensor(int(bits != 16)), "x": x, "q": q, "m": m, "e": e}
+
+    def whole(x: torch.Tensor) -> torch.Tensor:
+        return rounded(x * 2**16).clamp(-LARGEST - 1, LARGEST)
+
+    for size, count in ((64, 40), (256, 10)):
+        for bits, title in ((16, ""), (KV_BITS, ", short")):
+            add(f"heads of {size}{title}", whole(noise(count, size) * torch.logspace(-5, 4, count, dtype=torch.float64)[:, None]), size, bits)
+    for width in (1024, 4096, 9216):
+        add(f"vectors of {width}", whole(noise(2, width) * (noise(2, width // BLOCK) * 3).exp().repeat_interleave(BLOCK, -1)), BLOCK)
+    # Zeros, the largest numbers, and all peaks around the places where the mantissa gets one bit more.
+    edge = torch.zeros(6, 1024, dtype=torch.int64)
+    edge[1, 5], edge[2, 700], edge[3], edge[4, ::128] = 1, -LARGEST - 1, LARGEST, torch.tensor([3, 4, 5, 127, 128, 2**20, 2**30, LARGEST])
+    edge[5, 1000] = -LARGEST
+    add("extreme", edge, BLOCK)
+    for bits in (16, KV_BITS):
+        peaks = torch.tensor([(1 << n) + d for n in (8, 15, 23, 31) for d in (-(1 << n - 8), -(1 << n - 8) + 1, -(1 << max(n - bits, 0)), -2, -1)])
+        x = whole(noise(len(peaks), 64)).remainder(peaks[:, None])
+        x[:, 9] = -peaks
+        add(f"peaks near powers of two, {bits} bits", x, 64, bits)
+    if sample and "unrounded" in sample:
+        add("real", sample["unrounded"], BLOCK)
+    return result
+
+
 def written(path: Path, cases: dict) -> None:
     text = []
     for name, case in cases.items():
@@ -147,6 +181,7 @@ def main() -> None:
         cases["real gelu"] = {"x": sample["gelu"], "y": encoder.gelu(sample["gelu"])}
     written(arguments.output, cases)
     written(arguments.output.with_name("attention.txt"), heads(encoder, generator, sample))
+    written(arguments.output.with_name("converter.txt"), conversions(encoder, noise, sample))
     print(f"values that overflow, on purpose: { {name: int(count) for name, count in encoder.saturated.items() if count} }")
 
 

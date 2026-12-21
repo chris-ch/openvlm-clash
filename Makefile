@@ -116,6 +116,6 @@ hardware-test: ## Test the hardware against those vectors (Haskell/Clash, in the
 
 UNIT := state_unit
 
-hardware-size: ## Size and speed of one block on the KR260, needs Vivado (UNIT=state_unit|encoder_vector_unit|matrix_engine|attention MHZ="300 250")
+hardware-size: ## Size and speed of one block on the KR260, needs Vivado (UNIT=state_unit|encoder_vector_unit|matrix_engine|attention|converter MHZ="300 250")
 	tools/container.sh ./synth.sh $(UNIT)
 	tools/synth-unit.sh $(UNIT) $(MHZ)

@@ -27,7 +27,10 @@ any hardware:
       [results](results.md#the-matrix-engine-built-and-measured)
 - [x] Attention for the encoder, heads of 64, every patch looks at every patch: 8,490 LUTs, 288 DSPs, 300 MHz, 0.8 s per picture, see
       [results](results.md#the-attention-built-and-measured)
-- [ ] Conversion to INT8 with a scale for every 128 values, and the order of work for one layer; then a complete small encoder in simulation
+- [x] Conversion to INT8 with a scale for every 64, 128 or 256 values, without pauses: 2,300 LUTs, 8 DSPs, 300 MHz, see
+      [results](results.md#the-conversion-to-int8-built-and-measured)
+- [ ] The order of work for one layer; then a complete small encoder in simulation
+- [ ] Test the language part of Qwen3.5-4B with a scale for every 128 values instead of one for each vector, on the laptop
 
 The list below was written for Qwen3-VL-2B.
 

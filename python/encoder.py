@@ -168,10 +168,11 @@ class Encoder(Integer):
         if i == 12 and "x" not in self.sample:  # for the test of the hardware: three patches, one with the largest value
             some = torch.tensor([0, 500, int(x.abs().amax(-1).argmax())], device=x.device)
             self.sample |= {"x": x[some], "weight": self.norms[name + "norm2"][:WIDTH], "bias": self.offsets[name + "norm2"], "gelu": h[some, :WIDTH]}
-        h = self.gelu(h)
-        h = self.blocks(h)
+        wide = self.gelu(h)
+        h = self.blocks(wide)
         if i == 12 and "inputs" not in self.sample:
             self.sample["inputs"] = tuple(part[[0, 300, 500, 1023]] for part in h)
+            self.sample["unrounded"] = wide[[0, 500]]
         return saturate(x + self.times(name + "mlp.linear_fc2", h), 32, self.saturated, "hidden")
 
     @torch.inference_mode()

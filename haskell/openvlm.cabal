@@ -58,6 +58,7 @@ library
       OpenVLM.Attention.Scores
       OpenVLM.Attention.Unit
       OpenVLM.Attention.ValueSum
+      OpenVLM.Converter
       OpenVLM.Encoder.Gelu
       OpenVLM.Encoder.VectorUnit
       OpenVLM.Engine
@@ -83,6 +84,7 @@ test-suite openvlm-test
   main-is: Spec.hs
   other-modules:
       OpenVLM.AttentionSpec
+      OpenVLM.ConverterSpec
       OpenVLM.EncoderSpec
       OpenVLM.EngineSpec
       OpenVLM.StateSpec

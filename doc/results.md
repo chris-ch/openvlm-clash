@@ -828,6 +828,38 @@ The estimate for the complete hardware, with the measured numbers for the blocks
 | Total | about 63,000 | about 780 | about 98 | about 33 |
 | Share of the KR260 | 54% | 63% | 68% | 52% |
 
+### The conversion to INT8, built and measured
+
+2026-12-21. The fourth block for the image encoder in Clash ([`Converter.hs`](../haskell/src/OpenVLM/Converter.hs), described in [encoder.md](encoder.md#the-conversion-to-int8)). It converts S16.16 to INT8 with a scale
+for every 64, 128 or 256 values. Placed alone on the FPGA of the KR260 with Vivado, without a board: `make hardware-size UNIT=converter`, about 3 minutes.
+
+| | Converter of openllm-clash | **This unit** |
+| --- | --- | --- |
+| Scale for | a whole vector | every 64, 128 or 256 values |
+| Pauses | stores the vector, then converts it: half of the time each | **none** |
+| LUTs | 1,547 | **2,300** |
+| Registers | 1,363 | 1,984 |
+| DSPs | 8 | **8** |
+| Memory | 2 UltraRAMs | **none** |
+| Clock | 300 MHz, 0.06 ns to spare | **300 MHz met**, 0.24 ns to spare |
+
+- **Bit-exact:** the simulated hardware gives the same results as the integers in Python: heads of 64 and 256, vectors of 1,024 to 9,216, zeros, the largest values, peaks around the places where the mantissa gets one bit
+  more, and real values of layer 12; also all of them right after each other in both orders, and with pauses. All 61 hardware tests pass, 15 of them for this unit.
+- **Ten faults added on purpose were caught.** An eleventh, clipping to -128 instead of -127, was not: no input can reach that value.
+- **An error found by the tests:** the first version lost scales when a very short vector followed one of 9,216 values. A queue removed that limit.
+- **Time (calculated from the cycles):** 10,240 values per patch and layer, so 0.25 s per picture at 250 MHz instead of the 0.5 s estimated.
+- **Open for the language part:** this unit has no scale for a whole vector of 2,560 or 9,216 values, the format in which the language part was tested. It would get one for every 128 values there too. That should be at
+  least as accurate, but **has not been tested**.
+
+**The encoder as a whole:** 2.8 s for the matrices, 0.8 s for attention, 0.3 s for vector work and 0.25 s for this conversion make 4.2 s, or 5 s with 20% for waiting.
+
+The estimate for the complete hardware. **Still an estimate:** the order of work and most of the language part are not built.
+
+| | LUTs | DSPs | Block RAMs | UltraRAMs |
+| --- | --- | --- | --- | --- |
+| Total | about 64,000 | about 780 | about 98 | about 31 |
+| Share of the KR260 | 55% | 63% | 68% | 48% |
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**

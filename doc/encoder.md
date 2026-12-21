@@ -5,7 +5,8 @@ Integer arithmetic for the image encoder of Qwen3.5-4B, as the planned hardware 
 [results](results.md#the-image-encoder-in-integers).
 
 **Built so far:** the [vector unit](#the-vector-unit) in [`haskell/src/OpenVLM/Encoder`](../haskell/src/OpenVLM/Encoder), the [matrix engine](#the-matrix-engine) in
-[`haskell/src/OpenVLM/Engine.hs`](../haskell/src/OpenVLM/Engine.hs), and the [attention](#the-attention) in [`haskell/src/OpenVLM/Attention`](../haskell/src/OpenVLM/Attention).
+[`haskell/src/OpenVLM/Engine.hs`](../haskell/src/OpenVLM/Engine.hs), the [attention](#the-attention) in [`haskell/src/OpenVLM/Attention`](../haskell/src/OpenVLM/Attention), and the
+[conversion to INT8](#the-conversion-to-int8) in [`haskell/src/OpenVLM/Converter.hs`](../haskell/src/OpenVLM/Converter.hs).
 
 ## What it calculates
 
@@ -133,3 +134,18 @@ largest - score  ->  exponential  ->  x scale of V  ->  x V, added up  ->  / sum
 - **Four sums per multiplier.** 64 multipliers per query serve 256 values, so each takes turns between four sums, one for each quarter of the vector. Heads of 64 use the same four as partial sums, added together at
   the end.
 - **The same scale rules as openllm-clash,** with one difference: the scale of Q keeps all of its 16 bits, because dividing by 8 or 16 is only a shift.
+
+## The conversion to INT8
+
+It takes four values per cycle, always. The scale of a block depends on its largest value, so the values wait until the block is complete and two divisions are done. Meanwhile the next blocks arrive.
+
+```text
+values  ->  waiting memory, 128 groups of four        ->  x 1 / mantissa, shifted  ->  INT8
+        ->  largest magnitude  ->  mantissa  ->  1 / mantissa  ->
+                                  mantissa  ->  shifted to the smallest exponent of the vector  ->  scales
+```
+
+- **Blocks** of 64 to 256 values, in any mix: 64 for a head of Q, K or V in the encoder, 128 for the input of a matrix, 256 for a head of the language part.
+- **The first values** come out about 65 cycles after the last one of their block went in.
+- **Two dividers take turns** for each of the two divisions, because one takes 20 cycles and a block of 64 values arrives in 16.
+- **Scales:** all blocks of a vector share the smallest exponent, so their mantissas come out once the vector is complete. A head of Q, K or V counts as a vector of one block.
