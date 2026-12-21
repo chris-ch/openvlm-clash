@@ -1,0 +1,75 @@
+# Plan
+
+> **Stopped on 2026-12-21**, see [decisions](results.md#decisions). No step below is active. The larger models were not tested. A reason to
+> start again would be a clearly better model that fits the board.
+
+## Step 1: does a small model see well enough?
+
+Compare InternVL3.5-1B and InternVL3.5-2B on the laptop, unchanged and in 16 bits. No hardware work before this is answered.
+
+- [x] Download both models (`make setup`, about 7 GB)
+- [x] Describe one image with each model, and note time and memory
+- [x] Collect about 30 free images of building sites, warehouses and entrances, by day and by night. Include ordinary
+      scenes in which nothing is wrong, about a third. *32, in `images/list.jsonl`*
+- [x] Write down the right answer for every image **before** any model sees it
+- [x] Fix the question and the answer format on a few **other** images, then leave them alone
+- [x] Run both models on all images, and log the results
+
+**Answer format**, a first proposal:
+
+```json
+{"event": "none | person | vehicle | open_gate | blocked_exit | missing_helmet | fire_or_smoke | other",
+ "urgency": "none | low | high",
+ "description": "one short sentence"}
+```
+
+**What to count**, per model:
+
+| Measure | Question |
+| --- | --- |
+| Right event | Does it see what matters? |
+| Missed events | How often does it say "none" when something is wrong? |
+| Invented events | How often does it raise an alarm for an ordinary scene? |
+| Valid format | Is the answer usable JSON without help? |
+
+Also compare with the two-model way: InternVL describes the image in text, and Qwen3-1.7B turns that text into the JSON.
+This was the original idea, and shows how much is lost on the way through text.
+
+**Deciding:** 30 images show large differences only; one image is 3 points. Agree with the user on what is good enough before
+looking at the results.
+
+**Outcome, 2026-12-21:** no way of asking reached the agreed limits, see [results](results.md). The goal is
+now a general device that describes any kind of scene. On 50 general scenes, Qwen3-VL-2B and InternVL3.5-2B understood most images,
+but 16 and 21 of the 50 descriptions had a mistake.
+Qwen3-VL-2B costs about the same on the chip as InternVL3.5-2B and is the proposed choice.
+
+## Step 2: does it survive 4 bits?
+
+With Qwen3-VL-2B, on the 50 general scenes.
+
+- [x] Language part and image vectors in the formats of the chip: 4-bit weights in groups of 32 (GPTQ), INT8 activations and KV
+      cache, 4-bit rows for the image vectors (`make chip-model`, `make chip-scenes`)
+- [x] Find out which of these changes the model most (`make chip-causes`): the weights, then INT8; not the image vectors
+- [ ] The image encoder
+- [x] The first test (32 building-site images) with Qwen3-VL-2B: it fails like InternVL. Presence is seen well, states are not
+- [ ] Decide what the device promises, see below
+
+**Outcome, 2026-12-21:** same number of right answers, but 4 more descriptions with a mistake; 3 were allowed. See
+[results](results.md#does-it-survive-the-formats-of-the-chip).
+
+**Open decision:** promise only *whether something is there* (person, vehicle, fire), and test that on more images; or train the
+model on states such as open gates and blocked doors. Neither is agreed yet.
+
+## Step 3: on the chip
+
+Only after openllm-clash runs on the real board (expected in February 2027). Open questions:
+
+- How image vectors get into the chip: a second table with its own exponent, see
+  [results](results.md#what-each-model-needs-on-the-chip). 4 bits are enough
+- For Qwen3-VL: a step that adds a row to the hidden state after the first three layers
+- For InternVL instead: a separate output matrix
+- Where the image encoder runs: ARM processor first, or the shared engine. It needs LayerNorm, GELU, attention in both
+  directions, biases, and learned positions, none of which the chip has
+- Valid JSON: the software chooses each token, so it can allow only those that fit the format. The chip returns
+  the 20 best candidates; what to do if none of them fits
+- A light detector of motion or objects that decides when to ask the model

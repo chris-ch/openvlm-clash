@@ -1,0 +1,338 @@
+# Results
+
+A log of what we found, measured and decided. Newest entries go at the end of each section.
+
+## Decisions
+
+| Date | Decision | Reason |
+| --- | --- | --- |
+| 2026-12-21 | One vision-language model instead of image to text to Qwen3 | The second model only knows what the description mentions. Still to be compared |
+| 2026-12-21 | Start with InternVL3.5 | Its language part has the architecture that our chip already runs |
+| 2026-12-21 | Test quality on the laptop before any hardware work | Cheap, and it can end the project early |
+| 2026-12-21 | Separate project; the chip stays in openllm-clash | The language part is shared and should exist once |
+| 2026-12-21 | Good enough means: right event 24 of 32, at most 2 missed and no urgent one missed, at most 1 invented, valid JSON 31 of 32 | Fixed before the test images were run |
+| 2026-12-21 | A digger counts as a vehicle | Simpler rule than "belongs on the site" |
+| 2026-12-21 | The goal is a general device that describes any kind of scene | Decided by the user. Next: how often are descriptions right, outside building sites? |
+| 2026-12-21 | The chip's formats pass if at most 3 questions are lost and at most 3 more descriptions have a mistake | Agreed before the run |
+| 2026-12-21 | Image vectors in 4-bit rows, no 8-bit rows (proposed) | Their rounding makes no measurable difference next to that of the weights |
+| 2026-12-21 | **No general image or video analysis on an embedded device** | Decided by the user. The 2B model that fits the KR260 is not reliable enough, and larger ones need another device. This replaces the goal of a general device |
+| 2026-12-21 | Stop the project here | The question is answered. A device that only detects people or fire does not need a language model |
+
+## Choice of model
+
+2026-12-21, from the published `config.json` files. Nothing has been run yet.
+
+| Model | Language part, compared with Qwen3-1.7B | Licence |
+| --- | --- | --- |
+| **InternVL3.5-2B** | Same: 28 layers, 2,048 wide, 16 heads, 8 KV heads, rotary base 1,000,000. Other weights; output matrix not shared with the embedding | Apache 2.0 |
+| **InternVL3.5-1B** | Same structure, 1,024 wide with 3,072 in the feed-forward part (Qwen3-0.6B) | Apache 2.0 |
+| Qwen3-VL-2B | Same sizes, but three-part rotary positions with base 5,000,000, and image data enters at several layers | Apache 2.0 |
+| Qwen3.5-2B, 0.8B | Three of four layers use linear attention, which our chip does not have | Apache 2.0 |
+
+- **Image encoder of both InternVL models:** 24 layers, 1,024 wide, 16 heads, about 300 million weights, images of
+  448 × 448 in patches of 14. The 1,024 patches become 256 vectors for the language model.
+- **Third-party scores** put InternVL3.5-2B and Qwen3-VL-2B close together: MMBench 76.6 and 77.8, MMStar 62.7 and 58.3
+  ([source](https://www.wizwand.com/sota/multimodal-understanding-on-mme-mmb-mmstar-v1-1), not checked).
+- **The `-HF` versions** of the models run with the transformers library alone, without code from the model's page.
+
+## First try on the laptop
+
+2026-12-21. **Measured** on an RTX 4060 laptop GPU, 16 bits (bfloat16), greedy, with `make describe`. One image that is not
+part of the test: an empty warehouse aisle with a desk and two empty chairs. Nobody is in it.
+
+| | 1B | 2B |
+| --- | --- | --- |
+| "Describe this image in one short sentence" | shelves, boxes, "a person working at a desk": **wrong** | shelves, "a small table and chairs": right |
+| "Is there a person, a vehicle, an open gate, ...?" | "a person sitting at a desk": **wrong** | "a person sitting at a desk ... using a computer": **wrong** |
+| Time for the short answer (24 to 29 tokens) | 0.51 s | 0.49 s |
+| of which until the first token | 0.05 s | 0.08 s |
+| GPU memory held by PyTorch, at most | 2.02 GiB | 4.43 GiB |
+
+- **Both models invent a person** when asked about one. One image proves nothing, but invented events are the thing to watch,
+  and the wording of the question matters.
+- **One tile, not twelve.** By default the library cuts an image into up to 12 tiles plus an overview: 3,328 image vectors
+  instead of 256. The estimate for the KR260 below assumes 256, so `make describe` uses one tile unless `TILES=` says
+  otherwise. With 12 tiles the 1B still saw the person, and memory rose to 2.47 and 4.95 GiB.
+- The library also downloads ready-made GPU kernels from Hugging Face by itself. `make describe` switches this off
+  (`USE_HUB_KERNELS=0`); the answers were the same with and without.
+
+## Does a small model see well enough?
+
+2026-12-21. **Measured** on the laptop, 16 bits, one tile per image, with `make compare SET=test`. 32 images with an agreed
+answer: 9 ordinary, 23 with an event, 9 of them urgent. The questions were tuned on 10 other images and frozen before the
+test ran. Raw answers are in `data/results/test.jsonl`.
+
+Three ways of asking: *choose* (the model picks the event), *form* (the model fills in what it sees, a fixed rule picks the
+event) and *Qwen3* (the model describes, Qwen3-1.7B without thinking picks the event from the text).
+
+| | Right event | Missed | Urgent missed | Invented | Valid JSON |
+| --- | --- | --- | --- | --- | --- |
+| **Needed** | **24 of 32** | **at most 2 of 23** | **0 of 9** | **at most 1 of 9** | **31 of 32** |
+| 1B choose | 15 | 0 | 0 | 9 | 0 |
+| 1B form | 13 | 1 | 1 | 6 | 0 |
+| 1B Qwen3 | 14 | 3 | 0 | 3 | 32 |
+| 2B choose | 23 | 3 | 1 | 4 | 0 |
+| 2B form | 19 | 1 | 1 | 3 | 30 |
+| 2B Qwen3 | 16 | 9 | 1 | 2 | 32 |
+
+**Nothing passes.** "Missed" means that the answer was "none"; a wrong event counts only as not right. Choose and the 1B put
+the JSON in a code block, which software can remove, so those zeros matter little.
+
+What the *form* shows, fact by fact:
+
+| | 1B seen | 1B invented | 2B seen | 2B invented |
+| --- | --- | --- | --- | --- |
+| Fire or smoke | 4 of 5 | 0 of 27 | 4 of 5 | 0 of 27 |
+| People | 9 of 11 | 1 of 21 | 10 of 11 | 0 of 21 |
+| Bare heads | 1 of 3 | 0 of 29 | 2 of 3 | 2 of 29 |
+| Open gate | 2 of 4 | 4 of 28 | 0 of 4 | 1 of 28 |
+| Blocked door | 1 of 1 | 13 of 31 | 1 of 1 | 7 of 31 |
+
+- **The 2B sees people and fire well**, without inventing any on these images. It misses only the two hard ones: the tiny
+  figure at night and the thin smoke.
+- **It does not judge the state of things:** gate open or closed, door blocked or not. Most errors of the form come from
+  "blocked door". One "bare head" it invented is a person without helmet in a warehouse: seen correctly, but not an event by
+  our rule.
+- **The 1B is clearly weaker** and raises an alarm for most ordinary scenes.
+- **Going through text loses much:** with the 2B, Qwen3 missed 9 events, against 1 and 3 for one model alone. This supports the
+  decision for one model.
+- **Resolution is not the main problem.** An extra run after the test, 2B form with up to 12 tiles: it found the tiny figure, but
+  17 of 32 were right, 2 missed and 5 invented.
+- **Limits:** one image is 3 points, and there is only one blocked exit. 19 against 23 is hardly a difference; 13 to 15 for the
+  1B against 23 is. The form was chosen on 10 trial images, where it was ahead (7 against 5), and on the test it was not.
+
+## Can a small model describe any scene?
+
+2026-12-21. **Measured** on the laptop with `make scenes MODEL=...`: 50 images from ten areas, each with three key facts and one
+question, fixed before any model saw them. Every model got 256 image vectors. The 2B models ran in 16 bits; the 4B ran with
+4-bit weights (NF4) in the language part, to fit the GPU, so it may be slightly below its best.
+
+| | Questions right | Key facts mentioned | Descriptions with a mistake |
+| --- | --- | --- | --- |
+| **Limit, agreed before** | **at least 42 of 50** | **at least 105 of 150** | **at most 10 of 50** |
+| InternVL3.5-2B | 44 | 129 | 21 |
+| Qwen3-VL-2B | 47 | 139 | 16 |
+| InternVL3.5-4B (4 bits) | 46 | 135 | 16 |
+
+- **All three understand the scenes, and none is careful enough.** They pass on questions and facts, and fail on mistakes:
+  16 to 21 of 50 descriptions contain something wrong.
+- **Typical mistakes:** misread small text (names, destinations, number plates), objects taken for something similar (bathtub for
+  a bed, juice for ketchup), and objects that are not there (a piano, a shower). The main subject is nearly always right.
+- **No model could read the gauge.** It shows about 870 bar. InternVL said 1,500 (4B) and 1,000 (2B); Qwen3-VL said 10,000, from the psi scale.
+- **Twice the size brought little:** the 4B is no better than Qwen3-VL-2B here.
+- **How it was judged:** by Claude, one person's worth of judgement, with model names hidden and answers shuffled. Not fully
+  blind: Qwen3-VL often begins with "This is a photograph". Strict: any wrong detail counts, also small ones such as two sign
+  posts instead of three. All verdicts with reasons are in `images/scenes-judged.jsonl`; the answers are in `data/results/`.
+- **Limits:** mostly sharp, well-lit photos and fairly easy questions; a camera on site will do worse. Differences of a few
+  images, such as 16 against 21, are within chance.
+
+## Speed and memory on the KR260
+
+2026-12-21. **Rough estimates**, from the simulated speed of openllm-clash (16 GB/s of memory, four positions per pass).
+
+| Step, one image of 448 × 448 | 2B |
+| --- | --- |
+| Image encoder on the engine: 256 passes over about 150 MB is 2.4 s, plus attention | 3 to 4 s |
+| Image encoder on the ARM processor | 15 to 40 s |
+| Reading 256 image vectors and a question of about 100 tokens, 15 ms each | 5 s |
+| Writing 30 tokens | 1 to 2 s |
+| **Total, encoder on the engine** | **about 10 s** |
+
+- **1B:** the language part should be about three times faster, so 5 to 6 s in total. The encoder is the same and becomes
+  the slowest part.
+- **Memory, 2B:** about 1.7 GB with 4-bit weights and a full KV cache, of the 2 GB that openllm-clash reserves.
+- So seconds per image, not video. Something light has to choose the images.
+
+## What each model needs on the chip
+
+2026-12-21. Question: what does Qwen3-VL-2B cost compared with InternVL3.5-2B? **Read from the code** of openllm-clash (commit
+2f39245, unchanged) and of both models. Nothing was built or simulated.
+
+The language parts have the same sizes as Qwen3-1.7B: 28 layers, 2,048 wide, 8 KV heads, 151,936 tokens.
+
+| | InternVL3.5-2B | Qwen3-VL-2B |
+| --- | --- | --- |
+| Image vectors instead of tokens | Hardware: a second table with its own exponent | The same |
+| Positions | As today | Software only: other values in the cos/sin table |
+| Extra image vectors in the first 3 layers (DeepStack) | None | **Hardware: a step that adds a row to the hidden state** |
+| Output matrix | **Hardware: a second matrix, with its own address and exponent** | Shared with the embedding table, as today |
+| Memory for that (calculated) | 165 MB | 1 MB |
+| Extra reading per image (calculated) | None | Under 0.1 ms |
+| Image encoder | 24 layers, 1,024 wide, feed-forward 4,096 | The same, and position rotation inside its attention |
+| After the encoder | 1 small network, 13 million weights | 4 larger ones, 101 million weights; about 7% more work in total |
+| All memory, encoder in 4 bits (estimate) | about 1.73 GB | about 1.61 GB |
+
+- **The difference is small.** Each model needs one change that the other does not. Speed is the same in both.
+- **Positions:** the chip reads cos and sin from memory in every layer, one row for each place in the KV cache. Software can
+  write there what Qwen3-VL needs, 256 bytes for each position. Its two-dimensional image positions need no hardware.
+- **Adding a row:** the lookup exists, but it can only overwrite the hidden state. New are the addition, an address for each of
+  the three sets, and a flag to do it only in passes with image vectors. Estimate: well below 1% of the FPGA, no DSP slices.
+  The program has 48 of 64 steps in use.
+- **Image vectors:** the 18-bit token number has room for them above the vocabulary, but today those numbers point into the
+  weights of the first layers.
+- **Not an argument for either:** the image encoder is the largest open job, and nearly the same for both.
+
+**Do image vectors fit the 4-bit rows of the embedding table?** **Measured** on the 50 scenes, `make rows`. Error relative to
+the size of the vectors:
+
+| | Own exponent | Exponent of the embedding table | 8 bits, one scale per vector |
+| --- | --- | --- | --- |
+| Embedding table itself, for comparison | 8.6% | | |
+| InternVL3.5-2B | 9.1% | 43% | 1.0% |
+| Qwen3-VL-2B | 10.2% | 60% | 2.3% |
+| Qwen3-VL-2B, the three extra sets | 10.0 to 12.2% | 47 to 60% | 2.1 to 4.0% |
+
+- Image vectors are 13 to 18 times larger than text embeddings, so they need **their own exponent**. Both vocabularies have at least
+  256 unused rows, but writing image vectors there, without new hardware, does not work well: a common exponent for both
+  raises the error of the embedding table to 10% (InternVL) and 28% (Qwen3-VL).
+- With their own exponent they fit about as well as text does. Whether the answers stay as good is **not tested**. If
+  they do not, 8-bit rows are the way out, with a somewhat larger change to the lookup. *Tested later the same day: 4 bits are enough.*
+
+**Recommendation:** Qwen3-VL-2B. It did better on the 50 scenes (16 against 21 descriptions with a mistake, though that is within
+chance), needs less memory, and costs about the same hardware. Its 4-bit test comes before any hardware.
+
+## Does it survive the formats of the chip?
+
+2026-12-21, Qwen3-VL-2B, the same 50 scenes and questions. **Measured** on the laptop, with the chip's formats simulated
+(`make chip-model`, then `make chip-scenes`):
+
+- Weights of the language part and the embedding table: 4 bits in groups of 32, with 8-bit scales. GPTQ was calibrated on 126 questions about our 42
+  building-site images, answered by the unchanged model; none of the 50 scenes was used
+- Activations, queries and KV cache: INT8. Image vectors: 4-bit rows with their own exponent
+- **Not simulated:** the image encoder stays in 16 bits, and the arithmetic is not the bit-exact one of the chip
+
+| | Questions right | Key facts mentioned | Descriptions with a mistake |
+| --- | --- | --- | --- |
+| **Limit, agreed before** | **at least 44 of 50** | | **at most 19 of 50** |
+| Unchanged | 47 | 139 of 150 | 16 |
+| In the formats of the chip | 47 | 142 of 150 | **20** |
+
+- **It misses the limit by one description.** It understands the scenes as well as before, with a few more wrong details.
+- 8 descriptions have a mistake only in the chip's formats, and 4 only in the unchanged model. This is within chance.
+- **New kind of mistake:** one description (`street-3`) repeats the same sentences until the length limit. Another (`home-4`) repeats itself
+  briefly. The software chooses the tokens, so it can stop such loops.
+- **How it was judged:** by Claude, **not blind**: the answers of the unchanged model had been read shortly before. The doubtful
+  details of the new answers were checked in enlarged images. With the same care, the unchanged model would also have lost
+  `shop-3` and `transport-5` (misread names), so 18 against 20. The earlier verdicts were left as they are.
+- Which of the formats matters most: see the next section.
+
+### Which format changes the model most?
+
+2026-12-21. **Measured**, `make chip-causes`. A difference of 4 descriptions is too small to share out among causes. So every setting read
+the same 50 descriptions, written by the unchanged model, and its prediction for each of 4,114 words or parts of words
+was compared with that of the unchanged model. Distance is the Kullback-Leibler divergence; 0 means no change.
+
+| Rounded | Distance | Same first choice |
+| --- | --- | --- |
+| Image vectors, 4 bits | 0.004 | 97.8% |
+| Image vectors, 8 bits | 0.001 | 98.4% |
+| Activations, queries and KV cache, INT8 | 0.046 | 90.7% |
+| Embedding table (also the output matrix), 4 bits | 0.026 | 93.4% |
+| Weights of the layers, 4 bits | 0.041 | 91.5% |
+| All weights, 4 bits | 0.070 | 88.7% |
+| Weights and INT8 | 0.111 | 85.0% |
+| **Everything, image vectors in 4 bits** | **0.111** | **85.8%** |
+| Everything, image vectors in 8 bits | 0.111 | 86.0% |
+
+- **The image vectors are not the cause.** Next to the rest their rounding disappears, in 4 bits as in 8. The 4-bit rows are enough.
+- **The weights are the largest part**, about 60%, and INT8 about 40%. Both formats already exist in openllm-clash.
+- **INT8 has no single culprit** (`ARGS=--activations`): KV cache 0.012, input of the down matrix 0.012, of Q, K and V 0.010, of
+  gate and up 0.009, of the output matrix 0.007, queries 0.002, attention output 0.001.
+- One scale for every 128 values instead of one per vector would cut the down matrix from 0.012 to 0.002. That needs a change to the
+  chip, for a small part of the total.
+- **What this does not say:** a distance is not a number of mistakes. A different first choice is often just another good
+  word. None of these settings was judged by reading its answers.
+
+## The first test again, with Qwen3-VL-2B
+
+2026-12-21. **Measured**, `make chip-compare SET=test`: the 32 building-site images, questions and limits of the first test, all
+unchanged. No question was tuned for this model. 256 image vectors per image. Raw answers: `data/results/test-qwen3-vl-2b.jsonl`.
+
+| | Right event | Missed | Urgent missed | Invented | Valid JSON |
+| --- | --- | --- | --- | --- | --- |
+| **Needed** | **24 of 32** | **at most 2 of 23** | **0 of 9** | **at most 1 of 9** | **31 of 32** |
+| InternVL3.5-2B choose, for comparison | 23 | 3 | 1 | 4 | 0 |
+| InternVL3.5-2B form, for comparison | 19 | 1 | 1 | 3 | 30 |
+| Unchanged, choose | 22 | 0 | 0 | 7 | 0 |
+| Unchanged, form | 18 | 1 | 0 | 5 | 3 |
+| Chip formats, choose | 19 | 0 | 0 | 9 | 0 |
+| Chip formats, form | 18 | 1 | 0 | 4 | 25 |
+
+**Nothing passes.** "Choose" hardly ever answers "none": in the chip's formats it raised an alarm for all 9 ordinary scenes. JSON in a
+code block counts as not valid, though software can remove the block.
+
+An answer that cannot be read counts as wrong, not as missed, and as invented for an ordinary scene. There were three, all forms whose
+description ran on until the length limit: `entrance-03` (unchanged), `entrance-04` and `warehouse-12` (chip). The last one is a
+fire, so **in practice the chip's form missed one urgent event**, although the table says 0.
+
+What the form shows, fact by fact:
+
+| | Unchanged seen | Unchanged invented | Chip seen | Chip invented |
+| --- | --- | --- | --- | --- |
+| Fire or smoke | 5 of 5 | 0 of 27 | 4 of 5 | 1 of 27 |
+| People | 10 of 11 | 1 of 21 | 9 of 11 | 0 of 21 |
+| Bare heads | 2 of 3 | 1 of 29 | 3 of 3 | 2 of 29 |
+| Open gate | 1 of 4 | 3 of 28 | 1 of 4 | 1 of 28 |
+| Blocked door | 1 of 1 | 6 of 31 | 1 of 1 | 10 of 31 |
+
+- **The same pattern as InternVL3.5-2B:** it sees well *whether something is there* (people, fire), and judges badly *what state it is in*
+  (gate open, door blocked). Two different models fail at the same place, so changing the model at this size does not help.
+- In the chip's formats, one fire and one person were lost only because `warehouse-12` could not be read. A form without free text, or
+  software that allows only valid answers, would prevent that. Not tested.
+- **Limits:** few images; differences of 2 or 3 are within chance. The chip's weights were calibrated on these images (without the right
+  answers), which may favour the chip's rows slightly.
+
+## Which device could analyse any image?
+
+2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**
+
+Scores of the published Qwen3-VL models without thinking, from their [report](https://arxiv.org/abs/2511.21631). RealWorldQA: questions about
+ordinary photos. HallusionBench: does it invent things?
+
+| | 2B (ours) | 4B | 8B | 30B-A3B | 32B |
+| --- | --- | --- | --- | --- | --- |
+| RealWorldQA | 63.9 | 70.9 | 71.5 | 73.7 | 79.0 |
+| HallusionBench | 51.4 | 57.6 | 61.1 | 61.5 | 63.8 |
+
+The newer [Qwen3.6-35B-A3B](https://huggingface.co/Qwen/Qwen3.6-35B-A3B) reports 85.3 and 69.8; probably with thinking, so not directly
+comparable. It stores 35 billion weights but uses about 3 billion for each word.
+
+| Device | Price | Model that fits (estimate) |
+| --- | --- | --- |
+| KR260, 4 GB | | 2B |
+| Jetson Orin NX 16 GB | $999, module only, from 1,000 pieces | 8B |
+| Jetson AGX Orin 64 GB | $3,499 developer kit, at most 60 W | 35B-A3B |
+| Mini PC with Ryzen AI Max+ 395, 64 GB | $2,200 in November; 147 to 160 W measured with a 70B text model | 35B-A3B |
+| Jetson AGX Thor | $5,499 developer kit | 35B-A3B, faster |
+
+- **Prices:** [NVIDIA](https://developer.nvidia.com/embedded/faq), [mini PC](https://www.promptquorum.com/local-llms/gmktec-evo-x2-local-ai-workstation),
+  [its power](https://www.servethehome.com/gmktec-evo-x2-review-an-amd-ryzen-ai-max-395-powerhouse/4/).
+- **Speed, text only, reported by users:** Qwen3-30B-A3B at about 41 tokens/s on
+  [AGX Orin](https://forums.developer.nvidia.com/t/performance-comparison-of-qwen3-30b-a3b-awq-on-jetson-thor-vs-orin-agx-64gb/345449) and 69 to 86 on
+  the Ryzen. No figures with images found.
+- **Memory decides (estimate):** 35 billion weights in 4 bits are about 19 GB, plus working memory. The KR260 has 4 GB, so no change to our design
+  brings such a model there.
+- **No model of this list is free of mistakes.** Whether a larger one passes our own tests is not known. InternVL3.5-4B was no better than
+  Qwen3-VL-2B on our scenes, so published scores alone do not settle it.
+
+## What exists already
+
+2026-12-21, a quick search, mostly from the vendors' own pages.
+
+| Product | What it does |
+| --- | --- |
+| [i-PRO X-series](https://i-pro.com/products_and_solutions/en/surveillance/newsroom/i-pro-introduces-its-first-cameras-generative-ai-edge) | Camera that watches for what you describe in words, without a cloud |
+| [Avigilon AI Appliance 2X](https://www.avigilon.com/nvr-systems/ai-appliance-2x) | Box on site for many cameras, with alerts in plain language |
+| [Plumerai](https://plumerai.com/developers/supported-platforms) | Software for camera makers. Small models on the camera; descriptions and alerts from 1 GB, on a GPU in the cloud |
+| [Hailo-10H](https://www.codesota.com/embedded-ai/hailo-10h-llms) | Add-in chip, a 1.5B language model at 9.5 tokens/s and 2.1 W |
+| [Ambarella CV7](https://www.ambarella.com/news/ambarella-launches-powerful-edge-ai-8k-vision-soc-with-industry-leading-ai-and-multi-sensor-perception-performance/) | Camera chip for 4K video and vision-language models |
+| [QVAC example](https://qvac.tether.io/recipes/smart-security-camera-on-device) | Open example: a detector and Qwen3-VL-2B on a PC |
+
+- **On an FPGA:** no product found. [BitVLA](https://arxiv.org/abs/2612.23092) (December 2026) runs a model of 2.8 billion
+  parameters, from camera image to robot movement, on the KV260 with the same FPGA: 15.24 s and 96 J per step. So we would
+  not be the first to run a vision model there.
+- **Conclusion:** interest in describing images on site is real, but it is a busy field. An FPGA box is a showcase or serves
+  niches such as inspection machines and instruments. Memory size and speed are what hold such models back, and that is
+  what our design works on.
+- **Rules to respect:** data protection wherever people are recognisable, no monitoring of employees' behaviour, and medical
+  use is usually regulated. To be checked by a specialist before any real use.

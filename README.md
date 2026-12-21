@@ -1,0 +1,34 @@
+# OpenVLM Clash
+
+From an image to a structured answer in text, on a small FPGA board, without a cloud.
+
+> **Status: stopped on 2026-12-21**, before any hardware work. The models that fit the board are not reliable enough for
+> general use. No hardware was designed here.
+
+## What we found
+
+The question was whether a vision-language model of about 2 billion parameters, small enough for an AMD Kria KR260, understands images well
+enough. The language part was meant to run on the chip design of [openllm-clash](https://github.com/chris-ch/openllm-clash), which
+runs Qwen3-1.7B on that board in simulation. Everything below was measured on a laptop, not on a board.
+
+- **Good:** InternVL3.5-2B and Qwen3-VL-2B understand most scenes. They answered 44 and 47 of 50 simple questions correctly, and nearly always saw
+  whether a person or a fire was there.
+- **Not good enough:** 21 and 16 of their 50 descriptions contained a mistake; at most 10 were allowed. On 32 images of building sites,
+  warehouses and entrances, no way of asking passed the limits. They judge states badly, such as an open gate or a blocked door.
+- **The number formats of the chip cost little:** with simulated 4-bit weights and INT8, Qwen3-VL-2B answered 47 of 50 questions, and 20 descriptions had a mistake.
+- **The chip would need small changes** to accept images, judging from its code, and one large one: the image encoder.
+- **Larger models** have better published scores, but do not fit the 4 GB of the board. We did not test them.
+
+The tests are small, and the descriptions were judged by an AI assistant; see the results for the limits. All tests can be repeated with `make`.
+
+| Document | Contents |
+| --- | --- |
+| [Plan](doc/plan.md) | Steps, and what decides whether to go on |
+| [Results](doc/results.md) | Findings, measurements and decisions |
+| [Start prompt](doc/start-prompt.md) | How to take over in a new Claude Code session |
+
+Run `make` to list the commands. The Python parts need [uv](https://docs.astral.sh/uv/) and an NVIDIA GPU with 8 GB.
+
+## Licence
+
+[MIT](LICENSE). The models have their own licences. Much of the work is done with Claude, an AI assistant by Anthropic.

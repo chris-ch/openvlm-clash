@@ -1,0 +1,67 @@
+# Run everything from the repository root; `make` alone lists the targets.
+
+PYTHON := uv run --project python python
+FETCH  := uv run --project python hf download
+
+# Nothing is fetched while a model runs, not even ready-made GPU kernels.
+OFFLINE := HF_HUB_OFFLINE=1 USE_HUB_KERNELS=0 TRITON_DEFAULT_FP_FUSION=1
+
+# Qwen3-1.7B is only read, from the sister project.
+QWEN := ../Qwen3-1.7B.clash/data/qwen3-1.7b
+
+# Fixed versions, so that results can be repeated.
+REVISION_1B := 9191dbccf312b537016f041b25d61c72e7c5c9f3
+REVISION_2B := 3f301ffcf3dcbb47893afae6650ea3e78d96fb6d
+REVISION_4B := 6bd4487402110ef9889ba50eb7aefeb302526fed
+REVISION_QWEN_VL := 89644892e4d85e24eaac8bacfd4f463576704203
+
+# For `make describe`; override on the command line, e.g. make describe MODEL=2b IMAGE=data/x.jpg
+MODEL    := 1b
+IMAGE    := data/images/trial-01.jpg
+QUESTION := Describe this image in one short sentence.
+TILES    := 1
+
+# For `make compare`: trial (to tune the questions) or test (the images that count).
+SET := trial
+
+# An active Python environment would only cause warnings.
+unexport VIRTUAL_ENV
+
+.DEFAULT_GOAL := help
+.PHONY: help setup setup-scenes describe compare scenes rows chip-model chip-scenes chip-causes chip-compare
+
+help: ## List the targets
+	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' Makefile
+
+setup: ## Install the Python packages and download both models (7 GB)
+	uv sync --project python
+	$(FETCH) OpenGVLab/InternVL3_5-1B-HF --revision $(REVISION_1B) --local-dir data/internvl3.5-1b
+	$(FETCH) OpenGVLab/InternVL3_5-2B-HF --revision $(REVISION_2B) --local-dir data/internvl3.5-2b
+
+setup-scenes: ## Download the two extra models for `make scenes` (14 GB)
+	$(FETCH) OpenGVLab/InternVL3_5-4B-HF --revision $(REVISION_4B) --local-dir data/internvl3.5-4b
+	$(FETCH) Qwen/Qwen3-VL-2B-Instruct --revision $(REVISION_QWEN_VL) --local-dir data/qwen3-vl-2b
+
+describe: ## Ask one question about one image (MODEL=1b|2b IMAGE= QUESTION= TILES=)
+	$(OFFLINE) $(PYTHON) python/describe.py --model data/internvl3.5-$(MODEL) --image "$(IMAGE)" --question "$(QUESTION)" --tiles $(TILES)
+
+compare: ## Compare all ways of answering with the right answers (SET=trial|test)
+	$(OFFLINE) $(PYTHON) python/compare.py --set $(SET) --qwen $(QWEN)
+
+scenes: ## Describe the 50 general scenes and answer their questions (MODEL=internvl3.5-2b|internvl3.5-4b|qwen3-vl-2b)
+	$(OFFLINE) $(PYTHON) python/scenes.py --model data/$(MODEL) $(ARGS)
+
+rows: ## Measure how well image vectors fit the chip's embedding rows (MODEL=internvl3.5-2b|qwen3-vl-2b)
+	$(OFFLINE) $(PYTHON) python/rows.py --model data/$(MODEL)
+
+chip-model: ## Round Qwen3-VL-2B to the 4-bit weights of the chip (needs openllm-clash next to this project)
+	$(OFFLINE) $(PYTHON) python/chip.py --model data/qwen3-vl-2b --output data/qwen3-vl-2b-chip/weights.safetensors
+
+chip-scenes: ## Describe the 50 general scenes with Qwen3-VL-2B as on the chip
+	$(OFFLINE) $(PYTHON) python/scenes.py --model data/qwen3-vl-2b --chip data/qwen3-vl-2b-chip/weights.safetensors $(ARGS)
+
+chip-causes: ## Measure which number format of the chip changes Qwen3-VL-2B most (ARGS=--activations)
+	$(OFFLINE) $(PYTHON) python/causes.py --model data/qwen3-vl-2b --weights data/qwen3-vl-2b-chip/weights.safetensors $(ARGS)
+
+chip-compare: ## The test of `make compare` for Qwen3-VL-2B, unchanged and as on the chip (SET=trial|test)
+	$(OFFLINE) $(PYTHON) python/compare.py --set $(SET) --qwen $(QWEN) --single data/qwen3-vl-2b --chip data/qwen3-vl-2b-chip/weights.safetensors

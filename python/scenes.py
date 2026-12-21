@@ -1,0 +1,103 @@
+"""Describe the 50 general scenes and answer one question about each. The answers are saved; reading them is the test."""
+
+import argparse
+import json
+import time
+from pathlib import Path
+
+import torch
+from PIL import Image
+from transformers import AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig, logging
+
+from describe import GIB, load_image
+
+DESCRIBE = "Describe this image in two or three sentences. Mention only what you can clearly see."
+SHORT = " Answer in a few words."
+BATCH = 8
+
+# Larger models are held in 4 bits (weights only) to fit a GPU of 8 GB.
+LARGEST_IN_16_BITS = 6 * GIB
+
+
+def loaded(folder: Path):
+    size = sum(file.stat().st_size for file in folder.glob("*.safetensors"))
+    # The image encoder and the output matrix stay in 16 bits.
+    compression = BitsAndBytesConfig(
+        load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.bfloat16,
+        llm_int8_skip_modules=["vision_tower", "visual", "multi_modal_projector", "lm_head"],
+    )
+    model = AutoModelForImageTextToText.from_pretrained(
+        folder, local_files_only=True, dtype=torch.bfloat16, device_map="cuda",
+        quantization_config=compression if size > LARGEST_IN_16_BITS else None,
+    )
+    return model.eval(), AutoProcessor.from_pretrained(folder, local_files_only=True)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model", type=Path, required=True, help="folder of the model")
+    parser.add_argument("--check", action="store_true", help="only three trial images, to see that everything works")
+    parser.add_argument("--chip", type=Path, help="4-bit weights from chip.py: answer as the chip would")
+    arguments = parser.parse_args()
+    logging.set_verbosity_error()
+    logging.disable_progress_bar()
+
+    if arguments.check:
+        questions = {"trial-01": "Is there a person?", "trial-03": "What colour is the forklift?", "trial-05": "Is this inside?"}
+        scenes = [{"id": name, "question": question} for name, question in questions.items()]
+    else:
+        scenes = [json.loads(line) for line in Path("images/scenes.jsonl").read_text().splitlines()]
+    model, processor = loaded(arguments.model)
+    name = arguments.model.name
+    if arguments.chip:
+        from chip import apply_formats  # needs openllm-clash
+
+        apply_formats(model, arguments.chip)
+        name += "-chip"
+    # Every model gets 256 image vectors, which is what costs time on the chip. Qwen3-VL has larger patches.
+    internvl = model.config.model_type == "internvl"
+    side, fixed = (448, {"crop_to_patches": False}) if internvl else (512, {"do_resize": False})
+
+    processor.tokenizer.padding_side = "left"
+
+    def ask_all(images: list[Image.Image], questions: list[str], longest: int) -> tuple[list[str], int]:
+        answers = []
+        for first in range(0, len(images), BATCH):
+            conversations = [
+                [{"role": "user", "content": [{"type": "image", "image": image}, {"type": "text", "text": question}]}]
+                for image, question in zip(images[first : first + BATCH], questions[first : first + BATCH], strict=True)
+            ]
+            inputs = processor.apply_chat_template(
+                conversations, add_generation_prompt=True, tokenize=True, return_dict=True, return_tensors="pt",
+                processor_kwargs={"images_kwargs": fixed, "text_kwargs": {"padding": True}},
+            ).to("cuda", dtype=torch.bfloat16)
+            with torch.inference_mode():
+                output = model.generate(**inputs, max_new_tokens=longest, do_sample=False)
+            new = output[:, inputs["input_ids"].shape[1] :]
+            answers += [text.strip() for text in processor.batch_decode(new, skip_special_tokens=True)]
+        return answers, int((inputs["input_ids"][0] == model.config.image_token_id).sum())
+
+    images = [
+        load_image(Path("data/images") / f"{scene['id']}.jpg").resize((side, side), Image.Resampling.BICUBIC)
+        for scene in scenes
+    ]
+    start = time.perf_counter()
+    descriptions, vectors = ask_all(images, [DESCRIBE] * len(scenes), 200)
+    answers, _ = ask_all(images, [scene["question"] + SHORT for scene in scenes], 40)
+    rows = [
+        {"id": scene["id"], "description": description, "answer": answer}
+        for scene, description, answer in zip(scenes, descriptions, answers, strict=True)
+    ]
+    seconds = time.perf_counter() - start
+    print(f"{name}: {len(rows)} scenes in {seconds:.0f} s, {vectors} image vectors, "
+          f"{torch.cuda.max_memory_allocated() / GIB:.2f} GiB at most, {torch.cuda.memory_allocated() / GIB:.2f} GiB weights")
+    if arguments.check:
+        print(*rows, sep="\n")
+        return
+    path = Path("data/results") / f"scenes-{name}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows))
+
+
+if __name__ == "__main__":
+    main()

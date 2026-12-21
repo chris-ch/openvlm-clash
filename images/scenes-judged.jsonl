@@ -1,0 +1,200 @@
+{"id": "street-1", "model": "internvl3.5-2b", "question_right": false, "facts": 3, "wrong": "sign misread"}
+{"id": "street-1", "model": "qwen3-vl-2b", "question_right": false, "facts": 2, "wrong": "sign misread"}
+{"id": "street-1", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "street-2", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "street-2", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": "tram number misread"}
+{"id": "street-2", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": "invented destination"}
+{"id": "street-3", "model": "internvl3.5-4b", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "street-3", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "street-3", "model": "internvl3.5-2b", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "street-4", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "street-4", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "street-4", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "street-5", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "street-5", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "street-5", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "shop-1", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "shop-1", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "shop-1", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "shop-2", "model": "internvl3.5-4b", "question_right": true, "facts": 2, "wrong": "tins called tissue boxes"}
+{"id": "shop-2", "model": "internvl3.5-2b", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "shop-2", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "shop-3", "model": "internvl3.5-4b", "question_right": true, "facts": 2, "wrong": "invented brands"}
+{"id": "shop-3", "model": "qwen3-vl-2b", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "shop-3", "model": "internvl3.5-2b", "question_right": false, "facts": 0, "wrong": "juice called ketchup and condiments"}
+{"id": "shop-4", "model": "internvl3.5-2b", "question_right": true, "facts": 2, "wrong": "invented sign text"}
+{"id": "shop-4", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "shop-4", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "shop-5", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "shop-5", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "shop-5", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": "lamp called a bottle of sanitizer"}
+{"id": "nature-1", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-1", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": "lying deer said to be hidden by trees"}
+{"id": "nature-1", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-2", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-2", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-2", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-3", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-3", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-3", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-4", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": "second wing called a crest"}
+{"id": "nature-4", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-4", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": "said to be in flight"}
+{"id": "nature-5", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-5", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-5", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "home-1", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "home-1", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": "bucket said to be on the table"}
+{"id": "home-1", "model": "internvl3.5-2b", "question_right": true, "facts": 2, "wrong": "invented piano"}
+{"id": "home-2", "model": "internvl3.5-4b", "question_right": true, "facts": 2, "wrong": "invented remote control"}
+{"id": "home-2", "model": "qwen3-vl-2b", "question_right": false, "facts": 2, "wrong": "picture called a mirror"}
+{"id": "home-2", "model": "internvl3.5-2b", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "home-3", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": "bathtub called a toilet"}
+{"id": "home-3", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": "bathtub called a bed"}
+{"id": "home-3", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "home-4", "model": "internvl3.5-4b", "question_right": false, "facts": 3, "wrong": "invented shower and toilet"}
+{"id": "home-4", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": "invented glass shower"}
+{"id": "home-4", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "home-5", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "home-5", "model": "qwen3-vl-2b", "question_right": true, "facts": 2, "wrong": "hanging baskets said to be on the table"}
+{"id": "home-5", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "machine-1", "model": "qwen3-vl-2b", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "machine-1", "model": "internvl3.5-4b", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "machine-1", "model": "internvl3.5-2b", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "machine-2", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "machine-2", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": "metal wind pump called wooden"}
+{"id": "machine-2", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "machine-3", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "machine-3", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "machine-3", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "machine-4", "model": "internvl3.5-2b", "question_right": false, "facts": 3, "wrong": ""}
+{"id": "machine-4", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "machine-4", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "machine-5", "model": "internvl3.5-4b", "question_right": false, "facts": 3, "wrong": "invented litres per minute"}
+{"id": "machine-5", "model": "qwen3-vl-2b", "question_right": false, "facts": 3, "wrong": "needle and scale misread"}
+{"id": "machine-5", "model": "internvl3.5-2b", "question_right": false, "facts": 3, "wrong": "needle and scale misread"}
+{"id": "text-1", "model": "internvl3.5-2b", "question_right": false, "facts": 2, "wrong": "cat called a dog"}
+{"id": "text-1", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": "colour of the text"}
+{"id": "text-1", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "text-2", "model": "internvl3.5-4b", "question_right": true, "facts": 2, "wrong": "two posts instead of three"}
+{"id": "text-2", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": "two posts instead of three"}
+{"id": "text-2", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": "two posts instead of three"}
+{"id": "text-3", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "text-3", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "text-3", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "text-4", "model": "qwen3-vl-2b", "question_right": true, "facts": 2, "wrong": "invented people"}
+{"id": "text-4", "model": "internvl3.5-2b", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "text-4", "model": "internvl3.5-4b", "question_right": true, "facts": 1, "wrong": ""}
+{"id": "text-5", "model": "internvl3.5-2b", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "text-5", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "text-5", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-1", "model": "qwen3-vl-2b", "question_right": true, "facts": 2, "wrong": "two slices of toast"}
+{"id": "food-1", "model": "internvl3.5-4b", "question_right": false, "facts": 3, "wrong": "invented hash browns"}
+{"id": "food-1", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-2", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-2", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": "invented watermelon"}
+{"id": "food-2", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-3", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-3", "model": "internvl3.5-4b", "question_right": true, "facts": 2, "wrong": "one slice instead of two"}
+{"id": "food-3", "model": "internvl3.5-2b", "question_right": true, "facts": 2, "wrong": "one slice instead of two"}
+{"id": "food-4", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-4", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-4", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-5", "model": "internvl3.5-2b", "question_right": false, "facts": 3, "wrong": "red velvet cake, one slice missing"}
+{"id": "food-5", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-5", "model": "internvl3.5-4b", "question_right": false, "facts": 3, "wrong": "sponge called cheesecake"}
+{"id": "transport-1", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "transport-1", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": "jet bridge said to be connected"}
+{"id": "transport-1", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": "jet bridge said to be connected"}
+{"id": "transport-2", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "transport-2", "model": "internvl3.5-2b", "question_right": true, "facts": 2, "wrong": "name misread"}
+{"id": "transport-2", "model": "qwen3-vl-2b", "question_right": true, "facts": 2, "wrong": "name misread, wrong viewpoint"}
+{"id": "transport-3", "model": "qwen3-vl-2b", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "transport-3", "model": "internvl3.5-4b", "question_right": true, "facts": 2, "wrong": "called a double-decker, text misread"}
+{"id": "transport-3", "model": "internvl3.5-2b", "question_right": true, "facts": 2, "wrong": "text misread"}
+{"id": "transport-4", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": "destination misread"}
+{"id": "transport-4", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": "destination misread"}
+{"id": "transport-4", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "transport-5", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "transport-5", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "transport-5", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "damage-1", "model": "qwen3-vl-2b", "question_right": true, "facts": 2, "wrong": "wrong make of car"}
+{"id": "damage-1", "model": "internvl3.5-2b", "question_right": true, "facts": 1, "wrong": "number plate misread"}
+{"id": "damage-1", "model": "internvl3.5-4b", "question_right": true, "facts": 1, "wrong": ""}
+{"id": "damage-2", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "damage-2", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "damage-2", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": "said to have hit a tree"}
+{"id": "damage-3", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "damage-3", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "damage-3", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "damage-4", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "damage-4", "model": "qwen3-vl-2b", "question_right": true, "facts": 2, "wrong": "trunk said to have crashed through the planter"}
+{"id": "damage-4", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": "invented branches over the street"}
+{"id": "damage-5", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "damage-5", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "damage-5", "model": "internvl3.5-4b", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "public-1", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-1", "model": "internvl3.5-2b", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "public-1", "model": "internvl3.5-4b", "question_right": true, "facts": 2, "wrong": "swing bench called a picnic table"}
+{"id": "public-2", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-2", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-2", "model": "internvl3.5-2b", "question_right": true, "facts": 1, "wrong": "seats not recognised"}
+{"id": "public-3", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-3", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-3", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-4", "model": "internvl3.5-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-4", "model": "internvl3.5-4b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-4", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-5", "model": "internvl3.5-4b", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "public-5", "model": "internvl3.5-2b", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "public-5", "model": "qwen3-vl-2b", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "street-1", "model": "qwen3-vl-2b-chip", "question_right": false, "facts": 3, "wrong": "sign misread"}
+{"id": "street-2", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": "invented child"}
+{"id": "street-3", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": "repeats itself until the limit, invented signs"}
+{"id": "street-4", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "street-5", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "shop-1", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "shop-2", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": "price misread"}
+{"id": "shop-3", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "shop-4", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "shop-5", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": "lamp called a bottle"}
+{"id": "nature-1", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-2", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": "bridge said to be in the middle of the lake"}
+{"id": "nature-3", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-4", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": "second wing called a crest"}
+{"id": "nature-5", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "home-1", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": "invented bowl with a metal lid"}
+{"id": "home-2", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": "picture called a mirror"}
+{"id": "home-3", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": "two lamps instead of four"}
+{"id": "home-4", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "home-5", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "machine-1", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 2, "wrong": "said to be a pulp or paper mill"}
+{"id": "machine-2", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "machine-3", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "machine-4", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "machine-5", "model": "qwen3-vl-2b-chip", "question_right": false, "facts": 3, "wrong": "scale misread and invented"}
+{"id": "text-1", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "text-2", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": "two posts instead of three"}
+{"id": "text-3", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "text-4", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "text-5", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-1", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 2, "wrong": "two slices of toast"}
+{"id": "food-2", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-3", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-4", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-5", "model": "qwen3-vl-2b-chip", "question_right": false, "facts": 3, "wrong": ""}
+{"id": "transport-1", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": "jet bridge said to be connected"}
+{"id": "transport-2", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 2, "wrong": "name misread"}
+{"id": "transport-3", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "transport-4", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "transport-5", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": "name misread"}
+{"id": "damage-1", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": "number plate misread, front wheel said to be missing"}
+{"id": "damage-2", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "damage-3", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "damage-4", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "damage-5", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-1", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-2", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-3", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": "wrong name of the building"}
+{"id": "public-4", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-5", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": "stadium called circular"}

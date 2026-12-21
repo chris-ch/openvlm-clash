@@ -1,0 +1,8 @@
+/data
+/temp
+.venv
+__pycache__
+.mypy_cache
+.claude/settings.local.json
+.DS_Store
+*.log
