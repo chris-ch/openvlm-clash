@@ -48,7 +48,7 @@ describe: ## Ask one question about one image (IMAGE= QUESTION=, for InternVL al
 compare: ## Compare all ways of answering with the right answers (SET=trial|test)
 	$(OFFLINE) $(PYTHON) python/compare.py --set $(SET) --qwen $(QWEN)
 
-scenes: ## Describe the 50 general scenes and answer their questions (MODEL=internvl3.5-2b|internvl3.5-4b|qwen3-vl-2b)
+scenes: ## Describe the 50 general scenes and answer their questions (MODEL=internvl3.5-2b|internvl3.5-4b|qwen3-vl-2b ARGS=--detail)
 	$(OFFLINE) $(PYTHON) python/scenes.py --model data/$(MODEL) $(ARGS)
 
 rows: ## Measure how well image vectors fit the chip's embedding rows (MODEL=internvl3.5-2b|qwen3-vl-2b)

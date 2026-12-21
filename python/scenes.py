@@ -9,7 +9,7 @@ import torch
 from PIL import Image
 from transformers import AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig, logging
 
-from describe import GIB, load_image
+from describe import GIB, LONGEST_SIDE, load_image
 
 DESCRIBE = "Describe this image in two or three sentences. Mention only what you can clearly see."
 SHORT = " Answer in a few words."
@@ -38,6 +38,7 @@ def main() -> None:
     parser.add_argument("--model", type=Path, required=True, help="folder of the model")
     parser.add_argument("--check", action="store_true", help="only three trial images, to see that everything works")
     parser.add_argument("--chip", type=Path, help="4-bit weights from chip.py: answer as the chip would")
+    parser.add_argument("--detail", action="store_true", help="Qwen3-VL only: the image's own resolution, as in describe.py")
     arguments = parser.parse_args()
     logging.set_verbosity_error()
     logging.disable_progress_bar()
@@ -58,14 +59,19 @@ def main() -> None:
     internvl = model.config.model_type == "internvl"
     side, fixed = (448, {"crop_to_patches": False}) if internvl else (512, {"do_resize": False})
 
+    batch = BATCH
+    if arguments.detail:
+        assert not internvl, "InternVL has a fixed resolution"
+        name, fixed, batch = name + "-detail", {}, 1
+
     processor.tokenizer.padding_side = "left"
 
     def ask_all(images: list[Image.Image], questions: list[str], longest: int) -> tuple[list[str], int]:
         answers = []
-        for first in range(0, len(images), BATCH):
+        for first in range(0, len(images), batch):
             conversations = [
                 [{"role": "user", "content": [{"type": "image", "image": image}, {"type": "text", "text": question}]}]
-                for image, question in zip(images[first : first + BATCH], questions[first : first + BATCH], strict=True)
+                for image, question in zip(images[first : first + batch], questions[first : first + batch], strict=True)
             ]
             inputs = processor.apply_chat_template(
                 conversations, add_generation_prompt=True, tokenize=True, return_dict=True, return_tensors="pt",
@@ -77,10 +83,12 @@ def main() -> None:
             answers += [text.strip() for text in processor.batch_decode(new, skip_special_tokens=True)]
         return answers, int((inputs["input_ids"][0] == model.config.image_token_id).sum())
 
-    images = [
-        load_image(Path("data/images") / f"{scene['id']}.jpg").resize((side, side), Image.Resampling.BICUBIC)
-        for scene in scenes
-    ]
+    images = [load_image(Path("data/images") / f"{scene['id']}.jpg") for scene in scenes]
+    if arguments.detail:
+        for image in images:
+            image.thumbnail((LONGEST_SIDE, LONGEST_SIDE))
+    else:
+        images = [image.resize((side, side), Image.Resampling.BICUBIC) for image in images]
     start = time.perf_counter()
     descriptions, vectors = ask_all(images, [DESCRIBE] * len(scenes), 200)
     answers, _ = ask_all(images, [scene["question"] + SHORT for scene in scenes], 40)

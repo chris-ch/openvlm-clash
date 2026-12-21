@@ -15,6 +15,7 @@ runs Qwen3-1.7B on that board in simulation. Everything below was measured on a 
   whether a person or a fire was there.
 - **Not good enough:** 21 and 16 of their 50 descriptions contained a mistake; at most 10 were allowed. On 32 images of building sites,
   warehouses and entrances, no way of asking passed the limits. They judge states badly, such as an open gate or a blocked door.
+- **More detail helps:** at full resolution, too slow for the board, Qwen3-VL-2B answered 49 of 50 questions, and 14 descriptions had a mistake.
 - **The number formats of the chip cost little:** with simulated 4-bit weights and INT8, Qwen3-VL-2B answered 47 of 50 questions, and 20 descriptions had a mistake.
 - **The chip would need small changes** to accept images, judging from its code, and one large one: the image encoder.
 - **Larger models** have better published scores, but do not fit the 4 GB of the board. We did not test them.
@@ -35,7 +36,7 @@ The tests are small, and the descriptions were judged by an AI assistant; see th
 make describe IMAGE=~/photo.jpg QUESTION="Is there a person?"
 ```
 
-The answers come from Qwen3-VL-2B, and about one description in three contains a mistake. To repeat the tests, `make setup-tests` downloads the
+The answers come from Qwen3-VL-2B, at the image's own resolution. In our test 14 of 50 descriptions still contained a mistake. To repeat the tests, `make setup-tests` downloads the
 other models; the test images have to be fetched from the links in `images/`.
 
 Run `make` to list the commands. The Python parts need [uv](https://docs.astral.sh/uv/) and an NVIDIA GPU with 8 GB.

@@ -198,3 +198,53 @@
 {"id": "public-3", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": "wrong name of the building"}
 {"id": "public-4", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": ""}
 {"id": "public-5", "model": "qwen3-vl-2b-chip", "question_right": true, "facts": 3, "wrong": "stadium called circular"}
+{"id": "street-1", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "street-2", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": "destination misread"}
+{"id": "street-3", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": "three doors instead of two"}
+{"id": "street-4", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "street-5", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": "number plate misread"}
+{"id": "shop-1", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "shop-2", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "shop-3", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "shop-4", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "shop-5", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-1", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-2", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": "bridge said to be in the middle of the lake"}
+{"id": "nature-3", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "nature-4", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": "second wing called a crest"}
+{"id": "nature-5", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "home-1", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "home-2", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "home-3", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "home-4", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "home-5", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "machine-1", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 2, "wrong": "peeled wood called a roll of paper or material"}
+{"id": "machine-2", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "machine-3", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": "wrong direction, stubble called grass"}
+{"id": "machine-4", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "machine-5", "model": "qwen3-vl-2b-detail", "question_right": false, "facts": 3, "wrong": "red psi scale called a mark for the upper limit"}
+{"id": "text-1", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "text-2", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "text-3", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "text-4", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "text-5", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-1", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-2", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-3", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-4", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "food-5", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "transport-1", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": "jet bridge said to be connected"}
+{"id": "transport-2", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 2, "wrong": ""}
+{"id": "transport-3", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 2, "wrong": "luggage called a wooden crate"}
+{"id": "transport-4", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "transport-5", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": "name misread"}
+{"id": "damage-1", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": "wrong make of car, front wheel said to be missing"}
+{"id": "damage-2", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "damage-3", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "damage-4", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": "concrete planter called wooden"}
+{"id": "damage-5", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-1", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-2", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-3", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-4", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "public-5", "model": "qwen3-vl-2b-detail", "question_right": true, "facts": 3, "wrong": "roof frame called seating area"}

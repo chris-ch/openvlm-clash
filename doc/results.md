@@ -283,6 +283,29 @@ What the form shows, fact by fact:
 - **Limits:** few images; differences of 2 or 3 are within chance. The chip's weights were calibrated on these images (without the right
   answers), which may favour the chip's rows slightly.
 
+## The 50 scenes at full detail
+
+2026-12-21, unchanged Qwen3-VL-2B on the laptop. **Measured**, `make scenes MODEL=qwen3-vl-2b ARGS=--detail`. Same questions and answer lengths as
+before; the only change is that each image keeps its own shape and resolution, often 1,200 image vectors or more instead of 256.
+
+| | Questions right | Key facts mentioned | Descriptions with a mistake |
+| --- | --- | --- | --- |
+| **Limit of the first run** | **at least 42 of 50** | **at least 105 of 150** | **at most 10 of 50** |
+| 256 vectors, judged earlier | 47 | 139 | 16 |
+| 256 vectors, looked at again with the care used here | 47 | not counted again | 22 |
+| Full detail | 49 | 145 | 14 |
+
+- **Detail helps clearly:** 12 descriptions lost their mistake and 4 got a new one. Most gains are in reading: names on signs, a ship, prices, labels, and
+  the number of sausages and sign posts.
+- **It still misses the limit for mistakes.** What remains: small text (a destination, a number plate), and things misunderstood (a wing taken
+  for a crest, a jet bridge said to be connected). The gauge is still not read (15,000 instead of about 870 bar).
+- **How it was judged:** by Claude, **not blind**, with enlarged images. That showed 6 mistakes in the old descriptions that the first judging had missed:
+  `shop-3`, `transport-5`, `street-3`, `transport-3`, `machine-1`, `machine-4`. The old verdicts in the file were left as they are.
+- **Consequence for the 4-bit test above:** its 20 mistakes were found with more care than the 16 it was compared with. Against 22, the formats of
+  the chip show no loss here.
+- **On the KR260 (estimate):** 1,500 vectors at 15 ms each are over 20 s for reading alone, and the image encoder has about six times as much to do.
+  So this does not change the decision to stop.
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**
