@@ -1,7 +1,19 @@
 # Plan
 
-> **Stopped on 2026-12-21**, see [decisions](results.md#decisions). No step below is active. The larger models were not tested. A reason to
-> start again would be a clearly better model that fits the board.
+> **Paused on 2026-12-21** until openllm-clash runs on the real board (expected in February 2027), see [decisions](results.md#decisions).
+
+## Next: a photo describer
+
+Take a picture, describe it, take the next one. No cloud, no video, no alarms. Model: Qwen3-VL-2B in the chip's formats, 256 image vectors.
+
+- [ ] openllm-clash runs on the real board
+- [ ] Measure the image encoder on the ARM processor. All periods depend on this number, today an estimate of 15 to 40 s
+- [ ] Agree with openllm-clash on the changes: image vectors as input, and a step that adds rows after the first three layers
+- [ ] Set the sampling period from the measured time, by the [rule](results.md#how-often-can-the-board-look). First target: 2 minutes
+- [ ] Choose one use with slow changes, and test it on its own pictures with limits agreed before
+- [ ] Only if a use needs it: the image encoder on the chip, for shorter periods or more detail
+
+The steps below are the history of the first question.
 
 ## Step 1: does a small model see well enough?
 

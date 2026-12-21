@@ -18,6 +18,8 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-21 | **No general image or video analysis on an embedded device** | Decided by the user. The 2B model that fits the KR260 is not reliable enough, and larger ones need another device. This replaces the goal of a general device |
 | 2026-12-21 | Stop the project here | The question is answered. A device that only detects people or fire does not need a language model |
 | 2026-12-21 | Keep only Qwen3-VL-2B on the laptop | For trying out images locally, with `make describe`. The other models and the 4-bit weights can be made again with `make` |
+| 2026-12-21 | **Paused, not stopped:** wait until openllm-clash runs on the real board, then build a photo describer with Qwen3-VL-2B | Decided by the user. Clear photos are described well also in the chip's formats. This replaces "stop the project" |
+| 2026-12-21 | The sampling period follows from the processing time; 2 minutes is good enough for some uses | Decided by the user, see [how often](#how-often-can-the-board-look) |
 
 ## Choice of model
 
@@ -305,6 +307,35 @@ before; the only change is that each image keeps its own shape and resolution, o
   the chip show no loss here.
 - **On the KR260 (estimate):** 1,500 vectors at 15 ms each are over 20 s for reading alone, and the image encoder has about six times as much to do.
   So this does not change the decision to stop.
+
+**Three private photos, 2026-12-21** (an interior, a portrait outdoors, a market stall; not in the repository). `make describe` at full detail and `make
+chip-describe` as on the chip (4 bits, INT8, 256 vectors) both described all three essentially correctly. An impression, not a test: clear, well-lit
+photos with one subject. It supports the use "take a photo, read a description", which the decision to stop did not judge.
+
+## How often can the board look?
+
+2026-12-21. The device does not have to follow a video. It takes a picture, describes it, and takes the next one. **The sampling period follows from
+the processing time**, not the other way round. **Estimates only:** nothing has run on a board.
+
+**Rule:** period = longest expected processing time + 20%, rounded up. The device always takes a fresh picture; pictures never queue up.
+
+| Image vectors | Encoder on the ARM processor | Period | Encoder on the chip | Period |
+| --- | --- | --- | --- | --- |
+| 256 (as in our tests) | 24 to 49 s | **1 min** | 12 to 13 s | **20 s** |
+| 512 | 47 to 105 s | **3 min** | 20 to 24 s | **30 s** |
+| 768 | 75 to 171 s | **4 min** | 30 to 39 s | **1 min** |
+| 1,296 (a photo at full detail) | 145 to 345 s | **7 min** | 52 to 78 s | **2 min** |
+
+- **How it is calculated:** encoder on the ARM processor 15 to 40 s for 256 vectors, growing with the number of multiplications; on the chip 2.4 s growing with
+  the vectors, plus 0.6 to 1.6 s for attention growing with their square. Then 15 ms for each vector and for 30 tokens of question, and 80 words or parts of
+  words of answer at 62 ms. This is more careful than the "one to two minutes at best" guessed before for full detail on the chip.
+- **A period of 2 minutes** (720 pictures a day) is enough for 256 vectors with the encoder on the ARM processor, so **without the largest hardware job**. For
+  512 vectors it just misses the 20% margin.
+- **What a period means:** something that lasts shorter than the period can be missed. With 2 minutes, something visible for 30 s is caught about one time in
+  four. In the worst case the answer comes one period plus one processing time after the start.
+- **Good for slow changes:** progress of a building site, how full a car park, shelf or container is, snow, water, plants, a searchable diary of a place.
+  **Not for** short events, intruders or fire alarms.
+- **A long period solves speed, not mistakes.** The false alarms of the first test remain, and an unchanged scene can give the same mistake every time.
 
 ## Which device could analyse any image?
 

@@ -2,8 +2,9 @@
 
 From an image to a structured answer in text, on a small FPGA board, without a cloud.
 
-> **Status: stopped on 2026-12-21**, before any hardware work. The models that fit the board are not reliable enough for
-> general use. No hardware was designed here.
+> **Status: paused** since 2026-12-21, until the language chip of openllm-clash runs on a real board. Then the goal is a photo describer: it takes a
+> picture, describes it without a cloud, and takes the next one, about every 2 minutes (estimate). It is not meant for alarms or video. No hardware
+> was designed here yet.
 
 ## What we found
 
@@ -13,9 +14,9 @@ runs Qwen3-1.7B on that board in simulation. Everything below was measured on a 
 
 - **Good:** InternVL3.5-2B and Qwen3-VL-2B understand most scenes. They answered 44 and 47 of 50 simple questions correctly, and nearly always saw
   whether a person or a fire was there.
-- **Not good enough:** 21 and 16 of their 50 descriptions contained a mistake; at most 10 were allowed. On 32 images of building sites,
+- **Not good enough for a device that works alone:** 21 and 16 of their 50 descriptions contained a mistake; at most 10 were allowed. On 32 images of building sites,
   warehouses and entrances, no way of asking passed the limits. They judge states badly, such as an open gate or a blocked door.
-- **More detail helps:** at full resolution, too slow for the board, Qwen3-VL-2B answered 49 of 50 questions, and 14
+- **More detail helps:** at full resolution, which should take the board minutes per image, Qwen3-VL-2B answered 49 of 50 questions, and 14
   descriptions had a mistake. Checked with the same care, the reduced images gave 22, not the 16 first counted.
 - **The number formats of the chip show no visible loss:** with simulated 4-bit weights and INT8, Qwen3-VL-2B answered 47 of 50
   questions, and 20 descriptions had a mistake, against those 22.

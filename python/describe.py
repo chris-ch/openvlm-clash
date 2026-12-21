@@ -113,6 +113,7 @@ def main() -> None:
     parser.add_argument("--image", type=Path, required=True)
     parser.add_argument("--question", required=True)
     parser.add_argument("--tiles", type=int, default=1, help="most tiles to cut the image into (default: 1)")
+    parser.add_argument("--chip", type=Path, help="4-bit weights from chip.py: answer as the board would, from 256 image vectors")
     arguments = parser.parse_args()
 
     # Hides progress bars, and a warning that the output matrix is not shared with the embedding table: we know.
@@ -122,6 +123,12 @@ def main() -> None:
     start = time.perf_counter()
     describer = Describer(arguments.model)
     loading_seconds = time.perf_counter() - start
+    if arguments.chip:
+        from chip import apply_formats  # needs openllm-clash
+
+        apply_formats(describer.model, arguments.chip)
+        print(describer.ask_all([image], arguments.question)[0])
+        return
     describer.ask(image, arguments.question, arguments.tiles, max_new_tokens=2)  # the first run is slower: not counted
     answer = describer.ask(image, arguments.question, arguments.tiles)
 
