@@ -21,6 +21,9 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-21 | **Paused, not stopped:** wait until openllm-clash runs on the real board, then build a photo describer with Qwen3-VL-2B | Decided by the user. Clear photos are described well also in the chip's formats. This replaces "stop the project" |
 | 2026-12-21 | The image encoder in 8 bits passes with at least 44 questions right and at most 23 descriptions with a mistake | Fixed before the run: 3 worse than with the encoder in 16 bits. It did not pass, see [the image encoder](#the-image-encoder-in-8-bits) |
 | 2026-12-21 | Image encoder: 8-bit weights, and 8-bit activations with a scale for every 128 values (proposed) | As good as 16-bit activations in our test. It misses the limit by 2 descriptions, so quality has to be checked on the pictures of the real use |
+| 2026-12-21 | A 4B model is worth it if it has at least 7 fewer descriptions with a mistake than Qwen3-VL-2B, judged shuffled together, and at least 46 questions right | Fixed before the run. Smaller differences are within chance |
+| 2026-12-21 | Not Qwen3-VL-4B (proposed) | 3 fewer descriptions with a mistake where 7 were required, see [the test](#two-4b-models-on-the-50-scenes) |
+| 2026-12-21 | **New hardware is fine;** the vision device does not have to use the same chip design as openllm-clash | Decided by the user. Reuse is welcome, not required. A different kind of layer is a cost, not a reason to exclude a model |
 | 2026-12-21 | The sampling period follows from the processing time; 2 minutes is good enough for some uses | Decided by the user, see [how often](#how-often-can-the-board-look) |
 
 ## Choice of model
@@ -432,7 +435,28 @@ are probably with thinking; Qwen's own card gives the 2B 71.2 and 51.3 [without]
 | InternVL3.5-4B | 67.8 | 58.0 | No better than Qwen3-VL-2B on our 50 scenes |
 
 - Scores from different tables cannot be compared: Qwen3-VL-2B has 63.9 in its report and 69.5 in the Qwen3.5 card.
-- **Proposed:** test Qwen3-VL-4B on the 50 scenes, and Qwen3.5-4B to see whether new hardware would be worth it.
+- **Proposed:** test Qwen3-VL-4B on the 50 scenes, and Qwen3.5-4B to see whether new hardware would be worth it. *Done, see below.*
+
+### Two 4B models on the 50 scenes
+
+2026-12-21. **Measured on the laptop**, `make setup-4b`, then `make scenes MODEL=qwen3-vl-4b` and `MODEL=qwen3.5-4b`. 256 image vectors, without thinking.
+The 4B models had their weights in 8 bits, except for the image encoder, to fit the graphics card; the 2B is the unchanged one in 16 bits. **None is in the chip's formats.**
+
+| | Questions right | Key facts mentioned | Descriptions with a mistake | Limit reached? |
+| --- | --- | --- | --- | --- |
+| **Limit, fixed before** | **at least 46** | | **at least 7 fewer than the 2B** | |
+| Qwen3-VL-2B, judged again | 47 | 143 | 23 | |
+| Qwen3-VL-4B | 49 | 148 | 20 | **No**, 3 fewer |
+| Qwen3.5-4B | 48 | 149 | 14 | **Yes**, 9 fewer |
+
+- **The larger model of the same kind is not worth it here:** 8 new mistakes and 11 fewer, which is within chance, for more than twice the reading on the chip.
+- **Qwen3.5-4B is better:** 5 new mistakes and 14 fewer. Chance alone gives a difference like that about one time in sixteen, so this is likely but not certain. It gave
+  the right names on the first sign and on the ship, and the number of sign posts, but it also named the wrong country, and it cannot read the gauge either.
+- **The same 14 was reached by Qwen3-VL-2B at full detail**, in an earlier judging that was not blind. That needs no new kind of layer, but more time.
+- **How it was judged:** by Claude, with the three models shuffled and the verdicts stored before looking up which was which. The style of a model can still give it
+  away, and the answers of the 2B had been read before. As always, small wrong details count.
+- **Open for Qwen3.5-4B:** linear attention in hardware, whether it survives 4 bits, and memory. Qwen3.5-2B has the same kind of layers and would be about as fast as
+  the model of today; it is **not tested**.
 
 ## Which device could analyse any image?
 

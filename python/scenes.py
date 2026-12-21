@@ -15,17 +15,18 @@ DESCRIBE = "Describe this image in two or three sentences. Mention only what you
 SHORT = " Answer in a few words."
 BATCH = 8
 
-# Larger models are held in 4 bits (weights only) to fit a GPU of 8 GB.
+# Larger models are held in fewer bits (weights only) to fit a GPU of 8 GB: InternVL in 4, the others in 8.
 LARGEST_IN_16_BITS = 6 * GIB
 
 
 def loaded(folder: Path):
     size = sum(file.stat().st_size for file in folder.glob("*.safetensors"))
+    bits = {"load_in_4bit": True, "bnb_4bit_quant_type": "nf4", "bnb_4bit_compute_dtype": torch.bfloat16}
+    if not folder.name.startswith("internvl"):
+        bits = {"load_in_8bit": True}
     # The image encoder and the output matrix stay in 16 bits.
     compression = BitsAndBytesConfig(
-        load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.bfloat16,
-        llm_int8_skip_modules=["vision_tower", "visual", "multi_modal_projector", "lm_head"],
-    )
+        **bits, llm_int8_skip_modules=["vision_tower", "visual", "multi_modal_projector", "lm_head"])
     model = AutoModelForImageTextToText.from_pretrained(
         folder, local_files_only=True, dtype=torch.bfloat16, device_map="cuda",
         quantization_config=compression if size > LARGEST_IN_16_BITS else None,
@@ -84,6 +85,7 @@ def main() -> None:
             ]
             inputs = processor.apply_chat_template(
                 conversations, add_generation_prompt=True, tokenize=True, return_dict=True, return_tensors="pt",
+                enable_thinking=False,  # only Qwen3.5 knows this
                 processor_kwargs={"images_kwargs": fixed, "text_kwargs": {"padding": True}},
             ).to("cuda", dtype=torch.bfloat16)
             with torch.inference_mode():
