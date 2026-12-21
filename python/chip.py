@@ -135,8 +135,9 @@ def apply_formats(model, weights: Path) -> None:
 
 
 @torch.inference_mode()
-def examples(model, processor, saved: Path) -> list[dict[str, torch.Tensor]]:
-    """One question, image and answer each, ready for the model. The answers are kept in `saved`."""
+def examples(model, processor, saved: Path, **template) -> list[dict[str, torch.Tensor]]:
+    """One question, image and answer each, ready for the model. The answers are kept in `saved`; once they exist, the
+    model is not needed. `template` goes to the chat template."""
     processor.tokenizer.padding_side = "left"
     names = [json.loads(line)["id"] for line in Path("images/list.jsonl").read_text().splitlines()]
     images = [load_image(Path("data/images") / f"{name}.jpg").resize((SIDE, SIDE), Image.Resampling.BICUBIC) for name in names]
@@ -145,7 +146,7 @@ def examples(model, processor, saved: Path) -> list[dict[str, torch.Tensor]]:
     def prepared(conversations: list, **options):
         return processor.apply_chat_template(
             conversations, tokenize=True, return_dict=True, return_tensors="pt",
-            processor_kwargs={"images_kwargs": {"do_resize": False}, "text_kwargs": {"padding": True}}, **options,
+            processor_kwargs={"images_kwargs": {"do_resize": False}, "text_kwargs": {"padding": True}}, **options, **template,
         ).to("cuda", dtype=torch.bfloat16)
 
     def asked(image: Image.Image, question: str) -> dict:

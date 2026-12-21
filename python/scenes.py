@@ -39,6 +39,7 @@ def main() -> None:
     parser.add_argument("--model", type=Path, required=True, help="folder of the model")
     parser.add_argument("--check", action="store_true", help="only three trial images, to see that everything works")
     parser.add_argument("--chip", type=Path, help="4-bit weights from chip.py: answer as the chip would")
+    parser.add_argument("--chip35", type=Path, help="4-bit weights from chip35.py: answer as new hardware would")
     parser.add_argument("--encoder8", nargs="?", const="vector", choices=("vector", "128", "weights"),
                         help="the image encoder in 8 bits: one scale per vector, one for every 128 values, or only the weights")
     parser.add_argument("--detail", action="store_true", help="Qwen3-VL only: the image's own resolution, as in describe.py")
@@ -52,8 +53,14 @@ def main() -> None:
         scenes = [{"id": name, "question": question} for name, question in questions.items()]
     else:
         scenes = [json.loads(line) for line in Path("images/scenes.jsonl").read_text().splitlines()]
-    model, processor = loaded(arguments.model)
     name = arguments.model.name
+    if arguments.chip35:
+        import chip35  # needs openllm-clash
+
+        model, processor = chip35.loaded(arguments.model, arguments.chip35), AutoProcessor.from_pretrained(arguments.model, local_files_only=True)
+        name += "-chip"
+    else:
+        model, processor = loaded(arguments.model)
     if arguments.chip:
         from chip import apply_formats  # needs openllm-clash
 

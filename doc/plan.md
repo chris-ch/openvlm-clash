@@ -9,7 +9,7 @@ Take a picture, describe it, take the next one. No cloud, no video, no alarms. M
 **Proposed instead, 2026-12-21: Qwen3.5-4B, on new hardware.** It makes clearly fewer mistakes, see [results](results.md#qwen35-2b-and-the-best-model-a-second-time). Before
 any hardware:
 
-- [ ] Does it survive 4-bit weights and INT8 on the 50 scenes?
+- [x] Does it survive 4-bit weights and INT8 on the 50 scenes? Yes, with the state in 16 bits: 16 descriptions with a mistake, unrounded 22
 - [ ] How many bits does the state of the linear attention need?
 - [ ] Estimate the size of the new hardware on the FPGA
 

@@ -23,6 +23,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-21 | Image encoder: 8-bit weights, and 8-bit activations with a scale for every 128 values (proposed) | As good as 16-bit activations in our test. It misses the limit by 2 descriptions, so quality has to be checked on the pictures of the real use |
 | 2026-12-21 | A 4B model is worth it if it has at least 7 fewer descriptions with a mistake than Qwen3-VL-2B, judged shuffled together, and at least 46 questions right | Fixed before the run. Smaller differences are within chance |
 | 2026-12-21 | Qwen3.5-4B is the model to aim for (proposed) | 14 descriptions with a mistake against 23 and 24, in two runs. It fits the memory, but needs new hardware |
+| 2026-12-21 | Qwen3.5-4B survives small numbers if it has at most 3 more descriptions with a mistake than the unrounded model, judged shuffled together, and at least 46 questions right | Fixed before the run |
 | 2026-12-21 | Not Qwen3-VL-4B (proposed) | 3 fewer descriptions with a mistake where 7 were required, see [the test](#two-4b-models-on-the-50-scenes) |
 | 2026-12-21 | **New hardware is fine;** the vision device does not have to use the same chip design as openllm-clash | Decided by the user. Reuse is welcome, not required. A different kind of layer is a cost, not a reason to exclude a model |
 | 2026-12-21 | The sampling period follows from the processing time; 2 minutes is good enough for some uses | Decided by the user, see [how often](#how-often-can-the-board-look) |
@@ -474,7 +475,7 @@ the second run shows how far a result moves by itself. Same limits as above.
 
 - **Qwen3.5-4B is confirmed:** 3 new mistakes and 13 fewer than Qwen3-VL-2B. Chance alone gives that about one time in fifty.
 - **Qwen3.5-2B does not reach the limit:** 4 fewer, which is within chance.
-- **The judging is steady** when done in the same way: the totals of both repeated models moved by at most 1, though 5 and 8 single verdicts changed.
+- The totals of both repeated models moved by at most 1, though 5 and 8 single verdicts changed. *A third run moved more, see [below](#does-qwen35-4b-survive-small-numbers).*
 - **How it was judged:** as above, by Claude, shuffled, verdicts stored first.
 
 ### What would Qwen3.5-4B need on the board?
@@ -494,7 +495,32 @@ the second run shows how far a result moves by itself. Same limits as above.
   Each token reads and updates it. In all 25 MB, and about 50 MB of traffic for a token, against 2.2 GB of weights.
 - **New calculations:** the update of that state, a short convolution over 4 tokens, and sigmoid, softplus and exponential functions. The large matrices stay
   the same kind of work, and they are most of it.
-- **Not known:** whether the state keeps its precision in few bits, whether the model survives 4-bit weights, and how much of the FPGA this takes.
+- **Not known:** whether the state keeps its precision in few bits, whether the model survives 4-bit weights, and how much of the FPGA this takes. *The second is answered in the next section.*
+
+### Does Qwen3.5-4B survive small numbers?
+
+2026-12-21. **Measured on the laptop**, `make chip35-model` (about 10 minutes), then `make chip35-scenes`. 256 image vectors.
+
+- **Weights:** 4 bits in groups of 32 with 8-bit scales (GPTQ, calibrated on 126 questions about our 42 building-site images, answered by the model itself; none of the
+  50 scenes was used). The small matrices that steer the state, and the short convolution, have 8 bits
+- **8 bits, one scale per vector:** the input of every matrix, Q, K and V in both kinds of attention, the KV cache
+- **State of the linear attention:** 16 bits, one scale for every 128 values, rounded after every token
+- **Image vectors** in 4-bit rows, **image encoder** in 8 bits with a scale for every 128 inputs of the matrices
+- **Not simulated:** norms, gates, the sums of the convolution, sigmoid, softplus and exp stay in floating point, and the arithmetic is not that of real hardware
+
+| | Questions right | Key facts mentioned | Descriptions with a mistake |
+| --- | --- | --- | --- |
+| **Limit, fixed before** | **at least 46** | | **at most 3 more than unrounded** |
+| Unrounded (weights in 8 bits to fit the graphics card), judged again | 49 | 148 | 22 |
+| **In small numbers** | **47** | 146 | **16** |
+
+- **It passes.** 4 new mistakes and 10 fewer. That is within chance, so it does not mean that rounding improves the model.
+- **Correction to the section on Qwen3.5-2B: the judging is not steady.** The unrounded model had 14 twice and now 22. Its wording was different again, and this time more small details were
+  counted, such as an invented light bar or the direction of a stair. So only numbers from the same shuffle can be compared. The lead over Qwen3-VL-2B was found within two shuffles and stays.
+- **Checked:** in a run with counters, each token used all 201 rounded matrices, 24 linear and 8 normal attention layers. Without rounding, our token-by-token rule for the state
+  gives the same state as the library.
+- **How it was judged:** by Claude, both versions shuffled, verdicts stored before looking up which was which.
+- **Open:** fewer than 16 bits for the state, and the size on the FPGA.
 
 ## Which device could analyse any image?
 
