@@ -15,8 +15,10 @@ runs Qwen3-1.7B on that board in simulation. Everything below was measured on a 
   whether a person or a fire was there.
 - **Not good enough:** 21 and 16 of their 50 descriptions contained a mistake; at most 10 were allowed. On 32 images of building sites,
   warehouses and entrances, no way of asking passed the limits. They judge states badly, such as an open gate or a blocked door.
-- **More detail helps:** at full resolution, too slow for the board, Qwen3-VL-2B answered 49 of 50 questions, and 14 descriptions had a mistake.
-- **The number formats of the chip cost little:** with simulated 4-bit weights and INT8, Qwen3-VL-2B answered 47 of 50 questions, and 20 descriptions had a mistake.
+- **More detail helps:** at full resolution, too slow for the board, Qwen3-VL-2B answered 49 of 50 questions, and 14
+  descriptions had a mistake. Checked with the same care, the reduced images gave 22, not the 16 first counted.
+- **The number formats of the chip show no visible loss:** with simulated 4-bit weights and INT8, Qwen3-VL-2B answered 47 of 50
+  questions, and 20 descriptions had a mistake, against those 22.
 - **The chip would need small changes** to accept images, judging from its code, and one large one: the image encoder.
 - **Larger models** have better published scores, but do not fit the 4 GB of the board. We did not test them.
 
