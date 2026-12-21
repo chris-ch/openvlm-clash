@@ -743,6 +743,28 @@ colour values to the image vectors, simulated in Python. The language part stays
 - **An error found by this check:** the first version applied the unit of the scales twice, so attention was completely wrong. Corrected before the comparison was run.
 - **Not judged by reading.** Only the predictions were compared; no new descriptions were written with the integer encoder. Only pictures of 512 × 512 were tried.
 
+### The vector unit of the image encoder, built and measured
+
+2026-12-21. The first block of the encoder in Clash ([`haskell/src/OpenVLM/Encoder`](../haskell/src/OpenVLM/Encoder), described in [encoder.md](encoder.md#the-vector-unit)): LayerNorm with mean and bias,
+GELU, the rotation of Q and K, and the residual addition, four values per cycle. The vector unit of openllm-clash does the core of the work, used as a library and not changed. Placed alone on the FPGA of
+the KR260 with Vivado, without a board: `make hardware-size UNIT=encoder_vector_unit`, about 3 minutes.
+
+| | Vector unit of openllm-clash | **This unit** | More | Estimate for the additions |
+| --- | --- | --- | --- | --- |
+| LUTs | 3,239 | **4,607** | 1,368 | 1,800 |
+| Registers | 4,146 | 6,446 | 2,300 | |
+| DSPs | 29 | **33** | 4 | 4 |
+| Block RAMs | 2.5 | **4.5** | 2 | 2 |
+| Clock | 300 MHz | **300 MHz met**, 0.11 ns to spare | | 250 MHz needed |
+
+- **Bit-exact:** the simulated hardware gives the same results as the integers in Python, also with other work between the groups of a LayerNorm, for ordinary and extreme values, every step of the GELU
+  table, and values from layer 12 of the real model (`make hardware-test`, all 30 tests, of which 13 are for this unit). Six faults added on purpose were all caught.
+- **A changed rule for LayerNorm:** the library has no size for 1,024 values, so it is told 2,048, and the weights of the norms make up for it. The comparison of the section above was repeated
+  with this rule: 0.150 from the unrounded model, -0.006 ± 0.006 against the simulation, nothing overflows. It still passes.
+- **Time (calculated from the cycles):** 3,072 cycles per patch and layer, so 0.3 s per picture at 250 MHz. The conversion to INT8 is not part of this unit; it takes about 0.5 s more if nothing overlaps (estimate).
+- **One unit for both parts (not built):** the language part needs the same unit with the gated SiLU instead of GELU. The library has it; it only has to be passed through. Then these additions are all that the encoder costs here.
+- **Less room in the clock than the state unit had** (0.11 ns against 0.24 at 300 MHz). At the 250 MHz needed, 0.55 ns are left.
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**

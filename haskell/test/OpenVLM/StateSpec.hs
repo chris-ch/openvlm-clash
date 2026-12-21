@@ -4,31 +4,12 @@ module OpenVLM.StateSpec (spec) where
 import Clash.Prelude hiding (fromList)
 import qualified Clash.Prelude as C
 import qualified Data.List as L
-import Data.Maybe (catMaybes, fromMaybe)
+import Data.Maybe (catMaybes)
 import OpenVLM.State.Format
 import OpenVLM.State.Unit
+import OpenVLM.Vectors
 import Test.Hspec
 import qualified Prelude as P
-
-type Case = [(String, [Integer])]
-
-cases :: String -> [Case]
-cases = P.map (P.map parsed) . blocks . P.lines
- where
-  parsed l = let (name, rest) = P.break (== ':') l in (name, P.map P.read (P.words (P.drop 1 rest)))
-  blocks ls = case P.dropWhile P.null ls of
-    []  -> []
-    ls' -> let (b, rest) = P.break P.null ls' in b : blocks rest
-
-field :: String -> Case -> [Integer]
-field name = fromMaybe (P.error ("no field " P.++ name)) . P.lookup name
-
-chunks :: Int -> [a] -> [[a]]
-chunks _ [] = []
-chunks n xs = let (a, b) = P.splitAt n xs in a : chunks n b
-
-vec :: KnownNat n => (Integer -> a) -> [Integer] -> Vec n a
-vec f xs = P.foldr (\x v -> fst (shiftInAt0 v (f x :> Nil))) (repeat (f 0)) xs
 
 quiet :: Inputs
 quiet = Inputs Nothing Nothing Nothing Nothing Nothing Nothing (0, 0, 0)
@@ -99,12 +80,6 @@ disturbed s events = P.zipWith3 both events (P.cycle [0 .. 3]) (P.cycle [0 .. 12
  where
   both (Cycle i) g r = Cycle i { stateWrite = Just (s `xor` 8, g, r, repeat 4321), rowWrite = Just ((s `xor` 8, r), RowScale 7 13) }
   both e _ _ = e
-
--- | Only the first differences: place, found, expected. Whole lists would take minutes to print.
-shouldMatch :: [Integer] -> [Integer] -> Expectation
-shouldMatch found expected = do
-  P.length found `shouldBe` P.length expected
-  P.take 3 [ d | d@(_, a, b) <- L.zip3 [0 :: Int ..] found expected, a /= b ] `shouldBe` []
 
 check :: Case -> Slot -> [Int] -> Expectation
 check c s sizes = do

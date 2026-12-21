@@ -2,7 +2,7 @@ cabal-version:  3.4
 
 name:           openvlm
 version:        0.1.0.0
-synopsis:       Hardware for the linear attention of Qwen3.5
+synopsis:       Hardware for the linear attention and the image encoder of Qwen3.5
 license:        MIT
 build-type:     Simple
 
@@ -55,6 +55,8 @@ common project-defaults
 library
   import: project-defaults
   exposed-modules:
+      OpenVLM.Encoder.Gelu
+      OpenVLM.Encoder.VectorUnit
       OpenVLM.State.Combiner
       OpenVLM.State.Format
       OpenVLM.State.Rows
@@ -76,7 +78,9 @@ test-suite openvlm-test
   type: exitcode-stdio-1.0
   main-is: Spec.hs
   other-modules:
+      OpenVLM.EncoderSpec
       OpenVLM.StateSpec
+      OpenVLM.Vectors
   hs-source-dirs:
       test
   build-depends:

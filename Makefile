@@ -35,7 +35,7 @@ unexport VIRTUAL_ENV
 
 .DEFAULT_GOAL := help
 .PHONY: help setup setup-tests setup-4b setup-qwen35 describe compare scenes rows chip-model chip-describe chip-scenes chip-causes chip-compare \
-        chip35-model chip35-scenes chip35-state chip35-encoder chip35-encoder-scenes chip35-encoder-integers hardware-test hardware-size state-vectors
+        chip35-model chip35-scenes chip35-state chip35-encoder chip35-encoder-scenes chip35-encoder-integers hardware-test hardware-size hardware-vectors
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' Makefile
@@ -107,12 +107,15 @@ chip35-encoder-scenes: ## Describe the 50 general scenes with that encoder (ARGS
 chip35-encoder-integers: ## Check the encoder in the integers of the planned hardware (after chip35-encoder; ARGS=--steps for the single steps)
 	$(OFFLINE) $(PYTHON) python/encoder.py --model data/qwen3.5-4b --encoder $(ENCODER35) --weights $(CHIP35) $(ARGS)
 
-state-vectors: ## Write the test vectors for the state unit, from the integers in python/state.py
+hardware-vectors: ## Write the test vectors for the hardware, from the integers in python/state.py and python/encoder.py
 	$(PYTHON) python/state_vectors.py
+	$(PYTHON) python/encoder_vectors.py
 
-hardware-test: ## Test the state unit against those vectors (Haskell/Clash, in the container of openllm-clash)
+hardware-test: ## Test the hardware against those vectors (Haskell/Clash, in the container of openllm-clash)
 	tools/container.sh cabal test openvlm-test --test-show-details=direct $(ARGS)
 
-hardware-size: ## Size and speed of the state unit on the KR260, needs Vivado (MHZ="300 250")
-	tools/container.sh ./synth.sh
-	tools/synth-unit.sh $(MHZ)
+UNIT := state_unit
+
+hardware-size: ## Size and speed of one block on the KR260, needs Vivado (UNIT=state_unit|encoder_vector_unit MHZ="300 250")
+	tools/container.sh ./synth.sh $(UNIT)
+	tools/synth-unit.sh $(UNIT) $(MHZ)

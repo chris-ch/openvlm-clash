@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
-# Generate Verilog with Clash, to temp/verilog/state_unit. Runs in the container, see `make hardware-size`.
+# Generate Verilog with Clash, to temp/verilog/<block>. Runs in the container, see `make hardware-size`.
 set -euo pipefail
 
 cd "$(dirname "$0")"
 sister=../../Qwen3-1.7B.clash/haskell
-OUT=../temp/verilog/state_unit
+case ${1:-} in
+  state_unit)          top=stateUnitTop;         source=src/OpenVLM/State/Unit.hs ;;
+  encoder_vector_unit) top=encoderVectorUnitTop; source=src/OpenVLM/Encoder/VectorUnit.hs ;;
+  *) echo "usage: synth.sh state_unit|encoder_vector_unit" >&2; exit 1 ;;
+esac
+OUT=../temp/verilog/$1
 rm -rf "$OUT"  # Clash refuses to write over files of an interrupted run
 mkdir -p "$OUT" ../temp/clash
 
@@ -13,4 +18,4 @@ mapfile -t EXTENSIONS < <(awk '/default-extensions:/ {on = 1; next} /^ *[a-z-]+:
 
 cabal build -v1 lib:openvlm
 cabal exec -- clash --verilog -isrc -i"$sister/src" -hidir ../temp/clash -odir ../temp/clash \
-  "${EXTENSIONS[@]}" -main-is stateUnitTop -outputdir "$OUT" src/OpenVLM/State/Unit.hs
+  "${EXTENSIONS[@]}" -main-is "$top" -outputdir "$OUT" "$source"

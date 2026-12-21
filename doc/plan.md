@@ -21,7 +21,8 @@ any hardware:
       [results](results.md#does-the-image-encoder-survive-4-bit-weights)
 - [x] Write down the encoder's integer arithmetic ([encoder.md](encoder.md)) and check it on the 50 scenes: as good as the simulation, nothing overflows, see
       [results](results.md#the-image-encoder-in-integers)
-- [ ] Build the new vector operations in Clash (LayerNorm with mean and bias, GELU), test them bit for bit, and place them with Vivado
+- [x] Build the new vector operations in Clash (LayerNorm with mean and bias, GELU), test them bit for bit, and place them with Vivado: 4,607 LUTs, 300 MHz,
+      see [results](results.md#the-vector-unit-of-the-image-encoder-built-and-measured)
 - [ ] Then the scale for every 128 inputs in the engine, and attention with heads of 64
 
 The list below was written for Qwen3-VL-2B.

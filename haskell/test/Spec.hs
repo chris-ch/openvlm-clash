@@ -3,7 +3,8 @@ module Spec (main) where
 import Clash.Prelude
 
 import Test.Hspec
+import qualified OpenVLM.EncoderSpec (spec)
 import qualified OpenVLM.StateSpec (spec)
 
 main :: IO ()
-main = hspec OpenVLM.StateSpec.spec
+main = hspec (OpenVLM.StateSpec.spec >> OpenVLM.EncoderSpec.spec)

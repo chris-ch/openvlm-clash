@@ -23,6 +23,7 @@ from rows import GROUP
 
 BLOCK = 128  # inputs of a matrix with a scale of their own
 HEADS, HEAD, WIDTH = 16, 64, 1024
+MEASURED = 2048  # the vector unit divides the sum of the squares by this; the weights of the norms make up for it
 PIXEL = (round(2**22 / 127.5), 6)  # scale of a colour value: mantissa / 2^exponent in units of 2^-16, like all scales
 GELU_LIMIT = 8  # beyond it, GELU(x) is x or 0
 
@@ -43,16 +44,21 @@ class Encoder(Integer):
     """`model` is the unchanged one, for norms, biases and positions; `weights` the 4-bit weights of encoder35.py."""
 
     def __init__(self, model, weights: Path) -> None:
-        self.device, self.exact, self.saturated, self.matrices = "cuda", set(), {}, {}
+        self.device, self.exact, self.saturated, self.matrices, self.sample = "cuda", set(), {}, {}, {}
         self.tables()
         encoder, stored = model.model.visual, load_file(weights, device="cuda")
         for name in sorted({name.rsplit(".", 1)[0] for name in stored}):
             self.matrices[name] = Matrix(stored[name + ".integers"], stored[name + ".scales"], encoder.get_submodule(name).bias.cuda())
         norms = {name: module for name, module in encoder.named_modules() if isinstance(module, torch.nn.LayerNorm)}
-        self.norms = {name: rounded(norm.weight.double().cuda() * 2**20) for name, norm in norms.items()}  # S12.20
+        self.norms = {name: self.norm_weight(norm.weight.cuda()) for name, norm in norms.items()}
         self.offsets = {name: rounded(norm.bias.double().cuda() * 2**16) for name, norm in norms.items()}  # S16.16
         self.matrices["patch"] = self.patch_matrix(encoder.patch_embed.proj)
         self.layers, self.source = len(encoder.blocks), encoder
+
+    @staticmethod
+    def norm_weight(weight: torch.Tensor) -> torch.Tensor:
+        """S12.20. Zeros stand for the values that the vector unit expects but does not get."""
+        return functional.pad(rounded(weight.double() * (WIDTH / MEASURED) ** 0.5 * 2**20), (0, MEASURED - WIDTH))
 
     @staticmethod
     def patch_matrix(proj) -> Matrix:
@@ -91,7 +97,8 @@ class Encoder(Integer):
 
     def layernorm(self, x: torch.Tensor, name: str) -> torch.Tensor:
         mean = shift(x.sum(-1, keepdim=True), 10)  # of 1,024 values
-        return saturate(self.rmsnorm(x - mean, name) + self.offsets[name], 32, self.saturated, "norm")
+        centred = functional.pad(saturate(x - mean, 32, self.saturated, "centred"), (0, MEASURED - WIDTH))
+        return saturate(self.rmsnorm(centred, name)[..., :WIDTH] + self.offsets[name], 32, self.saturated, "norm")
 
     def gelu(self, x: torch.Tensor) -> torch.Tensor:
         limit = GELU_LIMIT << 16
@@ -137,7 +144,11 @@ class Encoder(Integer):
         k = self.quantise(self.turn(k, cos, sin), KV_BITS)
         out = self.attend_all(q, k, self.quantise(v, KV_BITS)).flatten(1)
         x = saturate(x + self.times(name + "attn.proj", self.blocks(out)), 32, self.saturated, "hidden")
-        h = self.gelu(self.times(name + "mlp.linear_fc1", self.blocks(self.layernorm(x, name + "norm2"))))
+        h = self.times(name + "mlp.linear_fc1", self.blocks(self.layernorm(x, name + "norm2")))
+        if i == 12 and not self.sample:  # for the test of the hardware: three patches, one with the largest value
+            some = torch.tensor([0, 500, int(x.abs().amax(-1).argmax())], device=x.device)
+            self.sample = {"x": x[some], "weight": self.norms[name + "norm2"][:WIDTH], "bias": self.offsets[name + "norm2"], "gelu": h[some, :WIDTH]}
+        h = self.gelu(h)
         return saturate(x + self.times(name + "mlp.linear_fc2", self.blocks(h)), 32, self.saturated, "hidden")
 
     @torch.inference_mode()
@@ -179,7 +190,7 @@ def steps(encoder: Encoder) -> None:
     name = "blocks.5.norm1"
     v = x.double() / 2**16
     v = v - v.mean(-1, keepdim=True)
-    exact = v / (v.square().mean(-1, keepdim=True) + 1e-6).sqrt() * encoder.norms[name] / 2**20 + encoder.offsets[name] / 2**16
+    exact = v / (v.square().mean(-1, keepdim=True) + 1e-6).sqrt() * encoder.norms[name][:WIDTH] / 2**20 * (MEASURED / WIDTH) ** 0.5 + encoder.offsets[name] / 2**16
     print(f"LayerNorm: {((encoder.layernorm(x, name) / 2**16 - exact).abs().amax(-1) / exact.abs().amax(-1)).max():.1e} of the largest value")
     s = torch.arange(-12 * 2**16, 12 * 2**16, 3, device="cuda")
     for kind in ("tanh", "none"):
@@ -226,6 +237,7 @@ def compare(folder: Path, weights: Path, language: Path, only_steps: bool) -> No
             pixels, grid = inputs["pixel_values"], inputs["image_grid_thw"]
             exact.append(visual(pixels.cuda(), grid_thw=grid.cuda()).pooler_output.cpu())
             integers.append((encoder(pixels, grid).double() / 2**16).float().cpu())
+    torch.save({name: value.cpu() for name, value in encoder.sample.items()}, "data/results/encoder-sample.pt")
     print("values that overflow:", {name: int(count) for name, count in encoder.saturated.items() if count} or "none")
     del source, visual, encoder
     gc.collect()
