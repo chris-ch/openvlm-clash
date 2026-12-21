@@ -6,7 +6,7 @@
 
 Take a picture, describe it, take the next one. No cloud, no video, no alarms. Model: Qwen3-VL-2B in the chip's formats, 256 image vectors.
 
-**Proposed instead, 2026-12-21: Qwen3.5-4B, on new hardware.** It makes clearly fewer mistakes, see [results](results.md#qwen35-2b-and-the-best-model-a-second-time). Before
+**Decided instead, 2026-12-21: Qwen3.5-4B, on new hardware.** It makes clearly fewer mistakes, see [results](results.md#qwen35-2b-and-the-best-model-a-second-time). Before
 any hardware:
 
 - [x] Does it survive 4-bit weights and INT8 on the 50 scenes? Yes, with the state in 16 bits: 16 descriptions with a mistake, unrounded 22
@@ -15,6 +15,8 @@ any hardware:
       [results](results.md#how-large-would-the-hardware-for-qwen35-4b-be)
 - [x] Build the state unit alone in Clash and place it with Vivado: 7,526 LUTs instead of the estimated 12,000, 300 MHz, see
       [results](results.md#the-state-unit-built-and-measured)
+- [ ] Estimate on paper what it takes to run the image encoder on the FPGA: its work, the extra hardware, and the time saved. On the ARM processor it is
+      probably the largest part of the time for an image (15 to 40 s of 35 to 65 s, both estimates). Needs no board
 
 The list below was written for Qwen3-VL-2B.
 
