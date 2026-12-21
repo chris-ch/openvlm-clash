@@ -27,6 +27,17 @@ The tests are small, and the descriptions were judged by an AI assistant; see th
 | [Results](doc/results.md) | Findings, measurements and decisions |
 | [Start prompt](doc/start-prompt.md) | How to take over in a new Claude Code session |
 
+## Try it
+
+`make setup` once, then ask about any image. Everything runs on your own computer:
+
+```sh
+make describe IMAGE=~/photo.jpg QUESTION="Is there a person?"
+```
+
+The answers come from Qwen3-VL-2B, and about one description in three contains a mistake. To repeat the tests, `make setup-tests` downloads the
+other models; the test images have to be fetched from the links in `images/`.
+
 Run `make` to list the commands. The Python parts need [uv](https://docs.astral.sh/uv/) and an NVIDIA GPU with 8 GB.
 
 ## Licence

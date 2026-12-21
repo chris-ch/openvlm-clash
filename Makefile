@@ -15,10 +15,10 @@ REVISION_2B := 3f301ffcf3dcbb47893afae6650ea3e78d96fb6d
 REVISION_4B := 6bd4487402110ef9889ba50eb7aefeb302526fed
 REVISION_QWEN_VL := 89644892e4d85e24eaac8bacfd4f463576704203
 
-# For `make describe`; override on the command line, e.g. make describe MODEL=2b IMAGE=data/x.jpg
-MODEL    := 1b
+# For `make describe`; override on the command line, e.g. make describe IMAGE=~/photo.jpg QUESTION="Is there a person?"
+MODEL    := qwen3-vl-2b
 IMAGE    := data/images/trial-01.jpg
-QUESTION := Describe this image in one short sentence.
+QUESTION := Describe this image in two or three sentences.
 TILES    := 1
 
 # For `make compare`: trial (to tune the questions) or test (the images that count).
@@ -28,22 +28,22 @@ SET := trial
 unexport VIRTUAL_ENV
 
 .DEFAULT_GOAL := help
-.PHONY: help setup setup-scenes describe compare scenes rows chip-model chip-scenes chip-causes chip-compare
+.PHONY: help setup setup-tests describe compare scenes rows chip-model chip-scenes chip-causes chip-compare
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' Makefile
 
-setup: ## Install the Python packages and download both models (7 GB)
+setup: ## Install the Python packages and download Qwen3-VL-2B, for `make describe` (4 GB)
 	uv sync --project python
-	$(FETCH) OpenGVLab/InternVL3_5-1B-HF --revision $(REVISION_1B) --local-dir data/internvl3.5-1b
-	$(FETCH) OpenGVLab/InternVL3_5-2B-HF --revision $(REVISION_2B) --local-dir data/internvl3.5-2b
-
-setup-scenes: ## Download the two extra models for `make scenes` (14 GB)
-	$(FETCH) OpenGVLab/InternVL3_5-4B-HF --revision $(REVISION_4B) --local-dir data/internvl3.5-4b
 	$(FETCH) Qwen/Qwen3-VL-2B-Instruct --revision $(REVISION_QWEN_VL) --local-dir data/qwen3-vl-2b
 
-describe: ## Ask one question about one image (MODEL=1b|2b IMAGE= QUESTION= TILES=)
-	$(OFFLINE) $(PYTHON) python/describe.py --model data/internvl3.5-$(MODEL) --image "$(IMAGE)" --question "$(QUESTION)" --tiles $(TILES)
+setup-tests: ## Download the three InternVL models, only needed to repeat the tests (15 GB)
+	$(FETCH) OpenGVLab/InternVL3_5-1B-HF --revision $(REVISION_1B) --local-dir data/internvl3.5-1b
+	$(FETCH) OpenGVLab/InternVL3_5-2B-HF --revision $(REVISION_2B) --local-dir data/internvl3.5-2b
+	$(FETCH) OpenGVLab/InternVL3_5-4B-HF --revision $(REVISION_4B) --local-dir data/internvl3.5-4b
+
+describe: ## Ask one question about one image (IMAGE= QUESTION=, for InternVL also MODEL= TILES=)
+	$(OFFLINE) $(PYTHON) python/describe.py --model data/$(MODEL) --image "$(IMAGE)" --question "$(QUESTION)" --tiles $(TILES)
 
 compare: ## Compare all ways of answering with the right answers (SET=trial|test)
 	$(OFFLINE) $(PYTHON) python/compare.py --set $(SET) --qwen $(QWEN)

@@ -10,6 +10,8 @@ from PIL import Image, ImageOps
 from transformers import AutoModelForImageTextToText, AutoProcessor, logging
 
 GIB = 2**30
+# Of an image for Qwen3-VL, in pixels. Larger photos would need too much GPU memory.
+LONGEST_SIDE = 1536
 
 
 @dataclass
@@ -32,9 +34,15 @@ class Describer:
             folder, local_files_only=True, dtype=torch.bfloat16, device_map="cuda"
         ).eval()
 
-    def ask(self, image: Image.Image, question: str, tiles: int = 1, max_new_tokens: int = 128) -> Answer:
+    def ask(self, image: Image.Image, question: str, tiles: int = 1, max_new_tokens: int = 400) -> Answer:
         # One tile is the whole image squeezed into 448 x 448, which gives 256 vectors. With more, the library cuts
         # the image into up to that many tiles and adds an overview.
+        # Qwen3-VL has no tiles: it keeps the shape of the image and uses more vectors for a larger one.
+        images_kwargs = {"crop_to_patches": tiles > 1, "max_patches": tiles}
+        if self.model.config.model_type == "qwen3_vl":
+            image = image.copy()
+            image.thumbnail((LONGEST_SIDE, LONGEST_SIDE))
+            images_kwargs = {}
         content = [{"type": "image", "image": image}, {"type": "text", "text": question}]
         inputs = self.processor.apply_chat_template(
             [{"role": "user", "content": content}],
@@ -42,7 +50,7 @@ class Describer:
             tokenize=True,
             return_dict=True,
             return_tensors="pt",
-            processor_kwargs={"images_kwargs": {"crop_to_patches": tiles > 1, "max_patches": tiles}},
+            processor_kwargs={"images_kwargs": images_kwargs},
         ).to("cuda", dtype=torch.bfloat16)
 
         torch.cuda.reset_peak_memory_stats()
@@ -96,7 +104,7 @@ class Describer:
 
 def load_image(path: Path) -> Image.Image:
     # Photos from telephones store their rotation separately.
-    return ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+    return ImageOps.exif_transpose(Image.open(path.expanduser())).convert("RGB")
 
 
 def main() -> None:

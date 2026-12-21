@@ -17,6 +17,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-21 | Image vectors in 4-bit rows, no 8-bit rows (proposed) | Their rounding makes no measurable difference next to that of the weights |
 | 2026-12-21 | **No general image or video analysis on an embedded device** | Decided by the user. The 2B model that fits the KR260 is not reliable enough, and larger ones need another device. This replaces the goal of a general device |
 | 2026-12-21 | Stop the project here | The question is answered. A device that only detects people or fire does not need a language model |
+| 2026-12-21 | Keep only Qwen3-VL-2B on the laptop | For trying out images locally, with `make describe`. The other models and the 4-bit weights can be made again with `make` |
 
 ## Choice of model
 
