@@ -129,8 +129,9 @@ class Encoder(Integer):
         a, b = x.chunk(2, -1)
         return saturate(shift(torch.cat((a * cos - b * sin, b * cos + a * sin), -1), 14), 32, self.saturated, "rotary")
 
-    def attend_all(self, q, k, v) -> torch.Tensor:
-        """Every patch looks at every patch. Returns positions, heads, 64 in S16.16. Heads of 256 work too."""
+    def attend_all(self, q, k, v, causal: bool = False) -> torch.Tensor:
+        """Every patch looks at every patch. Returns positions, heads, 64 in S16.16. Heads of 256 work too. `causal`: each position
+        looks only at itself and the ones before, as in the language part."""
         root = {64: 3, 256: 4}[q[0].shape[-1]]
         (q, qm, qe), (k, km, ke), (v, vm, ve) = ([part.transpose(0, 1).double() for part in x] for x in (q, k, v))
         # Scales in integers and shifts: 2.0 ** tensor on the GPU is not always an exact power of two, and a half would then
@@ -138,8 +139,11 @@ class Encoder(Integer):
         dots = (q.float() @ k.float().mT).long()  # below 2^20
         scores = shift(dots * qm.long() * km.long().mT, (qe + 16 + root).long() + ke.long().mT)  # S16.16, product below 2^47
         scores = saturate(scores, 32, self.saturated, "score")
-        distance = scores.amax(-1, keepdim=True) - scores
+        hidden = torch.ones(scores.shape[-2:], dtype=torch.bool, device=scores.device).triu(1) if causal else None
+        distance = (scores.masked_fill(hidden, -2**40) if causal else scores).amax(-1, keepdim=True) - scores
         e = self.exp_table[distance.clamp(0, len(self.exp_table) - 1).int()]
+        if causal:
+            e = e.masked_fill(hidden, 0)
         weights = shift(e.long() * vm.long().mT, (EXP_FRACTION - 1 + ve).long().mT)  # U9.17
         weights = saturate(weights, 27, self.saturated, "V scale")
         total, divisor = (weights.double() @ v).long(), e.sum(-1, keepdim=True).long()  # total below 2^43

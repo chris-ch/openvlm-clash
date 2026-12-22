@@ -51,6 +51,8 @@ Still to do, rewritten on 2026-12-22 for Qwen3.5-4B with the image encoder on th
 - [x] Check on paper that the image encoder and the language part fit on the KR260 together: as two separate halves no (111% of the DSPs); sharing the matrix engine, the
       attention and the conversion to INT8, about 61% of the LUTs, 64% of the DSPs and 84% of the block RAM (estimate), see
       [results](results.md#do-the-image-encoder-and-the-language-part-fit-on-the-kr260-together)
+- [x] Write down the integer arithmetic of the language part ([language.md](language.md)) and check it on the 50 scenes: distance 0.0862 against 0.0946 for
+      the simulation before, nothing overflows, see [results](results.md#the-language-part-in-integers)
 - [ ] One design for both halves: which blocks are shared, and the changes each needs (bias, causal limit, weight groups, the four vector operations)
 - [ ] Design on paper how the image vectors reach the language part: their format in memory, and the order of the steps. Changes to openllm-clash only once agreed there
 - [ ] Build the remaining blocks of the language part of Qwen3.5-4B (the state unit is built and measured alone): the short convolution, the gates, the wider vectors

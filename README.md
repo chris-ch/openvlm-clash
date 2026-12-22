@@ -41,6 +41,7 @@ The tests are small, and the descriptions were judged by an AI assistant; see th
 | [Results](doc/results.md) | Findings, measurements and decisions |
 | [State unit](doc/state-unit.md) | Hardware for the linear attention of Qwen3.5: arithmetic and order of work |
 | [Image encoder](doc/encoder.md) | Integer arithmetic for the image encoder of Qwen3.5; its four calculating blocks are built |
+| [Language part](doc/language.md) | Integer arithmetic for the language part of Qwen3.5; checked on the 50 scenes, not built yet |
 | [Order of work in the encoder](doc/encoder-order.md) | The sequencer that drives those blocks from the colours to the image vectors; built, and bit-exact in simulation for a whole picture (Verilator). Placed by Vivado: 36% of the LUTs at 250 MHz (up to 256 MHz); 4.08 s per picture in simulated cycles |
 | [Start prompt](doc/start-prompt.md) | How to take over in a new Claude Code session |
 

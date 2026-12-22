@@ -37,6 +37,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-21 | The sampling period follows from the processing time; 2 minutes is good enough for some uses | Decided by the user, see [how often](#how-often-can-the-board-look) |
 | 2026-12-22 | The language part of Qwen3.5-4B may take its matrix inputs with a scale for every 128 values, like the engine of the encoder, if the distance from the unrounded model grows by at most 0.01 against one scale per vector (mean of the 50 scenes) | The same limit as for the state and the encoder. Fixed before the run |
 | 2026-12-22 | **The language part takes its matrix inputs with a scale for every 128 values** | Decided by the user after the test: the distance from the unrounded model falls from 0.1373 to 0.0945, and the encoder's engine works this way already. No new calibration needed, see [the test](#the-language-part-with-a-scale-for-every-128-values) |
+| 2026-12-22 | The integer arithmetic of the language part is good enough if the distance from the unrounded model grows by at most 0.01 against the simulation of chip35.py (mean of the 50 scenes), and no value overflows | The same limit as for the encoder and the state. Fixed before the run on the 50 scenes; only 2 scenes had been tried, to find mistakes |
 
 ## Choice of model
 
@@ -1091,6 +1092,32 @@ LayerNorm and GELU in the vector unit, the bias in the engine, and multiplexers 
 - **Not yet known:** whether 250 MHz holds at 61% of the LUTs. The encoder alone at 36% only just reaches it; a larger design spreads wider.
 - **Least certain figures:** the merged vector unit and the new blocks of Qwen3.5-4B other than the state unit; and whether the weight groups of the language part (in openllm-clash)
   match the encoder's 32.
+
+### The language part in integers
+
+2026-12-22. The language part of Qwen3.5-4B in the integer arithmetic of the planned hardware ([language.md](language.md),
+[`python/language.py`](../python/language.py), `make chip35-language`, 13 minutes on the laptop's GPU). Before, [`chip35.py`](../python/chip35.py) rounded
+the weights and the values that enter the matrices and the state, but kept norms, gates, the short convolution and the functions in floating point.
+Now every step is in integers. Both get the same image vectors, from the simulated 8-bit encoder. Measured on the 50 scenes, against the unrounded model
+(as in the tests before: Qwen3.5-4B with 8-bit weights by bitsandbytes):
+
+| | Distance from the unrounded model | Same first choice |
+| --- | --- | --- |
+| Simulated as before (chip35.py) | 0.0946 | |
+| **Integers** | **0.0862**, that is −0.0084 ± 0.0019 | 87.9% |
+
+- **It passes** the rule fixed before the run (at most +0.01), with room to spare. **No value overflows.**
+- **Slightly better than the simulation.** Probably because the simulation keeps the values between the steps in bfloat16 (8 bits of mantissa),
+  where the integers keep S16.16. Not checked further.
+- **Two mistakes found on the way,** each on the first two scenes before the run on all 50:
+  - The results of the state unit are small, a few thousandths on average, and the gated norm behind scales them up again. In S16.16 they kept only
+    a few significant bits: +0.063 on two scenes. They now come with 8 more fraction bits, at no cost in hardware: +0.042.
+  - A mistake in my reciprocal square root for the factors of the state unit: the leading bit was one place too high, so the table was read at the wrong
+    place. Found by computing each new step exactly in turn (`ARGS="--exact factors"`), which gave +0.006. Fixed: +0.0035 on two scenes.
+- **New rules, for the hardware:** tables for SiLU, sigmoid and softplus, like the GELU table of the encoder; the norms of 2,560 values with the trick
+  of the encoder; the short convolution with 16-bit weights; the factors of the state unit from integers. All in [language.md](language.md).
+- **Not checked:** descriptions read by a person or by Claude (only the distance is measured); the integer encoder and the integer language part
+  together; the extra layer that Qwen3.5 has for guessing several words at once, which is not used.
 
 ## Which device could analyse any image?
 
