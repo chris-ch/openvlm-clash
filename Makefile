@@ -35,7 +35,7 @@ unexport VIRTUAL_ENV
 
 .DEFAULT_GOAL := help
 .PHONY: help setup setup-tests setup-4b setup-qwen35 describe compare scenes rows chip-model chip-describe chip-scenes chip-causes chip-compare \
-        chip35-model chip35-scenes chip35-state chip35-encoder chip35-encoder-scenes chip35-encoder-integers hardware-test hardware-size hardware-vectors
+        chip35-model chip35-scenes chip35-state chip35-encoder chip35-encoder-scenes chip35-encoder-integers hardware-test hardware-size hardware-parts hardware-vectors
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' Makefile
@@ -125,3 +125,10 @@ UNIT := state_unit
 hardware-size: ## Size and speed of one block on the KR260, needs Vivado (UNIT=state_unit|encoder_vector_unit|matrix_engine|attention|converter|encoder MHZ="300 250")
 	tools/container.sh ./synth.sh $(UNIT)
 	tools/synth-unit.sh $(UNIT) $(MHZ)
+
+hardware-parts: ## Where the LUTs of one block go, by signal, after synthesis only (about 5 minutes; UNIT as for hardware-size)
+	tools/container.sh ./synth.sh $(UNIT)
+	mkdir -p temp/reports/$(UNIT)-parts
+	cd temp/reports/$(UNIT)-parts && vivado -mode batch -nojournal -log vivado.log -source ../../../tools/synth-parts.tcl \
+	  -tclargs "$$(realpath "$$(dirname "$$(find ../../verilog/$(UNIT) -name $(UNIT).v | head -1)")")" $(UNIT) "$$PWD" > /dev/null
+	grep '^PARTS' temp/reports/$(UNIT)-parts/vivado.log | head -40

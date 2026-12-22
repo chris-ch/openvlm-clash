@@ -34,10 +34,10 @@ any hardware:
       calculated, about 4.2 s per picture (estimate), see [results](results.md#the-order-of-work-in-the-encoder-built-and-simulated)
 - [x] The steps at the start (patches, positions) and at the end (four patches merged into one image vector), then a whole small encoder in simulation: bit-exact for two layers of
       8 patches, from the colours to the image vectors; about 4.3 s per picture (estimate), see [results](results.md#the-start-and-the-end-of-the-encoder-built-and-simulated)
-- [x] Size of the program on the FPGA, with Vivado: the whole encoder takes 61,444 LUTs (52%) and 623 DSPs, the program alone about 18,000 LUTs instead of 3,000 to 5,000;
+- [x] Size of the sequencer on the FPGA, with Vivado: the whole encoder takes 61,444 LUTs (52%) and 623 DSPs, the sequencer alone about 18,000 LUTs instead of 3,000 to 5,000;
       161 MHz instead of 250, see [results](results.md#the-whole-encoder-placed-with-vivado)
-- [ ] Make the program smaller and reach 250 MHz: a register before the write queue, addresses counted instead of multiplied, no divisions; find out why the vector unit and the
-      converter grow
+- [x] Make the sequencer smaller and reach 250 MHz: 43,028 LUTs (37%) for the whole encoder, 253 MHz, see
+      [results](results.md#the-sequencer-made-smaller-and-faster-250-mhz)
 - [ ] Test the language part of Qwen3.5-4B with a scale for every 128 values instead of one for each vector, on the laptop
 
 The list below was written for Qwen3-VL-2B.

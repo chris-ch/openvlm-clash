@@ -109,7 +109,7 @@ data Step
   | FirstNorm
   | Product Matrix
   | Rotating           -- ^ Q and K rotated, and V; all to INT8 and to DRAM
-  | Flush              -- ^ until all writes are visible; the group says what follows
+  | Settling              -- ^ until all writes are visible; the group says what follows
   | SecondConstants
   | SecondRead         -- ^ x, mean and Q of four patches
   | Attending
@@ -121,15 +121,15 @@ data Step
   | MergerConstants
   | MergerRead         -- ^ x and mean of four patches
   | MergerNorm         -- ^ to INT8, one vector of 4,096 for the engine
-  | Emit               -- ^ image vectors to DRAM
+  | Emission               -- ^ image vectors to DRAM
   deriving (Generic, NFDataX, Show, Eq)
 
 -- | What the vector unit does with the words it is given, one cycle after their address.
 data Tag
   = Plain Operation
-  | Capture            -- ^ keep the first word of a pair for the rotation
+  | Capturing            -- ^ keep the first word of a pair for the rotation
   | First              -- ^ rotate the first halves of a pair, keep the second word
-  | CaptureSecond      -- ^ rotate the second halves, and keep the first word of the next pair
+  | CapturingSecond      -- ^ rotate the second halves, and keep the first word of the next pair
   | Second             -- ^ rotate the second halves, without reading
   | Emitting           -- ^ not to the vector unit: a word of an image vector, to DRAM
   deriving (Generic, NFDataX, Show, Eq)
@@ -158,30 +158,30 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
   pipe = delay
 
   -- ---------------------------------------------------------------------------------------------------------------------
-  -- Program
+  -- Sequencer: the steps, one after the other
 
   setting = register (Start 4 1 0 0 0 0 0 0 0 0 0 0 0 0) ((\s st old -> if st == Idle then fromMaybe old s else old) <$> start <*> stepNow <*> setting)
 
   state :: Signal dom (Step, Unsigned 5, Unsigned 9)
   state = register (Idle, 0, 0) nextState
-  nextState = advance <$> state <*> start <*> done <*> setting
+  nextState = transition <$> state <*> start <*> done <*> setting
   stepNow = (\(s, _, _) -> s) <$> state
   layerNow = (\(_, l, _) -> l) <$> state
   groupNow = (\(_, _, g) -> g) <$> state
 
-  advance (s, l, g) starting finished Start{patches, layerCount} = case s of
+  transition (s, l, g) starting finished Start{patches, layerCount} = case s of
     Idle -> if isJust starting then (StemConstants, 0, 0) else (s, l, g)
     _ | not finished -> (s, l, g)
     StemConstants   -> (StemRead, l, g)
     StemRead        -> (Product Patch, l, g)
     Product Patch   -> (Embedded, l, g)
-    Embedded        -> if lastGroup then (Flush, l, 2) else (StemRead, l, g + 1)
+    Embedded        -> if lastGroup then (Settling, l, 2) else (StemRead, l, g + 1)
     FirstConstants  -> (FirstRead, l, g)
     FirstRead       -> (FirstNorm, l, g)
     FirstNorm       -> (Product Qkv, l, g)
     Product Qkv     -> (Rotating, l, g)
-    Rotating        -> if lastGroup then (Flush, l, 0) else (FirstRead, l, g + 1)
-    Flush           -> case g of
+    Rotating        -> if lastGroup then (Settling, l, 0) else (FirstRead, l, g + 1)
+    Settling           -> case g of
       0 -> (SecondConstants, l, 0)
       1 | l + 1 /= layerCount -> (FirstConstants, l + 1, 0)
       2 | layerCount /= 0 -> (FirstConstants, 0, 0)
@@ -197,21 +197,22 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
     Product Up      -> (Activation, l, g)
     Activation      -> (Product (if l == layerCount then MergerDown else Down), l, g)
     Product Down    -> (Final, l, g)
-    Final           -> if lastGroup then (Flush, l, 1) else (SecondRead, l, g + 1)
+    Final           -> if lastGroup then (Settling, l, 1) else (SecondRead, l, g + 1)
     MergerConstants -> (MergerRead, l, g)
     MergerRead      -> (MergerNorm, l, g)
     MergerNorm      -> if g .&. 3 == 3 || lastGroup then (Product MergerUp, l, g) else (MergerRead, l, g + 1)
     Product MergerUp -> (Activation, l, g)
-    Product MergerDown -> (Emit, l, g)
-    Emit            -> if lastGroup then (Flush, l, 3) else (MergerRead, l, g + 1)
+    Product MergerDown -> (Emission, l, g)
+    Emission            -> if lastGroup then (Settling, l, 3) else (MergerRead, l, g + 1)
    where lastGroup = extend g * 4 + 4 == patches
 
   -- The first cycle of every step. Counters of a step start from 0 there.
-  begin = register False ((\old new -> old /= new) <$> state <*> nextState)
-  done = (&&) <$> (not <$> begin) <*> finishedNow
+  beginning = register False ((\old new -> old /= new) <$> state <*> nextState)
+  -- Writes into the engine's memories wait a cycle in a register; a step is done only once they have landed.
+  done = (\b f w m -> not b && f && not (isJust w) && not (isJust m)) <$> beginning <*> finishedNow <*> vectorLanding <*> mantissaLanding
   -- A counter of events within a step.
-  within :: KnownNat n => Signal dom Bool -> Signal dom (Unsigned n)
-  within event = n where n = register 0 ((\b e x -> if b then 0 else if e then x + 1 else x) <$> begin <*> event <*> n)
+  counter :: KnownNat n => Signal dom Bool -> Signal dom (Unsigned n)
+  counter event = n where n = register 0 ((\b e x -> if b then 0 else if e then x + 1 else x) <$> beginning <*> event <*> n)
 
   patchOf :: Unsigned 9 -> Unsigned 2 -> Unsigned 11
   patchOf g p = extend g * 4 + extend p
@@ -220,30 +221,30 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
   -- ---------------------------------------------------------------------------------------------------------------------
   -- Reading from DRAM: every step reads a list of pieces.
 
-  piece :: Step -> Start -> Unsigned 5 -> Unsigned 9 -> Unsigned 7 -> Maybe (Address, Unsigned 18)
-  piece s st@Start{..} l g k = case s of
+  -- Addresses come from registers (the layer's weights, the places of the patches, the strides of the heads): no multiplication
+  -- on the way to a burst. Lengths are constants.
+  piece :: Step -> Start -> Address -> Vec 4 Place -> Vec 16 (Address, Address) -> Unsigned 7 -> Maybe (Address, Unsigned 18)
+  piece s st@Start{..} layerAt ps ss k = case s of
     StemConstants   | k == 0 -> Just (endsAt, 129)
     MergerConstants | k == 0 -> Just (endsAt, 129)
-    StemRead        | k < 4  -> Just (positionsAt + 64 * patchNumber k, 64)
-                    | k < 12 -> Just (coloursAt + 12 * patchNumber ((k - 4) `shiftR` 1), 12)
-    MergerRead      | k < 4  -> Just (hiddenAt + 65 * patchNumber k, 65)
+    StemRead        | k < 4  -> Just (position (ps !! lowLane), 64)
+                    | k < 12 -> Just (colour (ps !! (truncateB ((k - 4) `shiftR` 1) :: Unsigned 2)), 12)
+    MergerRead      | k < 4  -> Just (hidden (ps !! lowLane), 65)
     FirstConstants  | k == 0 -> Just (layerAt, 129)
     SecondConstants | k == 0 -> Just (layerAt + 129, 128)
-    FirstRead       | k < 8  -> Just (if even k then (hiddenOf, 65) else (anglesAt + 4 * patchAt, 4))
-    SecondRead      | k < 8  -> Just (if even k then (hiddenOf, 65) else (queriesAt + 17 * patchAt, 17))
-    Product m       | k == 0 -> Just (matrixAt m, rowCount m * rowBeats m)
+    FirstRead       | k < 8  -> Just (if even k then (hidden pairLane, 65) else (angles pairLane, 4))
+    SecondRead      | k < 8  -> Just (if even k then (hidden pairLane, 65) else (query pairLane, 17))
+    Product m       | k == 0 -> Just (matrixAt m, rowLength m)
     Attending       | k < 64 -> Just (case k .&. 3 of
-                                   0 -> (keyScalesAt + headNumber * blocks, resize blocks)
-                                   1 -> (valueScalesAt + headNumber * blocks, resize blocks)
-                                   2 -> (keysAt + headNumber * resize patches, resize patches)
-                                   _ -> (valuesAt + headNumber * resize patches, resize patches))
+                                   0 -> (keyScalesAt + snd stride, resize blocks)
+                                   1 -> (valueScalesAt + snd stride, resize blocks)
+                                   2 -> (keysAt + fst stride, resize patches)
+                                   _ -> (valuesAt + fst stride, resize patches))
     _ -> Nothing
    where
-    layerAt = weightsAt + resize l * layerBeats
-    patchNumber n = resize (patchOf g (truncateB n)) :: Address
-    patchAt = patchNumber (k `shiftR` 1)
-    hiddenOf = hiddenAt + 65 * patchAt
-    headNumber = resize (k `shiftR` 2) :: Address
+    lowLane = truncateB k :: Unsigned 2
+    pairLane = ps !! (truncateB (k `shiftR` 1) :: Unsigned 2)
+    stride = ss !! (truncateB (k `shiftR` 2) :: Unsigned 4)
     blocks = scaleBeats st
     matrixAt m = case m of
       Qkv -> layerAt + 257
@@ -255,30 +256,37 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
       MergerDown -> endsAt + 156801
   rowCount :: Matrix -> Unsigned 18
   rowCount m = case m of { Qkv -> 3072; Output -> 1024; Up -> 4096; Down -> 1024; Patch -> 1024; MergerUp -> 4096; MergerDown -> 2560 }
-  rowBeats m = case m of { Patch -> 13; Down -> 35; MergerUp -> 35; MergerDown -> 35; _ -> 9 }
-  pieceNow k = piece <$> stepNow <*> setting <*> layerNow <*> groupNow <*> k
+  -- Rows times beats per row.
+  rowLength :: Matrix -> Unsigned 18
+  rowLength m = case m of { Qkv -> 27648; Output -> 9216; Up -> 36864; Down -> 35840; Patch -> 13312; MergerUp -> 143360; MergerDown -> 89600 }
+  pieceNow k = piece <$> stepNow <*> setting <*> layerBase <*> places <*> strides <*> k
+  layerBase = register 0 ((\st l -> weightsAt st + resize l * layerBeats) <$> setting <*> layerNow)
 
   -- Bursts of at most 64 beats.
   reader :: Signal dom (Unsigned 7, Address, Unsigned 18)
-  reader = register (0, 0, 0) (readNext <$> begin <*> reader <*> burstAccepted memory <*> pieceNow ((\(k, _, _) -> k) <$> reader)
+  reader = register (0, 0, 0) (nextRead <$> beginning <*> register False beginning <*> reader <*> burstAccepted memory
                                         <*> pieceNow ((\(k, _, _) -> k + 1) <$> reader) <*> pieceNow (pure 0))
-  readNext b (k, address, left) accepted _ following firstPiece
-    | b = maybe (0, 0, 0) (\(a, n) -> (0, a, n)) firstPiece
+  nextRead b late (k, address, left) accepted following firstPiece
+    | b = (0, 0, 0)
+    | late = maybe (0, 0, 0) (\(a, n) -> (0, a, n)) firstPiece   -- the registers of the addresses are ready a cycle after the step begins
     | left == 0 = (k, address, left)   -- everything asked for: the piece counter must not wrap around and read again
     | accepted && left <= 64 = maybe (k + 1, 0, 0) (\(a, n) -> (k + 1, a, n)) following
     | accepted = (k, address + 64, left - 64)
     | otherwise = (k, address, left)
   bursts = (\b (_, address, left) -> if b || left == 0 then Nothing else Just (Burst address (resize (min 64 left))))
-           <$> begin <*> reader
+           <$> beginning <*> reader
 
   -- The beats in the order of the pieces.
-  receiver :: Signal dom (Unsigned 7, Unsigned 18)
-  receiver = register (0, 0) ((\b t (k, i) n -> if b then (0, 0) else if not t then (k, i) else
-                                 if Just (i + 1) == fmap snd n then (k + 1, 0) else (k, i + 1))
-                              <$> begin <*> taken' <*> receiver <*> pieceNow (fst <$> receiver))
-  pieceNumber = fst <$> receiver
-  beatNumber = snd <$> receiver
-  allReceived = (\b p -> not b && not (isJust p)) <$> begin <*> pieceNow (fst <$> receiver)
+  receiver :: Signal dom (Unsigned 7, Unsigned 18, Unsigned 18)
+  -- Piece, beat, and the length of the piece (0 once all pieces are in), kept so that the end of a piece is one comparison.
+  receiver = register (0, 0, 0) receiverNext
+  receiverNext = (\b t (k, i, n) first following -> if b then (0, 0, lengthOf first) else if not t then (k, i, n) else
+                     if i + 1 == n then (k + 1, 0, lengthOf following) else (k, i + 1, n))
+                 <$> beginning <*> taken' <*> receiver <*> pieceNow (pure 0) <*> pieceNow ((\(k, _, _) -> k + 1) <$> receiver)
+  lengthOf = maybe 0 snd
+  pieceNumber = (\(k, _, _) -> k) <$> receiver
+  beatNumber = (\(_, i, _) -> i) <$> receiver
+  allReceived = (\b (_, _, n) -> not b && n == 0) <$> beginning <*> receiver
 
   elementsOf :: Beat -> Vec 16 (Signed 32)
   elementsOf b = reverse (bitCoerce b)
@@ -289,7 +297,13 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
 
   -- Where the incoming beat goes.
   arriving = incoming memory
-  route = (\s k i -> case s of
+  -- Decided a cycle ahead, in a register: the routes of the four possible next beats are found side by side, and a multiplexer
+  -- picks one. From the present step: no beat arrives in the first cycle of a step, as the step before has received all of its own.
+  route = register RouteNowhere ((\s b t (k, i, n) -> if b then routeOf s 0 0 else if not t then routeOf s k i
+                                                    else if i + 1 == n then routeOf s (k + 1) 0 else routeOf s k (i + 1))
+                                 <$> stepNow <*> beginning <*> taken' <*> receiver)
+  routeOf :: Step -> Unsigned 7 -> Unsigned 18 -> Route
+  routeOf s k i = case s of
       _ | s == FirstConstants || s == StemConstants || s == MergerConstants ->
           if i == 0 then RouteExponents else if i <= 64 then RouteSplit ToWeights (resize (i - 1) * 4) else RouteSplit ToBiases (resize (i - 65) * 4)
       StemRead | k < 4 -> RouteSplit ToHidden (resize i * 4)
@@ -307,7 +321,7 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
                  | otherwise -> RouteQueryScales
       Product _ -> RouteEngine
       Attending -> case k .&. 3 of { 0 -> RouteKeyScales; 1 -> RouteValueScales; _ -> RouteHead }
-      _ -> RouteNowhere) <$> stepNow <*> pieceNumber <*> beatNumber
+      _ -> RouteNowhere
   lanePiece = (\s k -> case s of
       StemRead | k < 4 -> truncateB k
                | otherwise -> truncateB ((k - 4) `shiftR` 1)
@@ -354,8 +368,9 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
                         (fmap (\(_, w, g) -> (truncateB w :: Unsigned 8, g)) <$> splitOf d)
   weightWords = constant ToWeights
   biasWords = constant ToBiases
-  angleWords = register (repeat (repeat (repeat 0))) ((\s old -> maybe old (\(l, w, g) -> replace l (replace (truncateB w :: Unsigned 4) g (old !! l)) old) s)
-                                                      <$> splitOf ToAngles <*> angleWords) :: Signal dom (Vec 4 (Vec 16 Group))
+  -- cos and sin of four patches, 16 words each; read one cycle ahead, as the wide memory.
+  angleWords = blockRam (replicate d64 (repeat 0)) ((\is -> maybe 0 (\x -> resize (lane x) * 16 + resize (angle x)) is :: Unsigned 6) <$> issue)
+                        (fmap (\(l, w, g) -> (resize l * 16 + resize (truncateB w :: Unsigned 4) :: Unsigned 6, g)) <$> splitOf ToAngles) :: Signal dom Group
 
   -- x of four patches. Written from DRAM or by the residual addition.
   hiddenWords = map hiddenBank indicesI
@@ -365,7 +380,7 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
                    ((\r -> r >>= \(l, w, g) -> if l == fromIntegral n then Just (w, g) else Nothing) <$> residualWrite))
 
   -- Results of a matrix or of attention: one row gives a value for each of four patches; four rows make a word of each patch.
-  rowCounter = within (isJust <$> rowResults) :: Signal dom (Unsigned 13)
+  rowCounter = counter (isJust <$> rowResults) :: Signal dom (Unsigned 13)
   rowResults = (\s r a -> case s of { Attending -> snd <$> a; Product _ -> r; _ -> Nothing }) <$> stepNow <*> (Engine.outputs <$> engineResults) <*> (Attention.results <$> attended)
   rowBuffer = register (repeat (repeat 0)) ((\r n old -> maybe old (\v -> replace (truncateB n :: Unsigned 2) v old) r) <$> rowResults <*> rowCounter <*> rowBuffer)
                 :: Signal dom (Vec 4 (Vec 4 (Signed 32)))
@@ -380,10 +395,12 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
       (_, Just b) -> Just (l, lsb i, cb, map (`complementBit` 7) (bytesOf b))   -- c - 128
       _ -> c) <$> arrivedAt RouteQuery <*> arrivedAt RouteColours <*> beatNumber <*> lanePiece <*> colourBlock <*> convertedVector
   halves = map (\n -> map (\h -> blockRam (replicate d32 (repeat 0)) engineAddress
-                   ((\w -> w >>= \(l, h', a, v) -> if l == fromIntegral n && h' == h then Just (a, v) else Nothing) <$> vectorWrite))
+                   ((\w -> w >>= \(l, h', a, v) -> if l == fromIntegral n && h' == h then Just (a, v) else Nothing) <$> vectorLanding))
                    (0 :> 1 :> Nil)) (indicesI :: Vec 4 (Index 4))
   mantissaWords = map (\n -> pipe 0 (asyncRam d32 (truncateB <$> engineRequest)
-                     ((\w -> w >>= \(l, b, m) -> if l == fromIntegral n then Just (b, m) else Nothing) <$> mantissaWrite))) (indicesI :: Vec 4 (Index 4))
+                     ((\w -> w >>= \(l, b, m) -> if l == fromIntegral n then Just (b, m) else Nothing) <$> mantissaLanding))) (indicesI :: Vec 4 (Index 4))
+  vectorLanding = register Nothing vectorWrite
+  mantissaLanding = register Nothing mantissaWrite
   vectorPowers = register (repeat 0) ((\p l o ol old -> case o of
       Just _ -> replace ol pixelPower old
       Nothing -> maybe old (\(_, e) -> replace l e old) p) <$> powerWrite <*> powerLane <*> arrivedAt RouteColours <*> lanePiece <*> vectorPowers)
@@ -417,7 +434,7 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
   scaleMemory r = asyncRam d32 (truncateB . (`shiftR` 5) <$> beatNumber) ((\a i -> (\b -> (truncateB i :: Unsigned 5, b)) <$> a) <$> arrivedAt r <*> beatNumber)
   keyScaleWords = scaleMemory RouteKeyScales
   valueScaleWords = scaleMemory RouteValueScales
-  headIn = within ((\t r k i n -> t && r == RouteHead && k .&. 3 == 3 && i + 1 == n) <$> taken' <*> route <*> pieceNumber <*> beatNumber
+  headIn = counter ((\t r k i n -> t && r == RouteHead && k .&. 3 == 3 && i + 1 == n) <$> taken' <*> route <*> pieceNumber <*> beatNumber
                                                                           <*> (resize . patches <$> setting)) :: Signal dom (Unsigned 4)
   headBeat = (\a r k i ks vs Start{patches} -> case (a, r) of
       (Just b, RouteHead) ->
@@ -431,12 +448,12 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
   -- Vector unit: words from the memories, one group per cycle
 
   feeder :: Signal dom (Unsigned 3, Unsigned 2, Unsigned 11)
-  feeder = register (0, 0, 0) (feedNext <$> begin <*> stepNow <*> feeder <*> (Vector.ready <$> vectorOut) <*> room <*> groupNow)
-  issue = (\b s f ok -> if b then Nothing else feedIssue s f ok) <$> begin <*> stepNow <*> feeder <*> room
+  feeder = register (0, 0, 0) (nextFeed <$> beginning <*> stepNow <*> feeder <*> (Vector.ready <$> vectorOut) <*> room <*> groupNow)
+  issue = (\b s f ok -> if b then Nothing else feederIssue s f ok) <$> beginning <*> stepNow <*> feeder <*> room
   room = (< 24) <$> queued
 
   -- Lane, phase, number. A lane of 4 means the step has issued everything.
-  feedNext b s (l, ph, i) r ok g
+  nextFeed b s (l, ph, i) r ok g
     | b = (0, 0, 0)
     | l == 4 = (l, ph, i)
     | otherwise = case s of
@@ -445,12 +462,12 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
         MergerNorm -> norm
         Embedded | not ok -> (l, ph, i)
                  | otherwise -> plain 255
-        Emit | not ok -> (l, ph, i)
+        Emission | not ok -> (l, ph, i)
              | i /= 639 -> (l, 0, i + 1)
              | resize l == g .&. 3 -> (4, 0, 0)   -- the last image vector of the group
              | otherwise -> (l + 1, 0, 0)
         Rotating | not ok -> (l, ph, i)
-                 | ph == 0 -> if i == 32 * 17 - 1 then (l, 1, 0) else (l, 0, i + 1)
+                 | ph == 0 -> if i == 31 * 32 + 16 then (l, 1, 0) else if i .&. 31 == 16 then (l, 0, (i .&. complement 31) + 32) else (l, 0, i + 1)
                  | otherwise -> if i == 255 then (l + 1, 0, 0) else (l, 1, i + 1)
         Attended -> plain 255
         Residual -> plain 255
@@ -462,18 +479,18 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
     plain n = if i == n then (l + 1, 0, 0) else (l, 0, i + 1)
     norm = case ph of
       0 -> if i == 255 then (l, 1, 0) else (l, 0, i + 1)
-      1 -> if i < 4 then (l, 1, i + 1) else if r then (l, 2, 0) else (l, 1, i)
+      1 -> if i < 5 then (l, 1, i + 1) else if r then (l, 2, 0) else (l, 1, i)
       _ -> if i == 255 then (l + 1, 0, 0) else (l, 2, i + 1)
-  feedIssue s (l, ph, i) ok
+  feederIssue s (l, ph, i) ok
     | l == 4 = Nothing
     | otherwise = case s of
         FirstNorm -> norm
         SecondNorm -> norm
         MergerNorm -> norm
         Embedded | ok -> Just (Issue lane' (Plain Addition) (resize i) 0 (i == 255))
-        Emit | ok -> Just (Issue lane' Emitting (resize i) 0 False)
+        Emission | ok -> Just (Issue lane' Emitting (resize i) 0 False)
         Rotating | not ok -> Nothing
-                 | ph == 0 -> Just (rotation (i `div` 17) (i `mod` 17))
+                 | ph == 0 -> Just (rotation (i `shiftR` 5) (i .&. 31))   -- head above, its 17 cycles below
                  | otherwise -> Just (Issue lane' (Plain Addition) (512 + resize i) 0 False)
         Attended -> Just (Issue lane' (Plain Addition) (resize i) 0 (i == 255))
         Residual -> Just (Issue lane' (Plain Addition) (resize i) 0 (i == 255))
@@ -491,7 +508,7 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
       let base = resize (hh `shiftR` 4) * 256 + resize (hh .&. 15) * 16 :: Unsigned 10
           m = resize (c `shiftR` 1) :: Unsigned 10
       in if c == 16 then Issue lane' Second 0 15 False
-         else if even c then Issue lane' (if c == 0 then Capture else CaptureSecond) (base + m) (truncateB c - 1) False
+         else if even c then Issue lane' (if c == 0 then Capturing else CapturingSecond) (base + m) (truncateB c - 1) False
          else Issue lane' First (base + m + 8) (truncateB (c - 1)) False
 
   issue1 = pipe Nothing issue
@@ -499,133 +516,150 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
   readWord = truncateB <$> readWide :: Signal dom (Unsigned 8)
   wide1 = (\is ws -> maybe (repeat 0) (\x -> ws !! lane x) is) <$> issue1 <*> bundle wideWords
   hidden1 = (\is hs -> maybe (repeat 0) (\x -> hs !! lane x) is) <$> issue1 <*> bundle hiddenWords
-  pairA = register (repeat 0) ((\is w old -> case tag <$> is of { Just Capture -> w; Just CaptureSecond -> w; _ -> old }) <$> issue1 <*> wide1 <*> pairA)
+  pairA = register (repeat 0) ((\is w old -> case tag <$> is of { Just Capturing -> w; Just CapturingSecond -> w; _ -> old }) <$> issue1 <*> wide1 <*> pairA)
   pairB = register (repeat 0) ((\is w old -> case tag <$> is of { Just First -> w; _ -> old }) <$> issue1 <*> wide1 <*> pairB)
   groups = (\s is w h a b wt bs angles ms -> is >>= \x ->
       let l = lane x
           other = if s == Residual || s == Final || s == Embedded then h else repeat 0
           firsts p q = p !! (0 :: Index 4) :> q !! (0 :: Index 4) :> p !! (1 :: Index 4) :> q !! (1 :: Index 4) :> Nil
           seconds p q = p !! (2 :: Index 4) :> q !! (2 :: Index 4) :> p !! (3 :: Index 4) :> q !! (3 :: Index 4) :> Nil
-          rotated v = Just (Vector.Group Vector.Rotation v ((angles !! l) !! angle x) (repeat 0) 0 False)
+          rotated v = Just (Vector.Group Vector.Rotation v angles (repeat 0) 0 False)
       in case tag x of
         Plain Measurement -> Just (Vector.Group Measurement h (repeat 0) (repeat 0) (ms !! l) (closing x))
         Plain Normalisation -> Just (Vector.Group Normalisation h wt bs (ms !! l) (closing x))
         Plain o -> Just (Vector.Group o w other (repeat 0) 0 (closing x))
-        Capture -> Nothing
+        Capturing -> Nothing
         First -> rotated (firsts a w)
-        CaptureSecond -> rotated (seconds a b)
+        CapturingSecond -> rotated (seconds a b)
         Second -> rotated (seconds a b)
         Emitting -> Nothing)
     <$> stepNow <*> issue1 <*> wide1 <*> hidden1 <*> pairA <*> pairB <*> weightWords <*> biasWords <*> angleWords <*> means
-  vectorOut = vectorUnit groups
+  -- A register in front: the words come straight out of block RAMs, and the vector unit uses them as addresses of its tables.
+  vectorOut = vectorUnit (register Nothing groups)
 
   -- Results of the vector unit, in the order of the groups.
-  resultCount = within (isJust <$> (Vector.results <$> vectorOut)) :: Signal dom (Unsigned 13)
-  meanCount = within (isJust <$> (Vector.mean <$> vectorOut)) :: Signal dom (Unsigned 3)
+  resultCount = counter (isJust <$> (Vector.results <$> vectorOut)) :: Signal dom (Unsigned 13)
+  -- (patch, position) of an event among the four patches, counted instead of divided.
+  placeCounter :: Unsigned 10 -> Signal dom Bool -> Signal dom (Unsigned 2, Unsigned 10)
+  placeCounter period event = c
+   where c = register (0, 0) ((\b e (l, q) -> if b then (0, 0) else if not e then (l, q) else if q + 1 == period then (l + 1, 0) else (l, q + 1))
+                              <$> beginning <*> event <*> c)
+  resultPlace = placeCounter 768 (isJust <$> (Vector.results <$> vectorOut))
+  smallPlace = placeCounter 768 (isJust <$> small)
+  scalePlace = placeCounter 48 (isJust <$> scales)
+  meanCount = counter (isJust <$> (Vector.mean <$> vectorOut)) :: Signal dom (Unsigned 3)
   residualWrite = (\s r n -> if s /= Residual then Nothing else (\(v, _) -> (truncateB (n `shiftR` 8) :: Unsigned 2, truncateB n :: Unsigned 8, v)) <$> r)
                   <$> stepNow <*> (Vector.results <$> vectorOut) <*> resultCount
   residualMean = (\s m -> s == Residual && isJust m) <$> stepNow <*> (Vector.mean <$> vectorOut)
   meanPlace = (\n m -> (truncateB n :: Unsigned 2, fromMaybe 0 m)) <$> meanCount <*> (Vector.mean <$> vectorOut)
 
   -- To INT8. Blocks of 128 values, or of 64 for Q, K and V.
-  converterInput = (\s r n -> r >>= \(v, _) -> case s of
-      Rotating -> let q = n `mod` 768; kind = q `shiftR` 8 in
+  converterInput = (\s r n (_, q) -> r >>= \(v, _) -> case s of
+      Rotating -> let kind = q `shiftR` 8 in
                   Just (Converter.Group v (kind /= 0) (q .&. 15 == 15) (q .&. 15 == 15))
       _ | s `elem` (FirstNorm :> SecondNorm :> Attended :> Nil) -> Just (Converter.Group v False (n .&. 31 == 31) (n .&. 255 == 255))
         | s == Activation || s == MergerNorm -> Just (Converter.Group v False (n .&. 31 == 31) (n .&. 1023 == 1023))
-        | otherwise -> Nothing) <$> stepNow <*> (Vector.results <$> vectorOut) <*> resultCount
+        | otherwise -> Nothing) <$> stepNow <*> (Vector.results <$> vectorOut) <*> resultCount <*> resultPlace
   (small, scales) = converter converterInput
-  smallCount = within (isJust <$> small) :: Signal dom (Unsigned 13)
-  scaleCount = within (isJust <$> scales) :: Signal dom (Unsigned 8)
+  smallCount = counter (isJust <$> small) :: Signal dom (Unsigned 13)
+  scaleCount = counter (isJust <$> scales) :: Signal dom (Unsigned 8)
 
   -- INT8 values for the engine: 16 groups make a half block. The merger's norm fills the lane of its image vector.
-  vectorLength = (\s -> if s == Activation || s == MergerNorm then 1024 else 256) <$> stepNow :: Signal dom (Unsigned 13)
+  -- Vectors of 1,024 groups (4,096 values), or of 256: shifts and masks instead of divisions.
+  long = (\s -> s == Activation || s == MergerNorm) <$> stepNow
+  vectorOf b n = n `shiftR` (if b then 10 else 8) :: Unsigned 13
+  withinVector b n = n .&. (if b then 1023 else 255) :: Unsigned 13
+  blockVector b n = n `shiftR` (if b then 5 else 3) :: Unsigned 8
+  withinBlocks b n = n .&. (if b then 31 else 7) :: Unsigned 8
   laneOf :: Signal dom (Unsigned 13) -> Signal dom (Unsigned 2)
   laneOf n = (\s g x -> if s == MergerNorm then truncateB g else truncateB x) <$> stepNow <*> groupNow <*> n
   toEngine = (/= Rotating) <$> stepNow
   packer = register (repeat (repeat 0)) ((\v n old -> maybe old (\x -> replace (truncateB n :: Unsigned 4) x old) v) <$> small <*> smallCount <*> packer)
              :: Signal dom (Vec 16 (Vec 4 (Signed 8)))
-  convertedVector = (\e v n len p l -> if not e then Nothing else v >>= \x ->
-      let w = n `mod` len in if truncateB w /= (15 :: Unsigned 4) then Nothing
+  convertedVector = (\e v n b p l -> if not e then Nothing else v >>= \x ->
+      let w = withinVector b n in if truncateB w /= (15 :: Unsigned 4) then Nothing
       else Just (l, lsb (w `shiftR` 4), truncateB (w `shiftR` 5), concat (init p :< x)))
-    <$> toEngine <*> small <*> smallCount <*> vectorLength <*> packer <*> laneOf (div <$> smallCount <*> vectorLength)
-  blocksOf len = len `shiftR` 5
-  scaleLane = laneOf ((\n len -> extend n `div` blocksOf len) <$> scaleCount <*> vectorLength)
+    <$> toEngine <*> small <*> smallCount <*> long <*> packer <*> laneOf (vectorOf <$> long <*> smallCount)
+  scaleLane = laneOf ((\b n -> extend (blockVector b n)) <$> long <*> scaleCount)
   -- Colours have a fixed scale, written with the first half of each block.
   colourMantissa = (\o i l b -> o >>= \_ -> if lsb i == 0 then Just (l, b, pixelMantissa) else Nothing)
                    <$> arrivedAt RouteColours <*> beatNumber <*> lanePiece <*> colourBlock
-  mantissaWrite = (<|>) <$> colourMantissa <*> ((\e s n len l -> if not e then Nothing else (\x -> (l, resize (n `mod` resize (blocksOf len)), Converter.mantissa x)) <$> s)
-                  <$> toEngine <*> scales <*> scaleCount <*> vectorLength <*> scaleLane)
+  mantissaWrite = (<|>) <$> colourMantissa <*> ((\e s n b l -> if not e then Nothing else (\x -> (l, resize (withinBlocks b n), Converter.mantissa x)) <$> s)
+                  <$> toEngine <*> scales <*> scaleCount <*> long <*> scaleLane)
                   :: Signal dom (Maybe (Unsigned 2, Unsigned 5, Unsigned 16))
   powerWrite = (\e s -> if e then (\x -> if Converter.final x then Just ((), Converter.power x) else Nothing) =<< s else Nothing) <$> toEngine <*> scales
   powerLane = scaleLane
 
   -- Q, K and V to DRAM. Rotated heads come in pairs: elements 2j, 2j + 32, 2j + 1, 2j + 33.
   headBytes = register (repeat 0) (fst <$> headPacked)
-  headPacked = (\v n old -> case v of
+  headPacked = (\v (lp, q) old -> case v of
       Nothing -> (old, Nothing)
       Just x ->
-        let q = n `mod` 768
-            j = resize (q .&. 15) :: Unsigned 6
-            places = if q < 512 then 2 * j :> 2 * j + 32 :> 2 * j + 1 :> 2 * j + 33 :> Nil else map (4 * j +) (0 :> 1 :> 2 :> 3 :> Nil)
-            new = foldl (\acc (p, y) -> replace p y acc) old (zip places x)
-        in (new, if j == 15 then Just (truncateB (n `div` 768) :: Unsigned 2, truncateB (q `shiftR` 4) :: Unsigned 6, new) else Nothing))
-    <$> (mux toEngine (pure Nothing) small) <*> smallCount <*> headBytes
-  headWrite = (\h st g -> h >>= \(l, hq, bs) ->
+        let j = resize (q .&. 15) :: Unsigned 6
+            slots = if q < 512 then 2 * j :> 2 * j + 32 :> 2 * j + 1 :> 2 * j + 33 :> Nil else map (4 * j +) (0 :> 1 :> 2 :> 3 :> Nil)
+            new = foldl (\acc (p, y) -> replace p y acc) old (zip slots x)
+        in (new, if j == 15 then Just (lp, truncateB (q `shiftR` 4) :: Unsigned 6, new) else Nothing))
+    <$> (mux toEngine (pure Nothing) small) <*> smallPlace <*> headBytes
+  -- Addresses that change only with the group or the settings, calculated ahead in registers, so that no write multiplies. They are
+  -- one cycle late after a change; the first write of a step comes much later.
+  places = register (repeat (Place 0 0 0 0 0 0 0)) ((\st g -> map (\l ->
       let pt = resize (patchOf g l) :: Address
+      in Place pt (hiddenAt st + 65 * pt) (queriesAt st + 17 * pt) (vectorsAt st + 160 * (resize (g .&. complement 3) + resize l))
+               (anglesAt st + 4 * pt) (positionsAt st + 64 * pt) (coloursAt st + 12 * pt))
+      (map fromIntegral (indicesI :: Vec 4 (Index 4)))) <$> setting <*> groupNow)
+  strides = register (repeat (0, 0)) ((\st -> map (\h -> (fromIntegral h * resize (patches st), fromIntegral h * scaleBeats st)) (indicesI :: Vec 16 (Index 16)))
+                                       <$> setting) :: Signal dom (Vec 16 (Address, Address))
+  headWrite = (\h st ps ss -> h >>= \(l, hq, bs) ->
+      let Place{patch = pt, query} = ps !! l
           kind = hq `shiftR` 4
-          hd = resize (hq .&. 15) :: Address
+          hd = truncateB hq :: Unsigned 4
+          stride = fst (ss !! hd)
           address = case kind of
-            0 -> queriesAt st + 17 * pt + hd
-            1 -> keysAt st + hd * resize (patches st) + pt
-            _ -> valuesAt st + hd * resize (patches st) + pt
+            0 -> query + resize hd
+            1 -> keysAt st + stride + pt
+            _ -> valuesAt st + stride + pt
       in Just (Write address maxBound (pack (reverse bs))))
-    <$> (snd <$> headPacked) <*> setting <*> groupNow
+    <$> (snd <$> headPacked) <*> setting <*> places <*> strides
   -- Scales: the 16 of Q in one beat per patch; those of K and V one by one, 16 bits each.
-  queryBuffer = register (repeat 0) ((\s n old -> case s of
-      Just x | n `mod` 48 < 16 -> replace (truncateB (n `mod` 48) :: Unsigned 4) (resize (pack (Converter.power x)) `shiftL` 16 .|. resize (pack (Converter.mantissa x))) old
-      _ -> old) <$> mux toEngine (pure Nothing) scales <*> scaleCount <*> queryBuffer) :: Signal dom (Vec 16 (BitVector 32))
-  scaleWrite = (\e s n st g qb -> if e then Nothing else s >>= \x ->
-      let l = truncateB (n `div` 48) :: Unsigned 2
-          hq = n `mod` 48
-          pt = resize (patchOf g l) :: Address
-          hd = resize (hq .&. 15) :: Address
+  queryBuffer = register (repeat 0) ((\s (_, hq) old -> case s of
+      Just x | hq < 16 -> replace (truncateB hq :: Unsigned 4) (resize (pack (Converter.power x)) `shiftL` 16 .|. resize (pack (Converter.mantissa x))) old
+      _ -> old) <$> mux toEngine (pure Nothing) scales <*> scalePlace <*> queryBuffer) :: Signal dom (Vec 16 (BitVector 32))
+  scaleWrite = (\e s (l, hq) st g qb ps ss -> if e then Nothing else s >>= \x ->
+      let Place{patch = pt, query} = ps !! l
           small16 = (truncateB (pack (Converter.power x)) :: BitVector 5) ++# (truncateB (pack (Converter.mantissa x)) :: BitVector 11)
           entryPlace = truncateB (patchOf g l) :: Unsigned 5
           mask = (3 :: BitVector 64) `shiftL` (2 * fromIntegral entryPlace)
-          placeIn r = r + hd * scaleBeats st + (pt `shiftR` 5)
-      in if hq < 16 then (if hq == 15 then Just (Write (queriesAt st + 17 * pt + 16) maxBound
+          placeIn r = r + snd (ss !! (truncateB hq :: Unsigned 4)) + (pt `shiftR` 5)
+      in if hq < 16 then (if hq == 15 then Just (Write (query + 16) maxBound
                                                 (pack (reverse (replace (15 :: Index 16) (resize (pack (Converter.power x)) `shiftL` 16 .|. resize (pack (Converter.mantissa x))) qb)))) else Nothing)
          else Just (Write (placeIn (if hq < 32 then keyScalesAt st else valueScalesAt st)) mask (pack (repeat small16 :: Vec 32 (BitVector 16)))))
-    <$> toEngine <*> scales <*> scaleCount <*> setting <*> groupNow <*> queryBuffer
+    <$> toEngine <*> scales <*> scalePlace <*> setting <*> groupNow <*> queryBuffer <*> places <*> strides
 
   -- x after the layer, four groups to a beat, and its mean.
   hiddenBeats = register (repeat (repeat 0)) ((\r n old -> maybe old (\(v, _) -> replace (truncateB n :: Unsigned 2) v old) r) <$> finalResults <*> resultCount <*> hiddenBeats)
   finalResults = (\s r -> if s == Final || s == Embedded then r else Nothing) <$> stepNow <*> (Vector.results <$> vectorOut)
-  hiddenWrite = (\r n b st g -> r >>= \(v, _) -> if truncateB n /= (3 :: Unsigned 2) then Nothing else
-      let pt = resize (patchOf g (truncateB (n `shiftR` 8))) :: Address
-      in Just (Write (hiddenAt st + 65 * pt + resize ((n .&. 255) `shiftR` 2)) maxBound (pack (reverse (concat (init b :< v))))))
-    <$> finalResults <*> resultCount <*> hiddenBeats <*> setting <*> groupNow
-  meanWrite = (\s m n st g -> if s /= Final && s /= Embedded then Nothing else m >>= \x ->
-      let pt = resize (patchOf g (truncateB n)) :: Address
-      in Just (Write (hiddenAt st + 65 * pt + 64) maxBound (resize (pack x))))
-    <$> stepNow <*> (Vector.mean <$> vectorOut) <*> meanCount <*> setting <*> groupNow
+  hiddenWrite = (\r n b ps -> r >>= \(v, _) -> if truncateB n /= (3 :: Unsigned 2) then Nothing else
+      Just (Write (hidden (ps !! (truncateB (n `shiftR` 8) :: Unsigned 2)) + resize ((n .&. 255) `shiftR` 2)) maxBound (pack (reverse (concat (init b :< v))))))
+    <$> finalResults <*> resultCount <*> hiddenBeats <*> places
+  meanWrite = (\s m n ps -> if s /= Final && s /= Embedded then Nothing else m >>= \x ->
+      Just (Write (hidden (ps !! (truncateB n :: Unsigned 2)) + 64) maxBound (resize (pack x))))
+    <$> stepNow <*> (Vector.mean <$> vectorOut) <*> meanCount <*> places
 
   -- Image vectors: four words of the wide memory make a beat. Lane n of the last group of four holds image vector n of the four.
-  emitting = (\is -> is >>= \x -> if tag x == Emitting then Just x else Nothing) <$> issue1
-  emitBuffer = register (repeat (repeat 0)) ((\e w old -> maybe old (\x -> replace (truncateB (word x) :: Unsigned 2) w old) e) <$> emitting <*> wide1 <*> emitBuffer)
+  emission = (\is -> is >>= \x -> if tag x == Emitting then Just x else Nothing) <$> issue1
+  emissionBuffer = register (repeat (repeat 0)) ((\e w old -> maybe old (\x -> replace (truncateB (word x) :: Unsigned 2) w old) e) <$> emission <*> wide1 <*> emissionBuffer)
                :: Signal dom (Vec 4 Group)
-  emitWrite = (\e w b st g -> e >>= \x -> if truncateB (word x) /= (3 :: Unsigned 2) then Nothing else
-      let v = resize (g .&. complement 3) + resize (lane x) :: Address
-      in Just (Write (vectorsAt st + 160 * v + resize (word x `shiftR` 2)) maxBound (pack (reverse (concat (init b :< w))))))
-    <$> emitting <*> wide1 <*> emitBuffer <*> setting <*> groupNow
-  emitted = within (isJust <$> emitWrite) :: Signal dom (Unsigned 10)
+  emissionWrite = (\e w b ps -> e >>= \x -> if truncateB (word x) /= (3 :: Unsigned 2) then Nothing else
+      Just (Write (vector (ps !! lane x) + resize (word x `shiftR` 2)) maxBound (pack (reverse (concat (init b :< w))))))
+    <$> emission <*> wide1 <*> emissionBuffer <*> places
+  emissionCount = counter (isJust <$> emissionWrite) :: Signal dom (Unsigned 10)
 
   -- ---------------------------------------------------------------------------------------------------------------------
   -- Writes wait in a queue. Two can arise in one cycle: the second waits one cycle in a register.
 
-  firstWrite = (\a b c -> (a <|> b <|> c)) <$> headWrite <*> hiddenWrite <*> emitWrite
-  secondWrite = (\a b -> (a <|> b)) <$> scaleWrite <*> meanWrite
+  -- A register first: the addresses are calculated in the cycle before.
+  firstWrite = register Nothing ((\a b c -> (a <|> b <|> c)) <$> headWrite <*> hiddenWrite <*> emissionWrite)
+  secondWrite = register Nothing ((\a b -> (a <|> b)) <$> scaleWrite <*> meanWrite)
   waitingWrite = register Nothing ((\f s w -> case (f, w) of
       (Just _, Just _) -> w
       (Just _, Nothing) -> s
@@ -637,7 +671,7 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
   queue = asyncRam d64 writeOut ((\p n -> (,) n <$> p) <$> pushed <*> writeIn)
   writes = (\i o q -> if i == o then Nothing else Just q) <$> writeIn <*> writeOut <*> queue
   queued = (-) <$> writeIn <*> writeOut
-  writesDone = (\q w -> q == 0 && not (isJust w)) <$> queued <*> waitingWrite
+  writesDone = (\q w f s -> q == 0 && not (isJust w) && not (isJust f) && not (isJust s)) <$> queued <*> waitingWrite <*> firstWrite <*> secondWrite
 
   -- ---------------------------------------------------------------------------------------------------------------------
   -- When a step is finished
@@ -650,7 +684,7 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
       MergerConstants -> received && spare
       MergerRead -> received && spare
       MergerNorm -> sc == 32 && vc == 1024
-      Emit -> em == 160 * (resize (g .&. 3) + 1) && wd
+      Emission -> em == 160 * (resize (g .&. 3) + 1) && wd
       FirstConstants -> received && spare
       SecondConstants -> received && spare
       FirstRead -> received && spare
@@ -664,9 +698,20 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
       Rotating -> sc == 192 && vc == 3072 && heads'
       Residual -> rc == 1024 && mc == 4
       Final -> rc == 1024 && mc == 4 && wd
-      Flush -> wd && vis)
+      Settling -> wd && vis)
     <$> stepNow <*> allReceived <*> splitterFree <*> rowCounter <*> (not . isJust <$> waitingWrite) <*> scaleCount <*> smallCount
-        <*> resultCount <*> meanCount <*> writesDone <*> written memory <*> emitted <*> groupNow
+        <*> resultCount <*> meanCount <*> writesDone <*> written memory <*> emissionCount <*> groupNow
+
+-- | Where the values of one patch of the group go in DRAM.
+data Place = Place
+  { patch  :: Address
+  , hidden :: Address   -- ^ its x
+  , query  :: Address   -- ^ its Q
+  , vector :: Address   -- ^ the image vector of its lane, at the end
+  , angles :: Address   -- ^ its cos and sin
+  , position :: Address -- ^ its learned position
+  , colour :: Address
+  } deriving (Generic, NFDataX, Show, Eq)
 
 data Route
   = RouteNowhere
@@ -682,7 +727,7 @@ data Route
   | RouteHead
   deriving (Generic, NFDataX, Show, Eq)
 
--- | The whole encoder alone, for Vivado: the program and its four blocks, with registers on all ports.
+-- | The whole encoder alone, for Vivado: the sequencer and its four blocks, with registers on all ports.
 {-# ANN encoderTop
   (Synthesize
     { t_name   = "encoder"

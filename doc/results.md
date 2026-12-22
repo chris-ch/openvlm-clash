@@ -862,7 +862,7 @@ The estimate for the complete hardware. **Still an estimate:** the order of work
 
 ### The order of work in the encoder, designed
 
-2026-12-21. **A design on paper; not built.** [encoder-order.md](encoder-order.md) says which block works when, and where values wait between the blocks. Like openllm-clash, a short program of steps fixed in the hardware runs
+2026-12-21. **A design on paper; not built.** [encoder-order.md](encoder-order.md) says which block works when, and where values wait between the blocks. Like openllm-clash, a sequencer, a short list of steps fixed in the hardware, runs
 the blocks one after the other; the ARM processor only starts it. The cycles are those of the built blocks.
 
 - **A layer has two halves.** Attention needs K and V of all 1,024 patches, so first Q, K and V are made for all 256 groups of four patches and written to DRAM; then each group goes through
@@ -875,7 +875,7 @@ the blocks one after the other; the ARM processor only starts it. The cycles are
 
 ### The order of work in the encoder, built and simulated
 
-2026-12-22. The program of steps from [encoder-order.md](encoder-order.md) in Clash ([`Encoder/Layers.hs`](../haskell/src/OpenVLM/Encoder/Layers.hs)). It drives the four blocks, reads weights, x, angles, Q, K and V from DRAM in
+2026-12-22. The sequencer from [encoder-order.md](encoder-order.md) in Clash ([`Encoder/Layers.hs`](../haskell/src/OpenVLM/Encoder/Layers.hs)). It drives the four blocks, reads weights, x, angles, Q, K and V from DRAM in
 bursts of up to 64 beats, and writes x, Q, K, V and the scales of K and V back. The test gives it a simulated DRAM with real weights of the first layers and real patches, written by
 [`python/encoder_memory.py`](../python/encoder_memory.py), and compares the whole memory afterwards with Python: `make hardware-test-layers`, about 15 minutes.
 
@@ -886,12 +886,12 @@ bursts of up to 64 beats, and writes x, Q, K, V and the scales of K and V back. 
 | 1 layer, 8 patches (two groups) | **bit-exact** | 269,833 |
 | 2 layers, 8 patches, a memory that pauses | **bit-exact** | 614,472 |
 
-- **Time per group (measured in simulation):** one more group costs 134,300 cycles with attention over 8 patches. The table of the design gives about 125,000 for the same work, so the program
+- **Time per group (measured in simulation):** one more group costs 134,300 cycles with attention over 8 patches. The table of the design gives about 125,000 for the same work, so the sequencer
   needs **about 7% more** than calculated, mostly the 100 cycles the memory takes at the start of each step. Applied to the whole encoder that gives **about 4.2 s per picture (estimate)**: attention
   over 1,024 patches was not simulated, because one layer of 1,024 patches would take hours at 600 cycles per second.
 - **Six faults added on purpose were caught:** K and V written to each other's place, the wrong matrix exponent, a mean stored for the wrong patch and the scales of the wrong head all give wrong
-  values; the two errors below, put back, make the program hang.
-- **Two errors found by the test, in the program:** the counter of the pieces to read wrapped around after 128 cycles and read the step's data again, so later steps got stale beats; and the first
+  values; the two errors below, put back, make the sequencer hang.
+- **Two errors found by the test, in the sequencer:** the counter of the pieces to read wrapped around after 128 cycles and read the step's data again, so later steps got stale beats; and the first
   group of a step could go to the vector unit twice.
 - **An error found in the Python reference, not in the hardware:** with 8 patches, 2 heads of 16 differed by up to 5 units of 2^-16. The attention unit was right. Python computed its scales as
   `2.0 ** tensor` on the GPU, which is not always an exact power of two; a weight of exactly 422.5 then rounded down to 422 instead of up to 423. That happens only at the position with the highest
@@ -902,7 +902,7 @@ bursts of up to 64 beats, and writes x, Q, K, V and the scales of K and V back. 
 
 ### The start and the end of the encoder, built and simulated
 
-2026-12-22. The same program now also runs the steps before the layers and after them, so it goes from the colours of the patches to the image vectors.
+2026-12-22. The same sequencer now also runs the steps before the layers and after them, so it goes from the colours of the patches to the image vectors.
 
 - **Start:** the colours of four patches come from DRAM as bytes from 0 to 255, twice, because both frames of a still picture are the same. They go straight into the engine's memories as
   c − 128, with the fixed scale of Python (32,897 / 2^6). The patch matrix (1,536 inputs, 13 beats per row) writes to the wide memory; the learned positions, prepared by the software,
@@ -928,7 +928,7 @@ bursts of up to 64 beats, and writes x, Q, K, V and the scales of K and V back. 
 
 ### The whole encoder placed with Vivado
 
-2026-12-22. The program and its four blocks together (`make hardware-size UNIT=encoder`), placed and routed out of context for the KR260, as the blocks before. **Measured**, but only by
+2026-12-22. The sequencer and its four blocks together (`make hardware-size UNIT=encoder`), placed and routed out of context for the KR260, as the blocks before. **Measured**, but only by
 Vivado: nothing ran on a board.
 
 | | LUTs | Registers | DSPs | Block RAM tiles | UltraRAMs |
@@ -938,20 +938,48 @@ Vivado: nothing ran on a board.
 | of which vector unit | 11,746 | | 33 | 4.5 | |
 | of which attention | 9,725 | | 288 | 3 | 4 |
 | of which converter | 6,053 | | 8 | | |
-| **left for the program, its memories and queues** | **18,211** | | 18 | 28 | |
+| **left for the sequencer, its memories and queues** | **18,211** | | 18 | 28 | |
 
-- **The program is far larger than estimated:** about 18,000 LUTs, against 3,000 to 5,000. The parts that are likely to cost most, from reading the code (not measured one by one):
+- **The sequencer is far larger than estimated:** about 18,000 LUTs, against 3,000 to 5,000. The parts that are likely to cost most, from reading the code (not measured one by one):
   divisions and remainders by 17, 48 and 768 and by lengths that change from step to step; the angles of four patches (8,192 bits) and the scales of Q held in registers, read through
   wide selectors; and the address calculations of every write.
-- **The vector unit and the converter are larger here than alone** (11,746 against 4,607 LUTs, and 6,053 against 2,300). Why is not known yet: Vivado may have moved logic of the program into
+- **The vector unit and the converter are larger here than alone** (11,746 against 4,607 LUTs, and 6,053 against 2,300). Why is not known yet: Vivado may have moved logic of the sequencer into
   them, or they are built differently when their inputs are no longer constant registers. The total is the reliable number.
-- **Speed: 161 MHz, below the 250 MHz planned.** The slowest path is in the program, not in a block: the counter of INT8 results, through a multiplication that makes the DRAM address of a
+- **Speed: 161 MHz, below the 250 MHz planned.** The slowest path is in the sequencer, not in a block: the counter of INT8 results, through a multiplication that makes the DRAM address of a
   write, into the write queue, all in one cycle (21 levels). An extra register before the queue, and addresses counted up instead of multiplied, should remove it. At 161 MHz a picture would take
   about 6.7 s instead of 4.3 s (estimate).
 - **For the whole chip** (estimate): the encoder leaves about 56,000 LUTs and 625 DSPs. The language part would share the engine, the wide memory and the hidden memory, and needs the state
-  unit (7,526 LUTs) and its own control. Whether it all fits is not settled until the program is smaller.
+  unit (7,526 LUTs) and its own control. Whether it all fits is not settled until the sequencer is smaller.
 - To get through Clash, the engine, the vector unit and the attention are now marked OPAQUE (kept as their own modules), and Clash may unfold functions 100 times instead of 20 for this unit.
   The tests are unchanged and pass.
+
+### The sequencer made smaller and faster: 250 MHz
+
+2026-12-22. **Measured by Vivado** (placed and routed, out of context; no board). Each change was checked with the fast tests, and the last version with both long cases
+(`make hardware-test-layers`). A new target, `make hardware-parts UNIT=encoder`, synthesises only (about 5 minutes) and counts the LUTs of the top module by the signal they compute;
+it showed where the size came from.
+
+| Change | LUTs | Fastest clock |
+| --- | --- | --- |
+| As first placed | 61,444 | 161 MHz |
+| The angles of four patches in a small memory instead of 8,192 bits of registers; a register before the write queue; shifts instead of divisions by 256 or 1,024 | 42,271 | 169 MHz |
+| Addresses of writes computed ahead in registers (they change only with the group) | 42,443 | 201 MHz |
+| A register before the engine's memories | 42,735 | 206 MHz |
+| The route of an incoming beat decided a cycle ahead; the rotation counts heads in its own bits instead of dividing by 17 | 42,631 | 187 MHz |
+| Addresses of reads from registers too; lengths of reads as constants | 42,998 | 213 MHz |
+| A register before the vector unit (it uses words straight from block RAM as addresses of its tables) | 43,357 | 227 MHz |
+| The receiver keeps the length of its piece; counters instead of divisions by 768 and 48 | 43,006 | 231 MHz |
+| The four possible next routes found side by side, one picked at the end | **43,028 (37%)** | **253 MHz** |
+
+- **The angles were most of the excess:** about 14,500 LUTs went into writing and reading them as registers. In a memory they cost almost nothing.
+- **Now:** 43,028 LUTs (37%), 617 DSPs (49%), 35.5 block RAM tiles (25%), 4 UltraRAMs (6%), at 250 MHz with a margin of only 0.05 ns. The four blocks take 35,582 LUTs; the sequencer
+  with its memories and queues about **7,400 LUTs**, still more than the 3,000 to 5,000 estimated. The slowest path is now the sequencer's test of whether a step is finished (17 levels).
+- **One step back:** the third change in the table made the clock slower, because the route then depended on the next step, whose logic is deep. The last change takes it from the present
+  step instead: no beat can arrive in the first cycle of a step, because the step before ends only once all its own beats are in.
+- **Cost in cycles: none to speak of.** The last two versions need 317,913 and 937,347 cycles in the two long cases, against 317,858 and 937,217 before all changes. The extra
+  registers add a cycle at the start of each step and at a few hand-overs. The last version is **bit-exact** in both long cases too, with the same cycles.
+- **So the estimate of about 4.3 s per picture at 250 MHz stands** (estimate, from simulated cycles; nothing ran on a board).
+- **Machine note:** two Vivado runs at once (about 6 GB each) and the editor exhausted the 30 GB of this computer once. `make hardware-size UNIT=encoder MHZ=250` runs one.
 
 ## Which device could analyse any image?
 

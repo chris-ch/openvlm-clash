@@ -2,7 +2,7 @@
 
 Built in [`Encoder/Layers.hs`](../haskell/src/OpenVLM/Encoder/Layers.hs) and bit-exact in simulation for a whole encoder of two layers and 8 patches, from the colours to the image vectors, see
 [results](results.md#the-start-and-the-end-of-the-encoder-built-and-simulated). It says which block works when, where values wait between the blocks, and how long a picture takes. The blocks are described in
-[encoder.md](encoder.md). The pattern is that of openllm-clash: a short program of steps, fixed in the hardware, run by a counter, with loops over patches, heads and layers. The
+[encoder.md](encoder.md). The pattern is that of openllm-clash: a sequencer: a short list of steps, fixed in the hardware, run by a counter, with loops over patches, heads and layers. The
 ARM processor only starts the encoder and is told when it is done.
 
 Times are **calculated from the cycles of the built blocks**, at 250 MHz and 16 GB/s of memory. In simulation the layers need about 7% more than the table below, mostly for the
@@ -73,7 +73,7 @@ The language part needs a wide memory and a hidden memory as well; openllm-clash
 **Why the wide memory between the engine and the vector unit:** the engine gives one row at a time, that is one value for each of the four patches. The vector unit and the converter want
 the values of one patch together, because a LayerNorm, a mean and a scale for every 128 values belong to one patch. The wide memory turns rows into patches.
 
-## Program
+## Sequencer
 
 The steps, in the manner of openllm-clash. A step says which block works, where its values come from and where they go; it is done when its last value has landed.
 
@@ -105,7 +105,7 @@ last network: LayerNorm of each patch, four patches side by side -> fc1 -> GELU 
 - **K and V from DRAM for every group,** 2 MB each time. Keeping K and V of a layer on the chip would take 2 MB, almost all of its memory. Keeping those of one head (128 kB, 4 UltraRAMs) would save
   memory traffic but no time, because the engine computes Q times K and cannot multiply weights meanwhile.
 - **Steps follow each other,** as in openllm-clash. The vector unit and the converter could work on the next group while the engine multiplies; that would save up to 0.4 s, at the price of a
-  second wide memory and a harder program. Left for later.
+  second wide memory and a harder sequencer. Left for later.
 - **The residual addition goes through the wide memory,** not straight from the engine. Straight would save 0.1 s, but the mean that the next LayerNorm needs belongs to one patch, and the engine
   mixes four.
 
@@ -122,7 +122,7 @@ Beats of 64 bytes. [`python/encoder_memory.py`](../python/encoder_memory.py) wri
 - **Colours:** 12 beats per patch, 768 bytes from 0 to 255. **Learned positions:** 64 beats per patch, prepared by the software for the size of the picture. **Image vectors:** 160 beats each.
 - **Q enters the engine** from DRAM in halves of 64 values; for Q times K the engine reads the half of the current head.
 
-## Not decided yet
+## Size on the FPGA, measured
 
-- **What is left in LUTs:** about 3,000 to 5,000 for the program were estimated; Vivado measured about 18,000, and 161 MHz instead of 250. To be made smaller and faster, see
-  [results](results.md#the-whole-encoder-placed-with-vivado).
+- **The sequencer:** 3,000 to 5,000 LUTs were estimated. Vivado first measured about 18,000 and 161 MHz; after the changes in
+  [results](results.md#the-sequencer-made-smaller-and-faster-250-mhz), about 7,400 and 253 MHz. The whole encoder takes 43,028 LUTs, 37% of the FPGA.
