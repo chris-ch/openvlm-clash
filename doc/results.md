@@ -1044,6 +1044,54 @@ placement and routing, not on a board.
   gains need one register more on each, for a few hundred LUTs. Placement with the language part's blocks around it, on the board, may differ.
 - DSPs: 617, block RAMs: 43, as before.
 
+### Do the image encoder and the language part fit on the KR260 together?
+
+2026-12-22. **A check on paper.** The image encoder and the blocks of openllm-clash are measured by Vivado, each placed alone; the new blocks of Qwen3.5-4B other than the state
+unit, the merged blocks and the multiplexers are estimates. Nothing of the combined design was built.
+
+**Two separate halves do not fit.**
+
+| | LUTs | DSPs | Block RAM tiles | UltraRAMs | Source |
+| --- | --- | --- | --- | --- | --- |
+| Image encoder | 43,809 | 617 | 35.5 | 4 | measured, [above](#more-timing-margin-at-250-mhz) (LUTs counted by block, as below; 42,585 as cells) |
+| Language part: openllm-clash with four positions per pass | 38,272 | 601 | 68 | 12 | measured there |
+| Language part: wider vectors, heads of 256 | 4,000 | 10 | 15 | 4 | estimate, [above](#how-large-would-the-hardware-for-qwen35-4b-be) |
+| Language part: state unit | 7,526 | 136 | 2 | 16 | measured, [above](#the-state-unit-built-and-measured) |
+| Language part: convolution, gates, image vectors as input | 6,500 | 24 | 8 | 1 | estimate |
+| **Total** | **about 100,000 (85%)** | **about 1,390 (111%)** | **about 129 (89%)** | **37 (58%)** | |
+| Comfortable (AMD's UltraFast guide, quoted from memory) | 70% | 80% | 80% | 80% | |
+
+**The two halves never work at the same time,** and they are made of the same kinds of blocks. Measured, each placed alone:
+
+| Block | In the encoder | In openllm-clash | Can it serve both? |
+| --- | --- | --- | --- |
+| Matrix engine, four positions, 4-bit weights | 15,455 LUTs, 276 DSPs | 11,011 LUTs, 272 DSPs, 58 block RAMs | Yes. Both have a scale for every 128 inputs since 2026-12-22; the encoder's adds a bias and heads of 64 |
+| Attention | 9,998 LUTs, 288 DSPs | 9,015 LUTs, 277 DSPs | Yes. The encoder's was built for heads of 64 and of 256; the language part also needs its causal limit and the KV cache order |
+| Conversion to INT8 | 3,980 LUTs, 8 DSPs | 1,547 LUTs, 8 DSPs | Yes, the encoder's handles blocks of 64, 128 and 256 |
+| Vector unit | 6,391 LUTs, 33 DSPs (LayerNorm, GELU) | 3,239 LUTs, 29 DSPs (RMSNorm, SiLU) | One unit with all four operations, perhaps 3,000 to 4,000 LUTs more than the larger one |
+| Sequencer and buffers | 8,000 LUTs, 12 DSPs, 28 block RAMs | the rest of its 38,272 | No: two sequencers, one after the other |
+
+**Shared design (estimate):** the language part as above (about 56,300 LUTs, 771 DSPs, 93 block RAMs, 33 UltraRAMs), plus what only the encoder needs: its sequencer and buffers,
+LayerNorm and GELU in the vector unit, the bias in the engine, and multiplexers in front of the shared blocks.
+
+| | LUTs | DSPs | Block RAM tiles | UltraRAMs |
+| --- | --- | --- | --- | --- |
+| Language part of Qwen3.5-4B | 56,300 | 771 | 93 | 33 |
+| Encoder's sequencer and buffers | 8,000 | 12 | 28 | 0 |
+| LayerNorm and GELU in the vector unit; bias in the engine | 5,000 | 10 | 0 | 0 |
+| Multiplexers in front of the shared blocks | 2,000 | 0 | 0 | 0 |
+| **Total** | **about 71,000 (61%)** | **about 790 (64%)** | **about 121 (84%)** | **33 (52%)** |
+
+- **With the engine, the attention and the converter shared, it fits** in LUTs and DSPs, under the comfortable levels. Sharing costs no time: the encoder finishes before the language
+  part begins.
+- **Block RAM is the tight one,** at about 84%. The encoder's buffers (28 tiles, mostly the memory of the results of four patches) could move to UltraRAM, of which half is free, or reuse
+  the vector memories of the language part while it waits.
+- **Sharing only the engine is not enough:** with the attention twice, the DSPs come to about 1,080 (87%).
+- **The board needs a little more:** the connection to the ARM processor and the memory (in openllm-clash: about 2,400 LUTs), and room for probes while testing.
+- **Not yet known:** whether 250 MHz holds at 61% of the LUTs. The encoder alone at 36% only just reaches it; a larger design spreads wider.
+- **Least certain figures:** the merged vector unit and the new blocks of Qwen3.5-4B other than the state unit; and whether the weight groups of the language part (in openllm-clash)
+  match the encoder's 32.
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**
