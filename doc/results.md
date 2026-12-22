@@ -873,6 +873,33 @@ the blocks one after the other; the ARM processor only starts it. The cycles are
 - **New memories on the chip:** a wide memory (2 UltraRAMs) and a hidden memory (4 block RAMs), which the language part has as well and can share, plus about 3 block RAMs. Control logic: 3,000 to 5,000 LUTs (estimate).
 - **Left for later:** letting the vector unit work on the next group while the engine multiplies, which would save up to 0.4 s for a second wide memory.
 
+### The order of work in the encoder, built and simulated
+
+2026-12-22. The program of steps from [encoder-order.md](encoder-order.md) in Clash ([`Encoder/Layers.hs`](../haskell/src/OpenVLM/Encoder/Layers.hs)). It drives the four blocks, reads weights, x, angles, Q, K and V from DRAM in
+bursts of up to 64 beats, and writes x, Q, K, V and the scales of K and V back. The test gives it a simulated DRAM with real weights of the first layers and real patches, written by
+[`python/encoder_memory.py`](../python/encoder_memory.py), and compares the whole memory afterwards with Python: `make hardware-test-layers`, about 15 minutes.
+
+| Case | Result | Cycles (simulated) |
+| --- | --- | --- |
+| 1 layer, 4 patches | **bit-exact**: x, Q, K, V, scales | 135,525 |
+| 1 layer, 4 patches, a memory that pauses (no beat 1 cycle in 7, no request 1 in 11, writes only 1 cycle in 5) | **bit-exact** | 154,242 |
+| 1 layer, 8 patches (two groups) | **bit-exact** | 269,833 |
+| 2 layers, 8 patches, a memory that pauses | **bit-exact** | 614,472 |
+
+- **Time per group (measured in simulation):** one more group costs 134,300 cycles with attention over 8 patches. The table of the design gives about 125,000 for the same work, so the program
+  needs **about 7% more** than calculated, mostly the 100 cycles the memory takes at the start of each step. Applied to the whole encoder that gives **about 4.2 s per picture (estimate)**: attention
+  over 1,024 patches was not simulated, because one layer of 1,024 patches would take hours at 600 cycles per second.
+- **Six faults added on purpose were caught:** K and V written to each other's place, the wrong matrix exponent, a mean stored for the wrong patch and the scales of the wrong head all give wrong
+  values; the two errors below, put back, make the program hang.
+- **Two errors found by the test, in the program:** the counter of the pieces to read wrapped around after 128 cycles and read the step's data again, so later steps got stale beats; and the first
+  group of a step could go to the vector unit twice.
+- **An error found in the Python reference, not in the hardware:** with 8 patches, 2 heads of 16 differed by up to 5 units of 2^-16. The attention unit was right. Python computed its scales as
+  `2.0 ** tensor` on the GPU, which is not always an exact power of two; a weight of exactly 422.5 then rounded down to 422 instead of up to 423. That happens only at the position with the highest
+  score, whose exponential is exactly 1. `attend_all` now uses integers and shifts. The test vectors of the hardware were made on the CPU and were not affected; only those taken from the real
+  model (layer 12) changed slightly. The earlier measurements of the encoder in integers were not repeated: the change is at most one unit in one weight per head, far below their errors.
+- **Not measured:** the size on the FPGA. Placing it needs a top level with the DRAM ports; the estimate of 3,000 to 5,000 LUTs for the control stays an estimate.
+- **The simulation is slow,** about 600 cycles per second in Clash. A picture is about a billion cycles; a whole encoder in simulation would need Verilator.
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**

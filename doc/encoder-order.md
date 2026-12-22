@@ -1,10 +1,12 @@
 # The order of work in the image encoder
 
-A design, not yet built. It says which block works when, where values wait between the blocks, and how long a picture takes. The blocks are described in
+Built in [`Encoder/Layers.hs`](../haskell/src/OpenVLM/Encoder/Layers.hs) and bit-exact in simulation for up to two layers of 8 patches, see
+[results](results.md#the-order-of-work-in-the-encoder-built-and-simulated). It says which block works when, where values wait between the blocks, and how long a picture takes. The blocks are described in
 [encoder.md](encoder.md). The pattern is that of openllm-clash: a short program of steps, fixed in the hardware, run by a counter, with loops over patches, heads and layers. The
 ARM processor only starts the encoder and is told when it is done.
 
-Times are **calculated from the cycles of the built blocks**, at 250 MHz and 16 GB/s of memory. Nothing of this has run.
+Times are **calculated from the cycles of the built blocks**, at 250 MHz and 16 GB/s of memory. In simulation the layers need about 7% more than the table below, mostly for the
+memory's delay at the start of each step. Nothing of this has run on a board. Built so far: the layers. Not built: the patches at the start and the network at the end.
 
 ## What decides the order
 
@@ -107,8 +109,16 @@ last network: LayerNorm of each patch, four patches side by side -> fc1 -> GELU 
 - **The residual addition goes through the wide memory,** not straight from the engine. Straight would save 0.1 s, but the mean that the next LayerNorm needs belongs to one patch, and the engine
   mixes four.
 
+## How the memory is laid out, as built
+
+Beats of 64 bytes. [`python/encoder_memory.py`](../python/encoder_memory.py) writes the same layout for the test.
+
+- **Weights of a layer, 109,825 beats:** the four matrix exponents; weights and biases of both LayerNorms (64 beats each); then the QKV, output, fc1 and fc2 matrices, row after row, each row
+  its scales and bias first.
+- **x:** 65 beats per patch, the last one holding the patch's mean. **cos and sin:** 4 beats per patch.
+- **Q:** 17 beats per patch, one per head and one with the 16 scales. **K and V:** head after head, one beat per patch, so that a head is one burst. Their **scales** are apart, 32 to a beat.
+- **Q enters the engine** from DRAM in halves of 64 values; for Q times K the engine reads the half of the current head.
+
 ## Not decided yet
 
-- **How Q, K and V lie in DRAM** so that the attention reads whole bursts: each head of a layer as one list of 1,024 vectors of 64 bytes, scales apart.
-- **How Q enters the engine** for Q times K. The engine expects 64 values of one query and then 64 of another in each memory word; the converter gives four values per cycle.
-- **What is left in LUTs:** about 3,000 to 5,000 for the program, the counters and the memory requests (estimate), against 2,500 assumed so far.
+- **What is left in LUTs:** about 3,000 to 5,000 for the program, the counters and the memory requests (estimate), against 2,500 assumed so far. Not measured yet.

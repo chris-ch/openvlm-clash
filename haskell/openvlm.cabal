@@ -60,6 +60,7 @@ library
       OpenVLM.Attention.ValueSum
       OpenVLM.Converter
       OpenVLM.Encoder.Gelu
+      OpenVLM.Encoder.Layers
       OpenVLM.Encoder.VectorUnit
       OpenVLM.Engine
       OpenVLM.State.Combiner
@@ -87,13 +88,17 @@ test-suite openvlm-test
       OpenVLM.ConverterSpec
       OpenVLM.EncoderSpec
       OpenVLM.EngineSpec
+      OpenVLM.LayersSpec
       OpenVLM.StateSpec
       OpenVLM.Vectors
   hs-source-dirs:
       test
   build-depends:
       base
+    , bytestring
     , clash-prelude
+    , containers
+    , directory
     , hspec
     , openvlm
   ghc-options:

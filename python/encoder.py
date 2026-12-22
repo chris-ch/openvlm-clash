@@ -133,14 +133,16 @@ class Encoder(Integer):
         """Every patch looks at every patch. Returns positions, heads, 64 in S16.16. Heads of 256 work too."""
         root = {64: 3, 256: 4}[q[0].shape[-1]]
         (q, qm, qe), (k, km, ke), (v, vm, ve) = ([part.transpose(0, 1).double() for part in x] for x in (q, k, v))
-        dots = (q.float() @ k.float().mT).double()  # below 2^20
-        scores = (dots * (qm * 2.0 ** -(qe + 16 + root)) * (km * 2.0**-ke).mT + 0.5).floor()  # S16.16
+        # Scales in integers and shifts: 2.0 ** tensor on the GPU is not always an exact power of two, and a half would then
+        # round down where the hardware rounds up.
+        dots = (q.float() @ k.float().mT).long()  # below 2^20
+        scores = shift(dots * qm.long() * km.long().mT, (qe + 16 + root).long() + ke.long().mT)  # S16.16, product below 2^47
         scores = saturate(scores, 32, self.saturated, "score")
         distance = scores.amax(-1, keepdim=True) - scores
         e = self.exp_table[distance.clamp(0, len(self.exp_table) - 1).int()]
-        weights = (e * (vm * 2.0 ** (1 - EXP_FRACTION - ve)).mT + 0.5).floor()  # U9.17
+        weights = shift(e.long() * vm.long().mT, (EXP_FRACTION - 1 + ve).long().mT)  # U9.17
         weights = saturate(weights, 27, self.saturated, "V scale")
-        total, divisor = (weights @ v).long(), e.sum(-1, keepdim=True).long()  # total below 2^43
+        total, divisor = (weights.double() @ v).long(), e.sum(-1, keepdim=True).long()  # total below 2^43
         down = bit_length(divisor) - 18
         out = shift(shift(total, down) * (2**35 // shift(divisor, down)), 35 - EXP_FRACTION + 1)
         return saturate(out, 32, self.saturated, "attention").transpose(0, 1)
@@ -160,6 +162,7 @@ class Encoder(Integer):
         q = self.quantise(self.turn(q, cos, sin))
         k = self.quantise(self.turn(k, cos, sin), KV_BITS)
         v = self.quantise(v, KV_BITS)
+        self.last = (q, k, v)
         if i == 12 and "queries" not in self.sample:
             self.sample |= {"queries": tuple(x[[0, 300, 500, 1023], 5:6] for x in q), "keys": tuple(x[:, 5:6] for x in k), "values": tuple(x[:, 5:6] for x in v)}
         out = self.attend_all(q, k, v).flatten(1)
@@ -184,6 +187,7 @@ class Encoder(Integer):
         assert (colours - colours.round()).abs().max() < 1e-3
         positions, cos, sin = self.positions(grid)
         x = self.start(colours.round().long()) + positions
+        self.sample.setdefault("start", (x, cos, sin))
         for i in range(self.layers):
             x = self.layer(i, x, cos, sin)
         h = self.layernorm(x, "merger.norm").view(-1, 4 * WIDTH)
@@ -267,6 +271,9 @@ def compare(folder: Path, weights: Path, language: Path, only_steps: bool) -> No
     if only_steps:
         encoder(texts[0][0]["pixel_values"], texts[0][0]["image_grid_thw"])
         save_sample(encoder)
+        from encoder_memory import written
+        written(encoder, Path("data/results/encoder-layers"))
+        written(encoder, Path("data/results/encoder-layer"), patches=4, layers=1)
         print(f"sums of rows are shifted right by {int(encoder.amounts[0])} to {int(encoder.amounts[1])} bits")
         return
     with torch.inference_mode():

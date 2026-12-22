@@ -111,8 +111,14 @@ hardware-vectors: ## Write the test vectors for the hardware, from the integers 
 	$(PYTHON) python/state_vectors.py
 	$(PYTHON) python/encoder_vectors.py
 
-hardware-test: ## Test the hardware against those vectors (Haskell/Clash, in the container of openllm-clash)
-	tools/container.sh cabal test openvlm-test --test-show-details=direct $(ARGS)
+hardware-test: ## Test the hardware against those vectors (Haskell/Clash, in the container of openllm-clash); without the slow layers
+	tools/container.sh cabal test openvlm-test --test-show-details=direct --test-option=--skip --test-option=Layers $(ARGS)
+
+hardware-test-layers: ## The layers of the encoder on real weights, two runs at once (about 15 minutes; needs make chip35-encoder-integers ARGS=--steps)
+	tools/container.sh cabal build openvlm-test
+	tools/container.sh sh -c '"$$(cabal list-bin openvlm-test)" --match "one layer"' & one=$$!; \
+	tools/container.sh sh -c '"$$(cabal list-bin openvlm-test)" --match "two layers"' & two=$$!; \
+	wait $$one; first=$$?; wait $$two && [ $$first -eq 0 ]
 
 UNIT := state_unit
 
