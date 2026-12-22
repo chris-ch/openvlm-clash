@@ -52,6 +52,7 @@ class Language(Encoder):
 
     def __init__(self, weights: Path, source: Path, exact=()) -> None:
         self.device, self.exact, self.saturated, self.matrices, self.norms, self.sample = "cuda", set(exact), {}, {}, {}, {}
+        self.capture = False  # keep the state, the history of the convolution, and K and V of each layer, for the test of the hardware
         self.tables()
         self.weights = weights
         self.original = {}  # norms, the small matrices a and b, the convolution and the constants of the gates
@@ -199,6 +200,8 @@ class Language(Encoder):
         q, k = self.rmsnorm(q, name + "q_norm.weight"), self.rmsnorm(k, name + "k_norm.weight")
         q, k = (torch.cat((self.turn(y[..., :ROTATED], cos, sin), y[..., ROTATED:]), -1) for y in (q, k))
         q, k, v = self.quantise(q), self.quantise(k, KV_BITS), self.quantise(v, KV_BITS)
+        if self.capture:
+            self.sample[f"cache {i}"] = (k, v)
         out = []
         for scene in scenes:  # each scene looks only at itself, and only backwards
             pick = [part[scene] for part in q], [part[scene].repeat_interleave(HEADS // KV_HEADS, 1) for part in k], \
@@ -214,6 +217,8 @@ class Language(Encoder):
         name, n = f"layers.{i}.linear_attn.", len(x)
         h = self.rmsnorm(x, f"layers.{i}.input_layernorm.weight")
         mixed = self.times(name + "in_proj_qkv", h)  # positions, 8,192
+        if self.capture:
+            self.sample[f"history {i}"] = mixed
         z = self.times(name + "in_proj_z", h).view(n, LINEAR_HEADS, LINEAR_HEAD)
         b = self.times(name + "in_proj_b", h, twice=True)
         a = self.times(name + "in_proj_a", h, twice=True)
@@ -226,7 +231,9 @@ class Language(Encoder):
         beta, decay = self.gates(a, b, name)
         self.sample.setdefault("state input", []).append((q.abs().double().mean().item(), k.abs().double().mean().item(), v.abs().double().mean().item()))
         given = self.factors(q, k, v, beta, decay)
-        out = self.sweep(given, scenes)
+        out, table = self.sweep(given, scenes)
+        if self.capture:
+            self.sample[f"state {i}"] = table
         self.sample.setdefault("state output", []).append(out.abs().double().mean().item())
         out = self.rmsnorm(out, name + "norm.weight", STATE_EXTRA)
         out = saturate(shift(out * self.function(z, "silu"), 16), 32, self.saturated, "gated norm")
@@ -279,7 +286,8 @@ class Language(Encoder):
 
     @staticmethod
     def sweep(given: dict, scenes: list) -> torch.Tensor:
-        """The state unit, token after token, for the tables of all scenes at once. Results in S16.16: positions, 32, 128."""
+        """The state unit, token after token, for the tables of all scenes at once. Results in S16.16: positions, 32, 128; and the
+        tables after the last token (exact only for the longest scene)."""
         longest = max(len(range(*scene.indices(10**9))) for scene in scenes)
 
         def padded(value: torch.Tensor, empty: int) -> torch.Tensor:  # scenes, longest, ... -> longest, scenes * 32, ...
@@ -293,7 +301,7 @@ class Language(Encoder):
             table.update(g["k"], g["v"], (g["a0"], g["a1"]), (g["b0"], g["b1"]), g["d"])
             results.append(table.read(g["q"], (g["n0"], g["n1"])))
         found = torch.stack(results).unflatten(1, (len(scenes), LINEAR_HEADS))  # longest, scenes, 32, 128
-        return torch.cat([found[:len(range(*scene.indices(10**9))), index] for index, scene in enumerate(scenes)])
+        return torch.cat([found[:len(range(*scene.indices(10**9))), index] for index, scene in enumerate(scenes)]), table
 
     # --- model -----------------------------------------------------------------------------------
 

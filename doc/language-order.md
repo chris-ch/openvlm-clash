@@ -104,6 +104,22 @@ The first two were agreed with the user on 2026-12-22.
   the conversion to INT8 needs all blocks of one position's vector in a row.
 - **The steps follow each other,** as in the encoder. Overlapping the state unit with the engine would save about 4 ms per pass.
 
+## How the memory is laid out
+
+Beats of 64 bytes. [`python/language_memory.py`](../python/language_memory.py) writes the same layout for the test of the hardware.
+
+- **Weights of a layer,** one block after the other: one beat with the exponents of its matrices; the two norms of 2,560 values (160 beats each,
+  S12.20); then its small constants; then its matrices, row after row, each row its scales first.
+  - **A linear layer, 966,669 beats:** the norm of the heads of 128 (8 beats), the weights of the convolution (8,192 channels × 4, 16 bits,
+    the oldest first; 1,024 beats), the biases of the gates (32 × S16.16) and the rates (mantissa | exponent << 17, 32 bits each); then
+    qkv, z, a, b (a and b with two 4-bit terms, 43 beats a row), out, gate, up, down.
+  - **A normal attention layer, 917,857 beats:** q_norm and k_norm (16 beats each); then q (with its gate), k, v, o, gate, up, down.
+- **x:** 160 beats per position. **cos and sin:** 4 beats per position, as in the encoder.
+- **K and V:** for each normal layer and K and V head, 4 beats per position; their **scales** apart, 16 bits each, 32 to a beat.
+- **State:** for each linear layer and each of its 32 tables, 516 beats: 128 rows of 128 values in 16 bits (4 beats a row), then the exponent
+  and the length of each row (16 bits: exponent in the low byte, length in the high byte). An empty row has exponent 47.
+- **History of the convolution:** for each linear layer, the values of the three positions before, 3 × 512 beats, the oldest first.
+
 ## What the sequencer has to do that the encoder's does not
 
 - Two kinds of layer, in the order of the model (three linear, one normal, eight times).

@@ -1230,6 +1230,20 @@ difference. The larger small constant for the results of the state unit comes in
 - **A wide memory of 10 UltraRAMs (agreed),** for gate and up of four positions side by side; with the history of the convolution, 11 UltraRAMs more
   than counted, about 44 of 64 (69%) in the shared design (estimate).
 
+### The memory of a small language part, for the test of its sequencer
+
+2026-12-22. Part a of step 4: [`python/language_memory.py`](../python/language_memory.py) (`make chip35-language-memory`, a few minutes on the
+GPU) writes the memory of the planned board with the real weights of the first four layers (three linear, one normal), six words of a short
+text, and what the memory holds after a first pass of positions 0 to 3 and a second of positions 4 and 5: x, the state of each linear layer, the
+history of its convolution, K and V of the normal layer. 249 MB each, in `data/results/language-memory/`. The layout is in
+[language-order.md](language-order.md#how-the-memory-is-laid-out).
+
+- **Measured:** no value overflows; positions 0 to 3 come out the same whether the run has four positions or six, so the second pass can be
+  checked on its own.
+- **A linear layer has 966,669 beats of weights, a normal one 917,857:** 3% more than counted for the time of a pass, because each row also
+  carries its scales. The estimate of about 27 s per picture changes by less than half a second.
+- `language.py` keeps the state, the history and K and V only when asked (`capture`), so the run on the 50 scenes is unchanged.
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**

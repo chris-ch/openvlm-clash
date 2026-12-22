@@ -98,7 +98,14 @@ Still to do, rewritten on 2026-12-22 for Qwen3.5-4B with the image encoder on th
       squares. Bit-exact, converter 279 MHz, see [results](results.md#causal-attention-and-the-sums-of-the-squares-built-and-tested)
 - [x] The short convolution and the gates: bit-exact, 346 and 274 MHz alone, see [results](results.md#the-short-convolution-and-the-gates-built-and-measured)
 - [x] The order of work in the language part, on paper: about 27 s per picture (estimate), no guessing at first, see [language-order.md](language-order.md)
-- [ ] The language sequencer: one layer of each kind, then the whole language part, bit-exact against `language.py`
+- [ ] The language sequencer: one layer of each kind, then the whole language part, bit-exact against `language.py`. In parts, each tested on its own:
+  - [x] a. The memory of a small language part for the test: real weights of the first four layers (three linear, one normal), a few positions in
+        two passes, and what the memory holds afterwards, from `language.py` (`python/language_memory.py`)
+  - [ ] b. The frame of a pass and the MLP, which every layer has: x in and out, norm, gate and up, SiLU(gate) x up, down
+  - [ ] c. The normal attention layer: Q, K, V, their norms and rotation, K and V into the cache, causal attention, the gate
+  - [ ] d. The linear layer: the convolution with its history, the gates, the state unit with the state in and out of DRAM, the gated norm
+  - [ ] e. The word table and the 20 best words at the end of a pass
+  - [ ] f. The whole language part on one scene in Verilator
 - [ ] Both halves on the shared blocks, in Verilator, then the size with Vivado
 - [ ] Design on paper how the image vectors reach the language part: their format in memory, and the order of the steps. Changes to openllm-clash only once agreed there
 - [ ] Build the remaining blocks of the language part of Qwen3.5-4B (the state unit is built and measured alone): the short convolution, the gates, the wider vectors

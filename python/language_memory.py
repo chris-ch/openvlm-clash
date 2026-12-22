@@ -1,0 +1,164 @@
+"""The memory of the planned board for a small language part: real weights of the first four layers of Qwen3.5-4B (three linear,
+one normal), the words of a short text, and what the memory holds after each of two passes. For the test of the hardware's order of
+work (haskell/test/OpenVLM/LanguageLayersSpec.hs, to come).
+
+The first pass takes positions 0 to 3, the second positions 4 and 5. Between them, the state of the linear layers, the history of their
+convolution, and K and V of the normal layer stay in memory, as on the board.
+
+Memory is counted in beats of 64 bytes, numbers are little-endian, element 0 first. The layout is in doc/language-order.md.
+"""
+
+import argparse
+from pathlib import Path
+
+import numpy as np
+import torch
+from transformers import AutoTokenizer
+
+from encoder_memory import beats, matrix_beats, words
+from language import KV_HEADS, LINEAR_HEADS, WIDTH, Language
+from state import EXPONENT_MAX
+
+LAYERS, POSITIONS, FIRST_PASS = 4, 6, 4
+CONTEXT = 64  # positions for which K and V have room
+TEXT = "Describe this picture in one sentence."
+LINEAR = ("in_proj_qkv", "in_proj_z", "in_proj_a", "in_proj_b", "out_proj")
+NORMAL = ("q_proj", "k_proj", "v_proj", "o_proj")
+MLP = ("gate_proj", "up_proj", "down_proj")
+
+
+def is_linear(i: int) -> bool:
+    return i % 4 != 3
+
+
+def layer_parts(language: Language, i: int) -> list[np.ndarray]:
+    """The weights of layer i in the order of the memory: the exponents of its matrices, its norms, its small constants, its matrices."""
+    name = f"layers.{i}."
+    if is_linear(i):
+        a = name + "linear_attn."
+        matrices = [language.matrices[a + m] for m in LINEAR] + [language.matrices[name + "mlp." + m] for m in MLP]
+        m, e = language.rate
+        assert 0 <= e.min() and e.max() < 32 and m.max() < 2**17
+        constants = [beats(words(language.norms[a + "norm.weight"])), beats(language.conv.cpu().numpy().astype("<i2")),
+                     beats(words(language.time_bias)), beats((m | e << 17).cpu().numpy().astype("<u4"))]
+    else:
+        a = name + "self_attn."
+        matrices = [language.matrices[a + m] for m in NORMAL] + [language.matrices[name + "mlp." + m] for m in MLP]
+        constants = [beats(words(language.norms[a + "q_norm.weight"])), beats(words(language.norms[a + "k_norm.weight"]))]
+    exponents = beats(np.array([m.exponent for m in matrices], np.int8))
+    norms = [beats(words(language.norms[name + n + ".weight"])) for n in ("input_layernorm", "post_attention_layernorm")]
+    return [exponents, *norms, *constants, *(matrix_beats(m) for m in matrices)]
+
+
+class Layout:
+    def __init__(self, language: Language, layers: int) -> None:
+        self.layer_sizes = []
+        for i in range(layers):
+            language.load(i)
+            self.layer_sizes.append(sum(len(part) for part in layer_parts(language, i)))
+        self.layers, self.linear = layers, sum(is_linear(i) for i in range(layers))
+        self.weights = 0
+        self.hidden = sum(self.layer_sizes)                       # x: 160 beats per position
+        self.angles = self.hidden + 160 * CONTEXT                  # cos and sin: 4 beats per position
+        self.keys = self.angles + 4 * CONTEXT                      # [normal layer][K and V head][position]: 4 beats each
+        self.values = self.keys + 4 * KV_HEADS * CONTEXT * (layers - self.linear)
+        self.key_scales = self.values + 4 * KV_HEADS * CONTEXT * (layers - self.linear)   # 32 to a beat
+        self.value_scales = self.key_scales + KV_HEADS * CONTEXT // 32 * (layers - self.linear)
+        self.states = self.value_scales + KV_HEADS * CONTEXT // 32 * (layers - self.linear)  # [linear layer][table]: 516 beats
+        self.history = self.states + 516 * LINEAR_HEADS * self.linear                       # [linear layer]: 3 x 512 beats
+        self.size = self.history + 3 * 512 * self.linear
+
+    def fields(self) -> dict[str, int]:
+        names = ("layers", "weights", "hidden", "angles", "keys", "values", "key_scales", "value_scales", "states", "history", "size")
+        return {"context": CONTEXT, **{name: getattr(self, name) for name in names}, "layer_sizes": self.layer_sizes}
+
+
+def run(language: Language, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
+    """The first layers over all positions of x at once, as language.py runs a scene."""
+    language.capture, language.sample = True, {}
+    h, scenes = x.cuda(), [slice(0, len(x))]
+    for i in range(LAYERS):
+        language.load(i)
+        h = language.linear_layer(i, h, scenes) if is_linear(i) else language.attention_layer(i, h, cos, sin, scenes)
+        h = language.mlp(i, h)
+    return h
+
+
+def remembered(memory: np.ndarray, layout: Layout, language: Language, positions: int) -> None:
+    """The state, the history and K and V after `positions` positions, from the last run."""
+    linear = normal = 0
+    for i in range(LAYERS):
+        if is_linear(i):
+            table = language.sample[f"state {i}"]
+            for t in range(LINEAR_HEADS):
+                start = layout.states + 516 * (LINEAR_HEADS * linear + t)
+                assert table.m.abs().max() < 2**15 and table.length.max() < 16
+                memory[start : start + 512] = beats(table.m[t].cpu().numpy().astype("<i2"))
+                memory[start + 512 : start + 516] = beats(((table.e[t] & 255) | table.length[t] << 8).cpu().numpy().astype("<u2"))
+            history = language.sample[f"history {i}"][-3:]  # the oldest first
+            start = layout.history + 3 * 512 * linear
+            memory[start : start + 3 * 512] = beats(words(history))
+            linear += 1
+        else:
+            for (integers, mantissa, exponent), place, scales in zip(language.sample[f"cache {i}"], (layout.keys, layout.values),
+                                                                    (layout.key_scales, layout.value_scales), strict=True):
+                assert mantissa.max() < 2**11 and -16 <= exponent.min() and exponent.max() < 16
+                for h in range(KV_HEADS):
+                    head = KV_HEADS * normal + h
+                    memory[place + 4 * (head * CONTEXT) : place + 4 * (head * CONTEXT + positions)] = beats(integers[:, h].cpu().numpy().astype(np.int8))
+                    entries = np.zeros(CONTEXT, "<u2")
+                    entries[:positions] = (mantissa[:, h, 0] | (exponent[:, h, 0] & 31) << 11).cpu().numpy()
+                    memory[scales + head * CONTEXT // 32 : scales + (head + 1) * CONTEXT // 32] = beats(entries)
+            normal += 1
+
+
+def written(language: Language, folder: Path, tokens: torch.Tensor) -> None:
+    layout = Layout(language, LAYERS)
+    memory = np.zeros((layout.size, 64), np.uint8)
+    start = layout.weights
+    for i in range(LAYERS):
+        language.load(i)
+        parts = np.concatenate(layer_parts(language, i))
+        assert len(parts) == layout.layer_sizes[i]
+        memory[start : start + len(parts)] = parts
+        start += len(parts)
+    x = language.embed(tokens)
+    places = torch.arange(POSITIONS).expand(3, -1)  # words only: time, row and column are the position
+    cos, sin = language.rotation(places)
+    angles = torch.stack((cos[:, 0, 0::2], sin[:, 0, 0::2], cos[:, 0, 1::2], sin[:, 0, 1::2]), -1)  # cos, sin of 2j and of 2j + 1
+    memory[layout.angles : layout.angles + 4 * POSITIONS] = beats(words(angles))
+    memory[layout.hidden : layout.hidden + 160 * POSITIONS] = beats(words(x))
+    empty = np.zeros(128, "<u2") | EXPONENT_MAX
+    for t in range(LINEAR_HEADS * layout.linear):
+        memory[layout.states + 516 * t + 512 : layout.states + 516 * t + 516] = beats(empty)
+    folder.mkdir(parents=True, exist_ok=True)
+    memory.tofile(folder / "before.bin")
+    before = None
+    for name, count in (("first", FIRST_PASS), ("second", POSITIONS)):
+        h = run(language, x[:count], cos[:count], sin[:count])
+        if before is not None:  # a later position changes nothing before it, so the second pass leaves the first one's results alone
+            assert torch.equal(h[:len(before)], before)
+        before = h
+        memory[layout.hidden : layout.hidden + 160 * count] = beats(words(h))
+        remembered(memory, layout, language, count)
+        memory.tofile(folder / f"after-{name}.bin")
+    (folder / "layout.txt").write_text("name layout: 0\n" + "".join(f"{key}: {' '.join(map(str, value)) if isinstance(value, list) else value}\n"
+                                                                    for key, value in layout.fields().items())
+                                       + f"positions: {POSITIONS}\nfirst: {FIRST_PASS}\n")
+    print(f"{folder}: {LAYERS} layers, {POSITIONS} positions in passes of {FIRST_PASS} and {POSITIONS - FIRST_PASS}, "
+          f"{layout.size * 64 / 1e6:.0f} MB of memory; overflows: {[k for k, v in language.saturated.items() if v] or 'none'}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--model", type=Path, default=Path("data/qwen3.5-4b"))
+    parser.add_argument("--weights", type=Path, default=Path("data/qwen3.5-4b-chip/weights.safetensors"))
+    parser.add_argument("--output", type=Path, default=Path("data/results/language-memory"))
+    arguments = parser.parse_args()
+    tokens = torch.tensor(AutoTokenizer.from_pretrained(arguments.model)(TEXT)["input_ids"][:POSITIONS])
+    assert len(tokens) == POSITIONS, tokens
+    written(Language(arguments.weights, arguments.model), arguments.output, tokens)
+
+
+if __name__ == "__main__":
+    main()
