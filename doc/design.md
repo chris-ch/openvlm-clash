@@ -42,7 +42,7 @@ ARM processor ─> │                              │ ─> multiplexers ─> m
   and the attention unit needs only one register for it. For four positions per pass, K and V of a head are read four times; with the few hundred
   words of a picture and its question, that is about 2.5 ms per pass (estimate), against about 140 ms for the weights.
 - **Norms of 2,560 values: the vector unit is told 2,048,** a size it has. The weights of the norm are multiplied by √(2,560 / 2,048) beforehand.
-  `language.py` tells it 4,096 today; it changes to 2,048 when the vector unit is built, and the 50 scenes are run again.
+  Measured on the 50 scenes on 2026-12-22, with SiLU in steps of 1/32: see results.md.
 - **The state, the last three values of the convolution, and K and V stay in DRAM** between passes: 25 MB of state for 24 layers, 2.4 MB for the
   convolution, about 16 MB for K and V of a thousand positions. Each pass reads and writes the state of every layer once: about 3 ms (estimate).
 

@@ -29,8 +29,9 @@ import state as unit
 WIDTH, HEADS, KV_HEADS, HEAD = 2560, 16, 4, 256
 LINEAR_HEADS, KEY_HEADS, LINEAR_HEAD = 32, 16, 128
 ROTATED = 64  # of the 256 values of a head
-MEASURED = 4096  # the vector unit divides the sum of the squares of 2,560 values by this; the weights of the norms make up for it
-LIMIT = 16  # tables of SiLU, sigmoid and softplus cover -16 to 16 in 1,024 steps
+TOLD = {2560: 2048}  # sizes the vector unit does not have: it is told a smaller one, and the weights of the norms make up for it
+LIMIT = 16  # tables of SiLU, sigmoid and softplus cover -16 to 16
+TABLE_STEPS = {"silu": 32, "sigmoid": 16, "softplus": 16}  # steps per unit: SiLU needs 1/32, the others 1/16
 CONV_FRACTION = 12  # weights of the short convolution: S4.12
 CHUNK = 256  # positions at a time through a matrix
 TOGETHER = 8  # scenes at a time through a layer
@@ -70,17 +71,18 @@ class Language(Encoder):
 
     def tables(self) -> None:
         super().tables()
-        x = torch.arange(1025, dtype=torch.float64, device=self.device) / 32 - LIMIT
-        self.function_tables = {"silu": rounded(functional.silu(x) * 2**16), "sigmoid": rounded(x.sigmoid() * 2**16),
-                                "softplus": rounded(functional.softplus(x) * 2**16)}  # 16 fraction bits
+        functions = {"silu": functional.silu, "sigmoid": torch.sigmoid, "softplus": functional.softplus}
+        self.function_tables = {}
+        for kind, step in TABLE_STEPS.items():
+            x = torch.arange(2 * LIMIT * step + 1, dtype=torch.float64, device=self.device) / step - LIMIT
+            self.function_tables[kind] = rounded(functions[kind](x) * 2**16)  # 16 fraction bits
 
     # --- weights ---------------------------------------------------------------------------------
 
     def norm(self, name: str, centred: bool = True) -> None:
         """S12.20. Qwen3.5 stores the weight of most norms as w - 1. Norms of 2,560 values get the factor of the vector unit."""
         weight = self.original[name].double().cuda() + (1 if centred else 0)
-        if len(weight) == WIDTH:
-            weight = functional.pad(weight * (WIDTH / MEASURED) ** 0.5, (0, MEASURED - WIDTH))
+        weight = weight * (len(weight) / TOLD.get(len(weight), len(weight))) ** 0.5
         self.norms[name] = rounded(weight * 2**20)
 
     @staticmethod
@@ -125,15 +127,16 @@ class Language(Encoder):
     # --- steps -----------------------------------------------------------------------------------
 
     def function(self, x: torch.Tensor, kind: str) -> torch.Tensor:
-        """SiLU, sigmoid or softplus of x in S16.16, by a table of 1,024 steps with straight lines in between. 16 fraction bits."""
+        """SiLU, sigmoid or softplus of x in S16.16, by a table with straight lines in between (TABLE_STEPS). 16 fraction bits."""
         if "functions" in self.exact:
             v = x.double() / 2**16
             return rounded({"silu": functional.silu, "sigmoid": torch.sigmoid, "softplus": functional.softplus}[kind](v) * 2**16)
         table, limit = self.function_tables[kind], LIMIT << 16
         place = (x + limit).clamp(0, 2 * limit - 1)
-        index, rest = place >> 11, place & 2047
+        bits = 16 - TABLE_STEPS[kind].bit_length() + 1  # 12 for steps of 1/16, 11 for 1/32
+        index, rest = place >> bits, place & ((1 << bits) - 1)
         a, b = table[index], table[index + 1]
-        y = a + shift((b - a) * rest, 11)
+        y = a + shift((b - a) * rest, bits)
         above = x if kind in ("silu", "softplus") else torch.full_like(x, 1 << 16)
         return torch.where(x >= limit, above, torch.where(x < -limit, 0, y))
 
@@ -147,20 +150,27 @@ class Language(Encoder):
             parts.append(super().times(name, (q, m, e)))
         return torch.cat(parts)
 
-    def rmsnorm(self, x: torch.Tensor, name: str, extra: int = 0) -> torch.Tensor:
-        """RMSNorm of openllm-clash, for x with 16 + `extra` fraction bits; the small constant under the root grows to match."""
+    @staticmethod
+    def constant_group(size: int, extra: int) -> int:
+        """For values with `extra` more fraction bits, the small constant under the root must be 2^(2 extra) times larger. The vector
+        unit adds its own for `size` values; the rest comes in as one more measured group of values c, 0, 0, 0."""
         if not extra:
-            return super().rmsnorm(x, name)
-        weight, n = self.norms[name], x.shape[-1]
+            return 0
+        missing = round(1e-6 * size * 2 ** (22 + 2 * extra)) - round(1e-6 * size * 2**22)
+        return math.isqrt(missing << 10)
+
+    def rmsnorm(self, x: torch.Tensor, name: str, extra: int = 0) -> torch.Tensor:
+        """RMSNorm of the vector unit of openllm-clash, which is told a size it has (TOLD), for x with 16 + `extra` fraction bits."""
+        weight, size = self.norms[name], TOLD.get(x.shape[-1], x.shape[-1])
         if "rmsnorm" in self.exact:
             v = x.double() / 2 ** (16 + extra)
-            return rounded(v / (v.square().mean(-1, keepdim=True) + 1e-6).sqrt() * weight / 2**20 * 2**16)
-        log_n = n.bit_length() - 1
-        total = ((x * x + 512) >> 10).sum(-1, keepdim=True) + round(1e-6 * n * 2 ** (22 + 2 * extra))
+            return rounded(v / (v.square().mean(-1, keepdim=True) + 1e-6).sqrt() * weight / 2**20 * (size / x.shape[-1]) ** 0.5 * 2**16)
+        c = self.constant_group(size, extra)
+        total = ((x * x + 512) >> 10).sum(-1, keepdim=True) + round(1e-6 * size * 2**22) + ((c * c + 512) >> 10)  # U42.22
         length = bit_length(total)
-        exponent = length - 22 - log_n
+        exponent = length - 22 - (size.bit_length() - 1)  # mean square = fraction (0.5 to 1) * 2**exponent
         odd = exponent & 1
-        top = shift_down(total, length - 19)
+        top = shift_down(total, length - 19)  # leading one, 8 index bits, 10 interpolation bits
         index, rest = (top >> 10) & 255, top & 1023
         table, following = self.rsqrt[1 - odd, index], self.rsqrt[1 - odd, index + 1]
         y = table - (((table - following) * rest + 512) >> 10)
@@ -182,7 +192,7 @@ class Language(Encoder):
 
     def attention_layer(self, i: int, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor, scenes: list) -> torch.Tensor:
         name, n = f"layers.{i}.self_attn.", len(x)
-        h = self.rmsnorm(functional.pad(x, (0, MEASURED - WIDTH)), f"layers.{i}.input_layernorm.weight")[..., :WIDTH]
+        h = self.rmsnorm(x, f"layers.{i}.input_layernorm.weight")
         q, gate = self.times(name + "q_proj", h).view(n, HEADS, 2, HEAD).unbind(2)
         k = self.times(name + "k_proj", h).view(n, KV_HEADS, HEAD)
         v = self.times(name + "v_proj", h).view(n, KV_HEADS, HEAD)
@@ -202,7 +212,7 @@ class Language(Encoder):
 
     def linear_layer(self, i: int, x: torch.Tensor, scenes: list) -> torch.Tensor:
         name, n = f"layers.{i}.linear_attn.", len(x)
-        h = self.rmsnorm(functional.pad(x, (0, MEASURED - WIDTH)), f"layers.{i}.input_layernorm.weight")[..., :WIDTH]
+        h = self.rmsnorm(x, f"layers.{i}.input_layernorm.weight")
         mixed = self.times(name + "in_proj_qkv", h)  # positions, 8,192
         z = self.times(name + "in_proj_z", h).view(n, LINEAR_HEADS, LINEAR_HEAD)
         b = self.times(name + "in_proj_b", h, twice=True)
@@ -336,13 +346,13 @@ class Language(Encoder):
         self.matrices.clear()
         result = []
         for h, scene in zip(x, scenes, strict=True):
-            h = self.rmsnorm(functional.pad(h[slice(*scene["predicted"])].cuda(), (0, MEASURED - WIDTH)), "norm.weight")[..., :WIDTH]
+            h = self.rmsnorm(h[slice(*scene["predicted"])].cuda(), "norm.weight")
             result.append(self.logits(h).log_softmax(-1))
         return result
 
     def mlp(self, i: int, x: torch.Tensor) -> torch.Tensor:
         name = f"layers.{i}."
-        h = self.rmsnorm(functional.pad(x, (0, MEASURED - WIDTH)), name + "post_attention_layernorm.weight")[..., :WIDTH]
+        h = self.rmsnorm(x, name + "post_attention_layernorm.weight")
         gate = self.function(self.times(name + "mlp.gate_proj", h), "silu")
         up = self.times(name + "mlp.up_proj", h)
         h = saturate(shift(gate * up, 16), 32, self.saturated, "gated")
@@ -350,7 +360,7 @@ class Language(Encoder):
 
 
 STEPS = ("functions", "gates", "factors", "convolution", "quantise", "rmsnorm")  # can be computed exactly instead, one at a time
-SAVED = Path("data/results/language-scenes.pt")  # the reference predictions, so that a second run only repeats the integers
+SAVED = "data/results/language-scenes-{}.pt"  # the reference predictions, so that a second run only repeats the integers
 
 
 def distance(expected: torch.Tensor, found: torch.Tensor) -> float:
@@ -391,12 +401,14 @@ def references(folder: Path, weights: Path, count: int | None) -> tuple[list, li
 
 def compare(folder: Path, weights: Path, count: int | None = None, exact=()) -> None:
     """Distance of the integers from the unrounded model, against the simulation of chip35.py. Both get the same image vectors."""
-    saved = torch.load(SAVED) if SAVED.exists() else {}
-    if saved.get("count", -1) == count:
+    path = Path(SAVED.format(count or "all"))
+    if path.exists():
+        saved = torch.load(path)
         original, simulated, scenes = saved["original"], saved["simulated"], saved["scenes"]
     else:
         original, simulated, scenes = references(folder, weights, count)
-        torch.save({"count": count, "original": original, "simulated": simulated, "scenes": scenes}, SAVED)
+        torch.save({"original": original, "simulated": simulated, "scenes": scenes}, path)
+        saved = None
     del saved
     print(f"{len(scenes)} scenes, {sum(len(part) for part in original)} words or parts of words; exact: {', '.join(exact) or 'nothing'}", flush=True)
 

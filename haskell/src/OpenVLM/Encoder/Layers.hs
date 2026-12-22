@@ -20,7 +20,7 @@ import OpenVLM.Attention.Unit (HeadBeat(..), attention)
 import qualified OpenVLM.Attention.Unit as Attention
 import OpenVLM.Converter (converter)
 import qualified OpenVLM.Converter as Converter
-import OpenVLM.Encoder.VectorUnit (Operation(..), vectorUnit)
+import OpenVLM.Encoder.VectorUnit (Function(..), Operation(..), Size(..), vectorUnit)
 import qualified OpenVLM.Encoder.VectorUnit as Vector
 import OpenVLM.Engine (Beat, Mode(..), Row(..), engine)
 import qualified OpenVLM.Engine as Engine
@@ -506,13 +506,13 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
                  | otherwise -> Just (Issue lane' (Plain Addition) (512 + resize i) 0 False)
         Attended -> Just (Issue lane' (Plain Addition) (resize i) 0 (i == 255))
         Residual -> Just (Issue lane' (Plain Addition) (resize i) 0 (i == 255))
-        Activation -> Just (Issue lane' (Plain Gelu) (resize i) 0 (i == 1023))
+        Activation -> Just (Issue lane' (Plain (Curve Gelu)) (resize i) 0 (i == 1023))
         Final | ok -> Just (Issue lane' (Plain Addition) (resize i) 0 (i == 255))
         _ -> Nothing
    where
     lane' = truncateB l
     norm = case ph of
-      0 -> Just (Issue lane' (Plain Measurement) (resize i) 0 (i == 255))
+      0 -> Just (Issue lane' (Plain (Measurement Elements2048)) (resize i) 0 (i == 255))
       1 -> Nothing
       _ -> Just (Issue lane' (Plain Normalisation) (resize i) 0 (i == 255))
     -- 17 cycles for a head: words A and B of 8 pairs, and one more for the last group.
@@ -537,7 +537,7 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
           seconds p q = p !! (2 :: Index 4) :> q !! (2 :: Index 4) :> p !! (3 :: Index 4) :> q !! (3 :: Index 4) :> Nil
           rotated v = Just (Vector.Group Vector.Rotation v angles (repeat 0) 0 False)
       in case tag x of
-        Plain Measurement -> Just (Vector.Group Measurement h (repeat 0) (repeat 0) (ms !! l) (closing x))
+        Plain (Measurement n) -> Just (Vector.Group (Measurement n) h (repeat 0) (repeat 0) (ms !! l) (closing x))
         Plain Normalisation -> Just (Vector.Group Normalisation h wt bs (ms !! l) (closing x))
         Plain o -> Just (Vector.Group o w other (repeat 0) 0 (closing x))
         Capturing -> Nothing

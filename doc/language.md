@@ -54,12 +54,14 @@ Attention is causal here: a word looks only at itself and the words before.
 
 ## New rules
 
-**Norms of 2,560 values.** The vector unit is told 4,096: it divides the sum of the squares by 4,096 instead of 2,560. The weights of the
-norm are multiplied by √(2,560 / 4,096) beforehand, as in the encoder. Qwen3.5 stores most weights of norms as w - 1; the 1 is added
+**Norms of 2,560 values.** The vector unit is told 2,048, a size it has: it divides the sum of the squares by 2,048 instead of 2,560.
+The weights of the norm are multiplied by √(2,560 / 2,048) beforehand, as in the encoder. Its small constant is the one of 2,048 values. Qwen3.5 stores most weights of norms as w - 1; the 1 is added
 beforehand.
 
-**SiLU, sigmoid and softplus** come from tables of 1,024 steps from -16 to 16, with straight lines in between: the same kind of table
-as GELU in the encoder, twice as long. Beyond 16, SiLU and softplus give x and sigmoid gives 1; below -16 all give 0.
+**SiLU, sigmoid and softplus** come from tables from -16 to 16, with straight lines in between, in the same memory of the vector unit
+as GELU: steps of 1/32 for SiLU (1,024 steps), 1/16 for sigmoid and softplus (512 steps). Beyond 16, SiLU and softplus give x and
+sigmoid gives 1; below -16 all give 0. SiLU needs the finer steps: with 1/16 the 50 scenes lose 0.0102, just over the limit, with
+1/32 they lose 0.0020 (see results.md).
 
 **The gate of normal attention:** the result of attention times sigmoid(gate), shifted back to S16.16.
 
@@ -76,7 +78,9 @@ mantissas are rounded back to 17 bits after each multiplication.
 
 **8 more fraction bits behind the state unit.** Its results are small: on average a few thousandths. In S16.16 that leaves only a few
 significant bits, and the norm right behind scales them up again. So the factor n is made 2^8 times larger, which costs nothing, and the
-norm takes values with 24 fraction bits. Its small constant under the root is made 2^16 times larger to match.
+norm takes values with 24 fraction bits. Its small constant under the root is made 2^16 times larger to match: the difference comes in
+as one more group of four values (c, 0, 0, 0) at the end of the sum of the squares, with c = √(difference · 2^10), so nothing changes in
+the vector unit of openllm-clash.
 
 **The gated norm:** RMSNorm of each head of 128, times SiLU(z).
 

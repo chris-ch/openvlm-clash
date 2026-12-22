@@ -17,7 +17,7 @@ Status on 2026-12-22. The board stage begins once openllm-clash runs on the real
 
 | | Work | Size | Done when |
 | --- | --- | --- | --- |
-| 1 | Vector unit: one table for four functions, a product of two vectors, the constant of a norm as a setting | small: a change to a built block | bit-exact against `language.py`; the 50 scenes again with norms of 2,560 told 2,048 |
+| 1 | ~~Vector unit: one table for four functions, a product of two vectors, the constant of a norm~~ done 2026-12-22 | small: a change to a built block | bit-exact against `language.py`; the 50 scenes again with norms of 2,560 told 2,048 |
 | 2 | Attention with a last position; conversion with the sums of the squares | small | bit-exact tests |
 | 3 | Short convolution and gates | small, two new blocks | bit-exact tests, size with Vivado |
 | 4 | **The language sequencer** | **the largest step**, like the encoder's sequencer | one layer of each kind bit-exact in Clash, then the whole language part on one scene in Verilator |
@@ -91,8 +91,9 @@ Still to do, rewritten on 2026-12-22 for Qwen3.5-4B with the image encoder on th
       the simulation before, nothing overflows, see [results](results.md#the-language-part-in-integers)
 - [x] One design for both halves, on paper: two sequencers take turns on the blocks of the encoder, which need small changes; two small new blocks; about
       2.4 GB of memory, so Linux has to keep to 1.5 GB, see [design.md](design.md)
-- [ ] Vector unit: one table for GELU, SiLU, sigmoid and softplus; a product of two vectors; the small constant of a norm as a setting. Then the 50 scenes
-      again with the norms of 2,560 told 2,048
+- [x] Vector unit: one table for GELU, SiLU, sigmoid and softplus; a product of two vectors; the small constant of a norm. The 50 scenes again with
+      the norms of 2,560 told 2,048 and SiLU in steps of 1/32: +0.0020, it passes; 287 MHz alone, see
+      [results](results.md#the-vector-unit-for-both-halves-built-and-measured)
 - [ ] Attention with a last position; conversion with the sums of the squares
 - [ ] The short convolution and the gates
 - [ ] The language sequencer: one layer of each kind, then the whole language part, bit-exact against `language.py`

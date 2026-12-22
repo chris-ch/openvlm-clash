@@ -59,7 +59,7 @@ library
       OpenVLM.Attention.Unit
       OpenVLM.Attention.ValueSum
       OpenVLM.Converter
-      OpenVLM.Encoder.Gelu
+      OpenVLM.Encoder.Curves
       OpenVLM.Encoder.Layers
       OpenVLM.Encoder.VectorUnit
       OpenVLM.Engine

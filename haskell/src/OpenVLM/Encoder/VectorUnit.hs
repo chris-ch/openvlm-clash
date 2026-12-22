@@ -1,22 +1,26 @@
--- | The element-wise work of the image encoder on S16.16 values, four per cycle: LayerNorm, GELU, the rotation of Q and K,
--- and the residual addition. The arithmetic is in doc/encoder.md, and in python/encoder.py bit for bit.
+-- | The element-wise work of both halves of the model on S16.16 values, four per cycle: LayerNorm and RMSNorm, four functions
+-- (GELU, SiLU, sigmoid, softplus), a function of one vector times another, the rotation of Q and K, and the residual addition.
+-- The arithmetic is in doc/encoder.md and doc/language.md, and in python/encoder.py and python/language.py bit for bit.
 --
--- The vector unit of openllm-clash does most of it. In front of it the mean is subtracted; behind it the bias is added.
+-- The vector unit of openllm-clash does the norms, the rotation and the addition. In front of it the mean is subtracted;
+-- behind it the bias is added. The functions have their own way.
 module OpenVLM.Encoder.VectorUnit
-  ( Operation(..), Group(..), Outputs(..), ResultCycles, vectorUnit, encoderVectorUnitTop
+  ( Operation(..), Function(..), Size(..), Group(..), Outputs(..), ResultCycles, vectorUnit, encoderVectorUnitTop
   ) where
 
 import Clash.Prelude
 import Data.Maybe (fromMaybe, isJust)
 import OpenLLM.Arithmetic (delayLine, flagDelay, saturated)
+import OpenLLM.VectorUnit (Size(..))
 import qualified OpenLLM.VectorUnit as Library
-import OpenVLM.Encoder.Gelu (GeluCycles, gelu)
+import OpenVLM.Encoder.Curves (CurveCycles, Function(..), curve)
 
 data Operation
-  = Measurement     -- ^ first pass of LayerNorm: no output
-  | Normalisation   -- ^ second pass of LayerNorm: 'other' is the weight divided by the square root of 2, S12.20
-  | Gelu
-  | Rotation        -- ^ values: a, b, a', b' with b = a + 32; 'other': cos, sin, cos', sin' in S2.14
+  = Measurement Size  -- ^ first pass of a norm: no output. The size the unit is told; the weights of the norm make up for the difference
+  | Normalisation     -- ^ second pass of a norm: 'other' is the weight, S12.20
+  | Curve Function    -- ^ the function of the values
+  | Gated Function    -- ^ the function of the values, times 'other', in S16.16
+  | Rotation          -- ^ values: a, b, a', b' with b = a + 32; 'other': cos, sin, cos', sin' in S2.14
   | Addition        -- ^ values + 'other'
   deriving (Generic, NFDataX, Show, Eq)
 
@@ -56,11 +60,11 @@ vectorUnit input = Outputs <$> ready' <*> results' <*> mean'
 
   -- In front: values minus mean. GELU has its own way.
   difference1 = pipe (repeat 0) ((\g -> let m = if isNorm (operation g) then centre g else 0 in map (`sub` m) (values g)) <$> group0) :: Signal dom (Vec 4 (Signed 33))
-  isNorm o = o == Measurement || o == Normalisation
+  isNorm = \case { Measurement _ -> True; Normalisation -> True; _ -> False }
   group1 = pipe (Library.Group Library.Addition (repeat 0) (repeat 0) False)
                 ((\g -> Library.Group (translated (operation g)) (repeat 0) (other g) (final g)) <$> group0)
   translated = \case
-    Measurement   -> Library.Measurement Library.Elements2048
+    Measurement n -> Library.Measurement n
     Normalisation -> Library.Normalisation
     Rotation      -> Library.Rotation
     _             -> Library.Addition
@@ -68,19 +72,31 @@ vectorUnit input = Outputs <$> ready' <*> results' <*> mean'
                 ((\g d -> g { Library.values = map saturated d }) <$> group1 <*> difference1)
   (ready2, results20) = Library.vectorUnit ((\v g -> if v then Just g else Nothing) <$> flagDelay d2 valid0 <*> group2)
 
+  -- The functions, and the products: the other value in two halves of 16 bits, each multiplied in its own DSP slices with a register
+  -- behind, then added up in the next cycle.
+  function0 = (\g -> case operation g of { Curve f -> f; Gated f -> f; _ -> Gelu }) <$> group0
+  curves7 = traverse (curve function0) (sequenceA (values <$> group0)) :: Signal dom (Vec 4 (Signed 32))
+  other7 = delayLine (SNat @CurveCycles) (repeat 0) (other <$> group0)
+  low8 = pipe (repeat 0) (zipWith (\c o -> mul c (bitCoerce (0 :: Bit, truncateB (bitCoerce o :: Unsigned 32) :: Unsigned 16) :: Signed 17)) <$> curves7 <*> other7) :: Signal dom (Vec 4 (Signed 49))
+  high8 = pipe (repeat 0) (zipWith (\c o -> mul c (truncateB (o `shiftR` 16) :: Signed 16)) <$> curves7 <*> other7) :: Signal dom (Vec 4 (Signed 48))
+  sum10 = pipe (repeat 0) (zipWith (\h l -> (resize h `shiftL` 16) + resize l + 32768) <$> pipe (repeat 0) high8 <*> pipe (repeat 0) low8) :: Signal dom (Vec 4 (Signed 65))
+  gated11 = pipe (repeat 0) (map (\x -> saturated (x `shiftR` 16)) <$> sum10) :: Signal dom (Vec 4 (Signed 32))
+  curves20 = delayLine (SNat @(20 - CurveCycles)) (repeat 0) curves7
+  gated20 = delayLine d9 (repeat 0) gated11
+  own20 = delayLine d20 Nothing ((\g -> case operation g of { Curve _ -> Just False; Gated _ -> Just True; _ -> Nothing }) <$> group0)
   -- Behind: plus bias. All other operations add 0.
-  gelu20 = traverse (delayLine (SNat @(20 - GeluCycles)) 0 . gelu) (sequenceA (values <$> group0)) :: Signal dom (Vec 4 (Signed 32))
-  isGelu20 = delayLine d20 False ((== Gelu) . operation <$> group0)
-  result21 = pipe (repeat 0) ((\own g r -> if own then g else maybe (repeat 0) fst r) <$> isGelu20 <*> gelu20 <*> results20)
+  result21 = pipe (repeat 0) ((\own c p r -> case own of { Just False -> c; Just True -> p; Nothing -> maybe (repeat 0) fst r })
+                              <$> own20 <*> curves20 <*> gated20 <*> results20)
   offsets21 = delayLine d21 (repeat 0) ((\g -> if operation g == Normalisation then offsets g else repeat 0) <$> group0)
   sum22 = pipe (repeat 0) (zipWith add <$> result21 <*> offsets21) :: Signal dom (Vec 4 (Signed 33))
   result23 = pipe (repeat 0) (map saturated <$> sum22) :: Signal dom (Vec 4 (Signed 32))
-  valid23 = flagDelay (SNat @ResultCycles) ((\v g -> v && operation g /= Measurement) <$> valid0 <*> group0)
+  valid23 = flagDelay (SNat @ResultCycles) ((\v g -> v && not (measuring (operation g))) <$> valid0 <*> group0)
+  measuring = \case { Measurement _ -> True; _ -> False }
   final23 = delayLine (SNat @ResultCycles) False (final <$> group0)
   results' = (\v x l -> if v then Just (x, l) else Nothing) <$> valid23 <*> result23 <*> final23
 
   -- The library sees a measurement two cycles late.
-  measures = maybe False ((== Measurement) . operation) <$> input
+  measures = maybe False (measuring . operation) <$> input
   ready' = (\r a b -> r && not a && not b) <$> ready2 <*> flagDelay d1 measures <*> flagDelay d2 measures
 
   -- The mean of a vector, while it is written.

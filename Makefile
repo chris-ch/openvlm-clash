@@ -96,7 +96,7 @@ chip35-inputs: ## Matrix inputs of Qwen3.5-4B with a scale per vector or for eve
 	$(OFFLINE) $(PYTHON) python/chip35.py --model data/qwen3.5-4b --output $(CHIP35) --inputs
 
 chip35-language: ## The language part of Qwen3.5-4B in the integers of the planned hardware, on the 50 scenes (after chip35-model; ARGS="--scenes 2" for a quick check)
-	$(OFFLINE) $(PYTHON) python/language.py --model data/qwen3.5-4b --weights $(CHIP35) $(ARGS)
+	PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True $(OFFLINE) $(PYTHON) python/language.py --model data/qwen3.5-4b --weights $(CHIP35) $(ARGS)
 
 chip35-scenes: ## Describe the 50 general scenes with Qwen3.5-4B in small numbers (ARGS=--check|--batch)
 	$(OFFLINE) $(PYTHON) python/scenes.py --model data/qwen3.5-4b --chip35 $(CHIP35) $(ARGS)
@@ -113,9 +113,10 @@ chip35-encoder-scenes: ## Describe the 50 general scenes with that encoder (ARGS
 chip35-encoder-integers: ## Check the encoder in the integers of the planned hardware (after chip35-encoder; ARGS=--steps for the single steps)
 	$(OFFLINE) $(PYTHON) python/encoder.py --model data/qwen3.5-4b --encoder $(ENCODER35) --weights $(CHIP35) $(ARGS)
 
-hardware-vectors: ## Write the test vectors for the hardware, from the integers in python/state.py and python/encoder.py
+hardware-vectors: ## Write the test vectors for the hardware, from the integers in python/state.py, python/encoder.py and python/language.py
 	$(PYTHON) python/state_vectors.py
 	$(PYTHON) python/encoder_vectors.py
+	$(PYTHON) python/language_vectors.py
 
 hardware-test: ## Test the hardware against those vectors (Haskell/Clash, in the container of openllm-clash); without the slow layers
 	tools/container.sh cabal test openvlm-test --test-show-details=direct --test-option=--skip --test-option=Layers $(ARGS)

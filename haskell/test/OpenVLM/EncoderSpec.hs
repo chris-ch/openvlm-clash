@@ -1,5 +1,5 @@
--- | Compares the vector unit of the image encoder with the integers of python/encoder.py, in
--- haskell/test/vectors/encoder.txt.
+-- | Compares the vector unit with the integers of python/encoder.py, in haskell/test/vectors/encoder.txt, and with those of
+-- python/language.py for the language part, in haskell/test/vectors/language.txt.
 module OpenVLM.EncoderSpec (spec) where
 
 import Clash.Prelude
@@ -61,14 +61,62 @@ mixed (x : xs) (y : ys) = x : y : mixed xs ys
 mixed xs ys = xs P.++ ys
 
 spec :: Spec
-spec = parallel $ describe "Vector unit of the image encoder" $ do
+spec = parallel $ do
+  encoderSpec
+  languageSpec
+
+-- | The norm is told one of the sizes it has.
+sizeOf :: Integer -> Size
+sizeOf = \case { 128 -> Elements128; 256 -> Elements256; 512 -> Elements512; _ -> Elements2048 }
+
+-- | A field of one number.
+single :: String -> Case -> Integer
+single name c = case field name c of
+  [x] -> x
+  _   -> P.error ("not one number: " P.++ name)
+
+languageSpec :: Spec
+languageSpec = describe "Vector unit, as the language part uses it" $ do
+  text <- runIO (P.readFile "test/vectors/language.txt")
+  let given name = case [ rest | (title, _) : rest <- cases text, title == "name " P.++ name ] of
+        c : _ -> c
+        []    -> P.error ("no case " P.++ name)
+      functions = [("silu", Silu), ("sigmoid", Sigmoid), ("softplus", Softplus)]
+  P.mapM_ (\(name, f) -> do
+      it (name P.++ ": every step of the table, both ends and beyond") $
+        resultsOf (outputs (vector (Curve f) (field "x" (given name)) junk junk 77)) `shouldMatch` field "y" (given name)
+      it (name P.++ " of one vector times another") $ do
+        let c = given ("gated " P.++ name)
+        resultsOf (outputs (vector (Gated f) (field "x" c) (field "other" c) junk 77)) `shouldMatch` field "y" c)
+    functions
+  it "functions of all four kinds in turn, one group each" $ do
+    let parts = [ (f, chunks 4 (field "x" (given name)), chunks 4 (field "y" (given name))) | (name, f) <- functions ]
+        events = [ Cycle (Just (Group (Curve f) (four (xs P.!! i)) (four junk) (four junk) 0 False)) | i <- [0 :: Int .. 99], (f, xs, _) <- parts ]
+        expected = P.concat [ ys P.!! i | i <- [0 :: Int .. 99], (_, _, ys) <- parts ]
+    resultsOf (outputs events) `shouldMatch` expected
+  P.mapM_ (\name -> it name $ do
+      let c = given name
+          n = P.length (field "weight" c)
+          size = sizeOf (single "size" c)
+          constant = single "constant" c
+          -- All groups of a vector are measured; the small constant, if any, comes as one more group, the last.
+          measured x
+            | constant == 0 = vector (Measurement size) x junk junk 0
+            | otherwise = [ Cycle (Just (Group (Measurement size) (four v) (four junk) (four junk) 0 False)) | v <- chunks 4 x ]
+                          P.++ [Cycle (Just (Group (Measurement size) (four [constant, 0, 0, 0]) (four junk) (four junk) 0 True))]
+          normalised x = vector Normalisation x (field "weight" c) (P.repeat 0) 0
+      resultsOf (outputs (P.concat [ measured x P.++ [UntilReady] P.++ normalised x | x <- chunks n (field "x" c) ])) `shouldMatch` field "y" c)
+    ["norm of 2560", "norm of 256", "norm of 128, 8 more fraction bits, scale 0.002", "norm of 128, 8 more fraction bits, scale 1e-05"]
+
+encoderSpec :: Spec
+encoderSpec = describe "Vector unit of the image encoder" $ do
   text <- runIO (P.readFile "test/vectors/encoder.txt")
   let given name = case [ rest | (title, _) : rest <- cases text, title == "name " P.++ name ] of
         c : _ -> c
         []    -> P.error ("no case " P.++ name)
   P.mapM_ (\name -> do
       let c = given name
-          measured v = vector Measurement (total v) junk junk (average v)
+          measured v = vector (Measurement Elements2048) (total v) junk junk (average v)
           normalised v = vector Normalisation (total v) (field "weight" c) (field "bias" c) (average v)
       it (name P.++ ": sums and their means") $ do
         let os = outputs (P.concat [ vector Addition (a v) (b' v) junk 999999 | v <- vectorsOf c ])
@@ -80,14 +128,14 @@ spec = parallel $ describe "Vector unit of the image encoder" $ do
       it (name P.++ ": LayerNorm with other work in between") $ do
         -- Sums of the next vector while this one is measured, and GELU while it is normalised.
         let g = given "gelu"
-            curve = vector Gelu (P.take 1024 (field "x" g)) junk junk 5
+            curve = vector (Curve Gelu) (P.take 1024 (field "x" g)) junk junk 5
             os = outputs (P.concat [ mixed (measured v) (vector Addition (a v) (b' v) junk 1) P.++ [UntilReady] P.++ mixed (normalised v) curve | v <- vectorsOf c ])
             expected v = total v P.++ P.concat (P.zipWith (P.++) (chunks 4 (wanted v)) (chunks 4 (P.take 1024 (field "y" g))))
         resultsOf os `shouldMatch` P.concatMap expected (vectorsOf c)
         P.map toInteger (mapMaybe mean os) `shouldMatch` field "mean" c)
     ["ordinary", "extreme", "real"]
   P.mapM_ (\name -> it (name P.++ ": every step of the table") $
-      resultsOf (outputs (vector Gelu (field "x" (given name)) junk junk 77)) `shouldMatch` field "y" (given name))
+      resultsOf (outputs (vector (Curve Gelu) (field "x" (given name)) junk junk 77)) `shouldMatch` field "y" (given name))
     ["gelu", "real gelu"]
   it "rotation of Q and K, heads of 64" $ do
     let c = given "rotation"
@@ -97,8 +145,8 @@ spec = parallel $ describe "Vector unit of the image encoder" $ do
     resultsOf os `shouldMatch` P.concatMap pairs (chunks 64 (field "y" c))
   it "takes 23 cycles for a result, and 4 more for the mean" $ do
     let os = outputs (vector Addition (P.replicate 1024 1) (P.replicate 1024 1) junk 0)
-        at f = P.minimum [ i | (i, o) <- P.zip [0 :: Int ..] os, f o ]
-        firstResult = at (\o -> case results o of { Just _ -> True; _ -> False })
+        firstWhere f = P.minimum [ i | (i, o) <- P.zip [0 :: Int ..] os, f o ]
+        firstResult = firstWhere (\o -> case results o of { Just _ -> True; _ -> False })
         lastResult = P.last [ i | (i, o) <- P.zip [0 ..] os, Just (_, True) <- [results o] ]
         meanAt = P.last (catMaybes [ i <$ mean o | (i, o) <- P.zip [0 ..] os ])
     -- Two empty cycles and the one of the reset come first.

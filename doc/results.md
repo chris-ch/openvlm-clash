@@ -38,6 +38,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-22 | The language part of Qwen3.5-4B may take its matrix inputs with a scale for every 128 values, like the engine of the encoder, if the distance from the unrounded model grows by at most 0.01 against one scale per vector (mean of the 50 scenes) | The same limit as for the state and the encoder. Fixed before the run |
 | 2026-12-22 | **The language part takes its matrix inputs with a scale for every 128 values** | Decided by the user after the test: the distance from the unrounded model falls from 0.1373 to 0.0945, and the encoder's engine works this way already. No new calibration needed, see [the test](#the-language-part-with-a-scale-for-every-128-values) |
 | 2026-12-22 | The integer arithmetic of the language part is good enough if the distance from the unrounded model grows by at most 0.01 against the simulation of chip35.py (mean of the 50 scenes), and no value overflows | The same limit as for the encoder and the state. Fixed before the run on the 50 scenes; only 2 scenes had been tried, to find mistakes |
+| 2026-12-22 | Norms of 2,560 values told 2,048; SiLU in steps of 1/32, sigmoid and softplus in steps of 1/16 (proposed) | Passes the same limit: +0.0020. Needs no change to openllm-clash, and 1.5 block RAMs more than steps of 1/16 everywhere, see [the vector unit for both halves](#the-vector-unit-for-both-halves-built-and-measured) |
 
 ## Choice of model
 
@@ -1129,11 +1130,43 @@ Now every step is in integers. Both get the same image vectors, from the simulat
 - **Attention runs in rounds of the four query heads that share one K and V head, for one position,** so the four queries of a round share one last
   position. Reading K and V four times per pass costs about 2.5 ms per pass (estimate), next to about 140 ms for the weights.
 - **The norms of 2,560 values will be told 2,048,** a size the vector unit of openllm-clash already has. `language.py` uses 4,096 today and has to be
-  run again on the 50 scenes once the vector unit is built.
+  run again on the 50 scenes once the vector unit is built. Done: [it passes](#the-vector-unit-for-both-halves-built-and-measured), with SiLU in finer steps.
 - **Memory: about 2.4 GB for both halves (estimate),** more than the 2 GB that openllm-clash leaves to the chip. Linux has to keep to about 1.5 GB of
   the 4 GB. Not tried on a board.
 - **Order of the work:** vector unit; attention and conversion; convolution and gates; the language sequencer, one layer of each kind and then all,
   bit-exact against `language.py`; both halves in Verilator; Vivado; then the memory ports of openllm-clash and the board.
+
+### The vector unit for both halves, built and measured
+
+2026-12-22. The vector unit of the encoder grown for the language part ([`Curves.hs`](../haskell/src/OpenVLM/Encoder/Curves.hs),
+[`VectorUnit.hs`](../haskell/src/OpenVLM/Encoder/VectorUnit.hs)): one table for GELU, SiLU, sigmoid and softplus; the product of a curve and a
+second vector (SiLU(gate) times up, attention times sigmoid(gate)); the norms of 128 and 256 values. The norm of 2,560 values is done by the vector
+unit of openllm-clash, used as a library: it has the sizes 128, 256, 512 and 2,048, so it is told 2,048 and the weights of the norm make up for the
+difference. The larger small constant for the results of the state unit comes in as one more measured group of four values; the library is not changed.
+
+**Choice of the table, measured on the 50 scenes** with `python/language.py` and its variants (limit: at most +0.01 against the simulation, 0.0946):
+
+| Steps of the table | Norms of 2,560 told | Distance from the unrounded model | Against the simulation |
+| --- | --- | --- | --- |
+| all 1/32 | 4,096 (a size the library does not have) | 0.0859 | −0.0086 |
+| all 1/32 | 2,048 | 0.0994 | +0.0048 |
+| all 1/16 | 2,048 | 0.1048 | +0.0102, fails |
+| all 1/16 | 4,096 | 0.1055 | +0.0109, fails |
+| **SiLU 1/32, sigmoid and softplus 1/16** | **2,048** | **0.0966** | **+0.0020 ± 0.0021**, 87.5% same first choice |
+
+- **The chosen one passes, and nothing overflows.** Run again with `make chip35-language`: the same 0.0966.
+- **SiLU is the function that needs the finer steps;** sigmoid and softplus do not. SiLU then takes 1,024 entries of the table, the others 512 each:
+  2,560 entries in all.
+- **Not explained:** with steps of 1/32 everywhere, telling 4,096 scores 0.0135 better than telling 2,048, although on two scenes the norms told
+  2,048 are closer to the exact norm (largest error 0.0146 against 0.0428). The difference is about six times the spread between scenes. One guess,
+  not checked: the reference is itself rounded. It does not matter for the choice, since 2,048 passes.
+- **Bit-exact against Python:** 72 of 72 tests (`make hardware-test`), 11 of them new: every step of the four tables, the products, the norms of
+  2,560, 256 and 128 values, the last with 8 more fraction bits at two scales. The image encoder in Verilator is unchanged: the same memory as Python,
+  317,930 and 937,413 cycles.
+- **Vivado, the vector unit alone** (`make hardware-size UNIT=encoder_vector_unit MHZ=250`): **287 MHz** (slack +0.51 ns at 250 MHz), 5,354 LUTs,
+  49 DSPs, 10.5 block RAMs. Before, for the encoder only: 300 MHz, 4,607 LUTs, 33 DSPs, 4.5 block RAMs. The product of 32 by 32 bits is split into
+  two halves; in one cycle it reached only 223 MHz.
+- **Not yet:** the sequencer of the language part does not use these operations yet, so nothing of the language part runs in hardware so far.
 
 ## Which device could analyse any image?
 
