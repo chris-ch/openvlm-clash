@@ -35,7 +35,7 @@ unexport VIRTUAL_ENV
 
 .DEFAULT_GOAL := help
 .PHONY: help setup setup-tests setup-4b setup-qwen35 describe compare scenes rows chip-model chip-describe chip-scenes chip-causes chip-compare \
-        chip35-model chip35-scenes chip35-state chip35-encoder chip35-encoder-scenes chip35-encoder-integers hardware-test hardware-size hardware-parts hardware-vectors
+        chip35-model chip35-scenes chip35-state chip35-inputs chip35-encoder chip35-encoder-scenes chip35-encoder-integers hardware-test hardware-size hardware-parts hardware-vectors
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' Makefile
@@ -91,6 +91,9 @@ chip35-model: ## Round Qwen3.5-4B to 4-bit weights for new hardware (needs openl
 
 chip35-state: ## How many bits does the state of Qwen3.5-4B need? (after chip35-scenes; ARGS="16 unit")
 	$(OFFLINE) $(PYTHON) python/chip35.py --model data/qwen3.5-4b --output $(CHIP35) --state $(ARGS)
+
+chip35-inputs: ## Matrix inputs of Qwen3.5-4B with a scale per vector or for every 128 values, on the 50 scenes (after chip35-scenes)
+	$(OFFLINE) $(PYTHON) python/chip35.py --model data/qwen3.5-4b --output $(CHIP35) --inputs
 
 chip35-scenes: ## Describe the 50 general scenes with Qwen3.5-4B in small numbers (ARGS=--check|--batch)
 	$(OFFLINE) $(PYTHON) python/scenes.py --model data/qwen3.5-4b --chip35 $(CHIP35) $(ARGS)

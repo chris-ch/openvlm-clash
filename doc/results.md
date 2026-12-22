@@ -35,6 +35,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-21 | Not Qwen3-VL-4B (proposed) | 3 fewer descriptions with a mistake where 7 were required, see [the test](#two-4b-models-on-the-50-scenes) |
 | 2026-12-21 | **New hardware is fine;** the vision device does not have to use the same chip design as openllm-clash | Decided by the user. Reuse is welcome, not required. A different kind of layer is a cost, not a reason to exclude a model |
 | 2026-12-21 | The sampling period follows from the processing time; 2 minutes is good enough for some uses | Decided by the user, see [how often](#how-often-can-the-board-look) |
+| 2026-12-22 | The language part of Qwen3.5-4B may take its matrix inputs with a scale for every 128 values, like the engine of the encoder, if the distance from the unrounded model grows by at most 0.01 against one scale per vector (mean of the 50 scenes) | The same limit as for the state and the encoder. Fixed before the run |
 
 ## Choice of model
 
@@ -980,6 +981,22 @@ it showed where the size came from.
   registers add a cycle at the start of each step and at a few hand-overs. The last version is **bit-exact** in both long cases too, with the same cycles.
 - **So the estimate of about 4.3 s per picture at 250 MHz stands** (estimate, from simulated cycles; nothing ran on a board).
 - **Machine note:** two Vivado runs at once (about 6 GB each) and the editor exhausted the 30 GB of this computer once. `make hardware-size UNIT=encoder MHZ=250` runs one.
+
+### The language part with a scale for every 128 values
+
+2026-12-22. **Measured** on the laptop (`make chip35-inputs`, on the GPU). The matrices of the language part of Qwen3.5-4B now take their 8-bit inputs as the engine of the
+image encoder does: a scale for every 128 values instead of one for the whole vector. Everything else as in [the earlier test](#does-qwen35-4b-survive-small-numbers): the same 4-bit weights, the
+state in 16 bits, Q, K and V and the KV cache with one scale per vector. Predictions along the 50 descriptions, against the unrounded model.
+
+| Matrix inputs | Distance from the unrounded model | Same first choice |
+| --- | --- | --- |
+| One scale per vector | 0.1373 | 85.2% |
+| One scale for every 128 values | **0.0945** | **87.5%** |
+
+- **It passes the rule fixed before the run** (at most 0.01 more): the distance is 0.043 ± 0.005 *smaller*. A vector with a few large values no longer flattens all the others.
+- **For the hardware:** the language part can use the encoder's matrix engine as it is. No second format of inputs is needed.
+- **Not done:** the weights were calibrated (GPTQ) with inputs rounded per vector; calibrating them with the new inputs might help a little more. The 50 descriptions were not written and read
+  again; the rule asked only for the distance. Q, K and V with a scale for every 128 values (half a head of 256) were not tried.
 
 ## Which device could analyse any image?
 

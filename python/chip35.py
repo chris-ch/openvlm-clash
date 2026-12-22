@@ -5,7 +5,8 @@ every token updates.
 
 - Weights: 4 bits, with an 8-bit scale for every 32 of them (GPTQ). The few that steer the state, and the short
   convolution, get 8 bits
-- 8 bits, one scale per vector: the input of every matrix, Q, K and V in both kinds of attention, the KV cache
+- 8 bits, one scale per vector: the input of every matrix (or one for every 128 values, see --inputs), Q, K and V in both kinds
+  of attention, the KV cache
 - The state of the linear attention: 16 bits, or as many as asked for, one scale for every 128 values
 - Image vectors: 4-bit rows. Image encoder: 8 bits, one scale for every 128 values
 - Not simulated: norms, gates, the convolution's sums and the functions (sigmoid, softplus, exp) stay in floating point
@@ -41,6 +42,7 @@ STAGES = {
     "linear_attention": (("linear_attn.in_proj_qkv", "linear_attn.in_proj_z"), ("linear_attn.out_proj",), *TRANSITION),
 }
 SMALL = ("linear_attn.in_proj_a", "linear_attn.in_proj_b", "linear_attn.conv1d")
+INPUTS = {"block": 0}  # values with a scale of their own at the input of a matrix; 0: the whole vector
 
 ALL_MASK_ATTENTION_FUNCTIONS.register("int8-encoder", sdpa_mask)  # without it, padding would be ignored
 
@@ -57,7 +59,7 @@ class Matrix(torch.nn.Module):
         return self.integers[chosen] * self.scales[chosen].repeat_interleave(GROUP, -1)
 
     def forward(self, vectors: torch.Tensor) -> torch.Tensor:
-        vectors = round_blocks(vectors, 0)
+        vectors = round_blocks(vectors, INPUTS["block"])
         parts = [functional.linear(vectors, self.rows(slice(first, first + ROWS))) for first in range(0, len(self.integers), ROWS)]
         return torch.cat(parts, -1)
 
@@ -305,6 +307,43 @@ def compare_states(folder: Path, weights: Path, settings: list) -> None:
     print("distance: Kullback-Leibler divergence; more: than with a state that is not rounded.")
 
 
+def compare_inputs(folder: Path, weights: Path) -> None:
+    """Matrix inputs with one scale per vector, or one for every 128 values as in the engine of the image encoder. All else as before."""
+    from causes import examples as scenes, predictions
+    from scenes import loaded as unrounded
+
+    processor = AutoProcessor.from_pretrained(folder, local_files_only=True)
+    texts = scenes(processor, "scenes-qwen3.5-4b-chip", enable_thinking=False)
+    model = unrounded(folder)[0]
+    original = [predictions(model, *text).half().cpu() for text in texts]
+    del model
+    gc.collect()
+    torch.cuda.empty_cache()
+
+    def distance(expected: torch.Tensor, found: torch.Tensor) -> float:
+        return (expected.exp() * (expected - found)).sum(-1).mean().item()
+
+    model = loaded(folder, weights)
+    found, same = {0: [], 128: []}, {0: 0, 128: 0}
+    for text, first in zip(texts, original, strict=True):
+        first = first.cuda().float()
+        for block in found:
+            INPUTS["block"] = block
+            use_state(State(16))
+            result = predictions(model, *text)
+            found[block].append(distance(first, result))
+            same[block] += (first.argmax(-1) == result.argmax(-1)).sum().item()
+    INPUTS["block"] = 0
+    count = sum(len(part) for part in original)
+    before, after = torch.tensor(found[0]), torch.tensor(found[128])
+    more = after - before
+    print(f"{len(texts)} scenes, {count} words or parts of words")
+    for name, block, values in (("one scale per vector", 0, before), ("one scale for every 128", 128, after)):
+        print(f"{name:<26} distance {values.mean():.4f} from the unrounded model, same first choice {100 * same[block] / count:.1f}%")
+    print(f"more with every 128: {more.mean():+.4f} +- {more.std() / len(more) ** 0.5:.4f}")
+    print("distance: Kullback-Leibler divergence, mean over the words of a scene, then over the scenes.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", type=Path, required=True, help="folder of the unchanged model")
@@ -312,10 +351,14 @@ def main() -> None:
     parser.add_argument("--examples", action="store_true", help="only write the example answers, with the weights in 8 bits")
     parser.add_argument("--state", nargs="*", type=lambda x: x if x == INTEGERS else int(x),
                         help=f"instead, compare the state in fewer bits, or \"{INTEGERS}\"; without a list: {STATE_BITS}")
+    parser.add_argument("--inputs", action="store_true", help="instead, compare matrix inputs with a scale per vector and per 128 values")
     arguments = parser.parse_args()
     logging.set_verbosity_error()
     logging.disable_progress_bar()
 
+    if arguments.inputs:
+        compare_inputs(arguments.model, arguments.output)
+        return
     if arguments.state is not None:
         compare_states(arguments.model, arguments.output, arguments.state or list(STATE_BITS))
         return
