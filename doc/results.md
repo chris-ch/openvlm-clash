@@ -36,6 +36,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-21 | **New hardware is fine;** the vision device does not have to use the same chip design as openllm-clash | Decided by the user. Reuse is welcome, not required. A different kind of layer is a cost, not a reason to exclude a model |
 | 2026-12-21 | The sampling period follows from the processing time; 2 minutes is good enough for some uses | Decided by the user, see [how often](#how-often-can-the-board-look) |
 | 2026-12-22 | The language part of Qwen3.5-4B may take its matrix inputs with a scale for every 128 values, like the engine of the encoder, if the distance from the unrounded model grows by at most 0.01 against one scale per vector (mean of the 50 scenes) | The same limit as for the state and the encoder. Fixed before the run |
+| 2026-12-22 | **The language part takes its matrix inputs with a scale for every 128 values** | Decided by the user after the test: the distance from the unrounded model falls from 0.1373 to 0.0945, and the encoder's engine works this way already. No new calibration needed, see [the test](#the-language-part-with-a-scale-for-every-128-values) |
 
 ## Choice of model
 
@@ -995,8 +996,12 @@ state in 16 bits, Q, K and V and the KV cache with one scale per vector. Predict
 
 - **It passes the rule fixed before the run** (at most 0.01 more): the distance is 0.043 ± 0.005 *smaller*. A vector with a few large values no longer flattens all the others.
 - **For the hardware:** the language part can use the encoder's matrix engine as it is. No second format of inputs is needed.
-- **Not done:** the weights were calibrated (GPTQ) with inputs rounded per vector; calibrating them with the new inputs might help a little more. The 50 descriptions were not written and read
-  again; the rule asked only for the distance. Q, K and V with a scale for every 128 values (half a head of 256) were not tried.
+- **No new calibration is needed:** GPTQ records the inputs of the matrices unrounded, so the 4-bit weights are the same for either format. (Said wrongly at first in this entry.)
+  Calibrating with rounded inputs would be another method; not tried.
+- **Not done:** the 50 descriptions were not written and read again; the rule asked only for the distance. Q, K and V with a scale for every 128 values (half a head of 256) were not tried.
+- **Made the standard, 2026-12-22,** decided by the user: `python/chip35.py` now rounds every matrix input with a scale for every 128 values, the two small matrices of the linear attention
+  (`in_proj_a`, `in_proj_b`) included, which the first run above still gave one scale per vector. Measured again with these: distance **0.0946**, 0.043 ± 0.005 below one scale per vector, 87.5% the same first choice;
+  `make chip35-inputs`, 2 minutes.
 
 ## Which device could analyse any image?
 

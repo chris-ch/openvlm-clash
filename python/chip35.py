@@ -5,8 +5,9 @@ every token updates.
 
 - Weights: 4 bits, with an 8-bit scale for every 32 of them (GPTQ). The few that steer the state, and the short
   convolution, get 8 bits
-- 8 bits, one scale per vector: the input of every matrix (or one for every 128 values, see --inputs), Q, K and V in both kinds
-  of attention, the KV cache
+- 8 bits with a scale for every 128 values: the input of every matrix, as in the engine of the image encoder (--inputs compares
+  it with one scale per vector)
+- 8 bits, one scale per vector: Q, K and V in both kinds of attention, the KV cache
 - The state of the linear attention: 16 bits, or as many as asked for, one scale for every 128 values
 - Image vectors: 4-bit rows. Image encoder: 8 bits, one scale for every 128 values
 - Not simulated: norms, gates, the convolution's sums and the functions (sigmoid, softplus, exp) stay in floating point
@@ -42,7 +43,7 @@ STAGES = {
     "linear_attention": (("linear_attn.in_proj_qkv", "linear_attn.in_proj_z"), ("linear_attn.out_proj",), *TRANSITION),
 }
 SMALL = ("linear_attn.in_proj_a", "linear_attn.in_proj_b", "linear_attn.conv1d")
-INPUTS = {"block": 0}  # values with a scale of their own at the input of a matrix; 0: the whole vector
+INPUTS = {"block": 128}  # values with a scale of their own at the input of a matrix; 0: the whole vector
 
 ALL_MASK_ATTENTION_FUNCTIONS.register("int8-encoder", sdpa_mask)  # without it, padding would be ignored
 
@@ -176,7 +177,7 @@ def loaded(folder: Path, weights: Path):
             layer.self_attn.block = 0
         else:
             for name in ("in_proj_a", "in_proj_b"):
-                layer.linear_attn.get_submodule(name).register_forward_pre_hook(lambda _, inputs: (round_blocks(inputs[0], 0),))
+                layer.linear_attn.get_submodule(name).register_forward_pre_hook(lambda _, inputs: (round_blocks(inputs[0], INPUTS["block"]),))
     language.config._attn_implementation = "int8-encoder"
     use_state(State())
     return model
@@ -333,7 +334,7 @@ def compare_inputs(folder: Path, weights: Path) -> None:
             result = predictions(model, *text)
             found[block].append(distance(first, result))
             same[block] += (first.argmax(-1) == result.argmax(-1)).sum().item()
-    INPUTS["block"] = 0
+    INPUTS["block"] = 128
     count = sum(len(part) for part in original)
     before, after = torch.tensor(found[0]), torch.tensor(found[128])
     more = after - before
