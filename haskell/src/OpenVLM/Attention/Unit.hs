@@ -29,7 +29,9 @@ data Phase = Keys | Scoring | Values
   deriving (Generic, NFDataX, Show, Eq)
 
 -- | The queries in the engine and their scales must stay the same from the first K beat until the unit is ready for V. The
--- next K may follow right after the last V, while the results are still on their way. Positions: a multiple of four.
+-- next K may follow right after the last V, while the results are still on their way. Positions: a multiple of four for heads of
+-- 64; any number for heads of 256. Causal attention of the language part needs nothing more: a round of four queries of one position
+-- gets K and V only up to that position.
 {-# OPAQUE attention #-}
 attention
   :: forall dom. HiddenClockResetEnable dom

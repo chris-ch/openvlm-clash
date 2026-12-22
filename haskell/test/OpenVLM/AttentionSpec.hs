@@ -1,5 +1,5 @@
 -- | Compares attention, together with the matrix engine, with the integers of python/encoder.py, in
--- haskell/test/vectors/attention.txt.
+-- haskell/test/vectors/attention.txt, and with the causal attention of python/language.py, in language-attention.txt.
 module OpenVLM.AttentionSpec (spec) where
 
 import Clash.Prelude
@@ -83,6 +83,14 @@ spec = parallel $ describe "Attention" $ do
         ends = [ i | (i, o) <- P.zip [0 :: Int ..] os, Just (63, _) <- [results o] ]
     resultsOf 64 os `shouldMatch` expected [c, c]
     P.zipWith (-) (P.drop 1 ends) ends `shouldBe` [2076]
+  -- Causal attention of the language part: one round for the four query heads of one position, with K and V up to that position.
+  causal <- runIO (P.readFile "test/vectors/language-attention.txt")
+  let rounds = cases causal
+      title = P.concatMap P.fst . P.take 1
+  it ("256 elements, causal: one round per position, any number of positions: " P.++ L.intercalate ", " (P.map (P.drop 5 . title) rounds)) $
+    resultsOf 256 (outputs Elements256 (P.concatMap (headEvents 256) rounds)) `shouldMatch` expected rounds
+  it "256 elements, causal: the same from a memory that stalls" $
+    resultsOf 256 (outputs Elements256 (stalling (P.concatMap (headEvents 256) rounds))) `shouldMatch` expected rounds
   it "64 elements: 4,120 positions, more than one memory holds" $ do
     let c = given "64 repeated"
         longer (name, xs) = (name, if P.take 1 name `P.elem` ["k", "v"] then P.concat (P.replicate 103 xs) else xs)

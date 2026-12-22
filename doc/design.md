@@ -23,8 +23,8 @@ ARM processor ─> │                              │ ─> multiplexers ─> m
 | Block | Built? | The encoder uses it for | The language part uses it for | What has to change |
 | --- | --- | --- | --- | --- |
 | Matrix engine | yes, here | all matrices, Q times K | all matrices, the word table at the end, Q times K | nothing: rows of 2,560 inputs (2 + 20 beats) and 9,216 (5 + 72) were planned; the bias beat holds 0; weights in groups of 32 as in `chip35.py` |
-| Attention | yes, here | heads of 64, all patches | heads of 256, causal | a **last position** for the four queries of a round: scores after it are left out of the largest score and of the sum |
-| Conversion to INT8 | yes, here | blocks of 64, 128, 256 | the same, and heads of 128 for the state unit | the **sum of the squares** of each head of 128, for \|q\| and \|k\| |
+| Attention | yes, here | heads of 64, all patches | heads of 256, causal | nothing: a round of four queries of one position gets K and V only up to that position. Tested 2026-12-22 |
+| Conversion to INT8 | yes, here | blocks of 64, 128, 256 | the same, and heads of 128 for the state unit | the **sum of the squares** of each head of 128, for \|q\| and \|k\|: built 2026-12-22 |
 | Vector unit | yes, here | LayerNorm, GELU, rotation, addition | RMSNorm, SiLU, sigmoid, softplus, rotation, addition, products | one **table for four functions** (GELU, SiLU, sigmoid, softplus); a **product** of two vectors; the small constant of a norm as a setting, for the values with 24 fraction bits behind the state unit |
 | State unit | yes, here, alone | | linear attention | connect it: it takes q, k, v from the conversion and its factors from the gates |
 | Short convolution | no | | q, k, v of linear attention | new and small: 4 lanes of 4 multipliers, about 2,000 LUTs and 16 DSPs (estimate) |
@@ -39,7 +39,7 @@ ARM processor ─> │                              │ ─> multiplexers ─> m
 - **Two sequencers, not one.** The encoder's is built and bit-exact. The language part gets its own, in the same style: steps fixed in hardware.
   Multiplexers in front of the shared blocks pick the one that is working: about 2,000 LUTs (estimate).
 - **Attention in rounds of the four query heads of one K and V head, for one position.** Then the four queries of a round share one last position,
-  and the attention unit needs only one register for it. For four positions per pass, K and V of a head are read four times; with the few hundred
+  and the sequencer sends K and V only up to it: the attention unit needs no change. For four positions per pass, K and V of a head are read four times; with the few hundred
   words of a picture and its question, that is about 2.5 ms per pass (estimate), against about 140 ms for the weights.
 - **Norms of 2,560 values: the vector unit is told 2,048,** a size it has. The weights of the norm are multiplied by √(2,560 / 2,048) beforehand.
   Measured on the 50 scenes on 2026-12-22, with SiLU in steps of 1/32: see results.md.
@@ -61,7 +61,7 @@ openllm-clash gives the chip the upper 2 GB of the 4 GB and leaves the lower hal
 ## Order of the work
 
 1. Vector unit: the table of four functions, the product, the constant of the norms; bit-exact against `language.py`.
-2. Attention: the last position. Conversion: the sums of the squares.
+2. Attention: nothing, K and V go only up to the position of the round. Conversion: the sums of the squares. Done 2026-12-22.
 3. The two new blocks: short convolution and gates.
 4. The language sequencer: one layer of each kind, then the whole language part, bit-exact against `language.py`, in Clash and in Verilator.
 5. Both sequencers on the shared blocks: a picture and its description in Verilator; then the size with Vivado.

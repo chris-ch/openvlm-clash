@@ -1,5 +1,6 @@
--- | Converts S16.16 to INT8, four values per cycle without a pause, with a scale for every block of 64, 128 or 256 values.
--- The arithmetic is in doc/encoder.md, and in python/encoder.py bit for bit.
+-- | Converts S16.16 to INT8, four values per cycle without a pause, with a scale for every block of 64, 128 or 256 values, and
+-- the sum of the squares of the INT8 values of each block, for |q| and |k| of the state unit.
+-- The arithmetic is in doc/encoder.md and doc/language.md, and in python/encoder.py and python/language.py bit for bit.
 --
 -- The scale depends on the largest value of a block, so values wait in a memory until the scale of their block is known.
 -- Meanwhile the next blocks arrive.
@@ -27,13 +28,14 @@ data Scale = Scale
   } deriving (Generic, NFDataX, Show, Eq)
 
 -- | Values and scales come in the order of the input, of any mix of block sizes. The scales of a vector follow each
--- other once its last block is known. A vector has at most 100 blocks.
+-- other once its last block is known. A vector has at most 100 blocks. The sum of the squares of a block comes 2 cycles after
+-- its last values.
 {-# OPAQUE converter #-}
 converter
   :: forall dom. HiddenClockResetEnable dom
   => Signal dom (Maybe Group)
-  -> (Signal dom (Maybe (Vec 4 (Signed 8))), Signal dom (Maybe Scale))
-converter input = (converted, scales)
+  -> (Signal dom (Maybe (Vec 4 (Signed 8))), Signal dom (Maybe Scale), Signal dom (Maybe (Unsigned 22)))
+converter input = (converted, scales, squares)
  where
   pipe :: NFDataX a => a -> Signal dom a -> Signal dom a
   pipe = delay
@@ -102,6 +104,15 @@ converter input = (converted, scales)
   clipped :: Signed 16 -> Signed 8
   clipped = truncateB . max (-127) . min 127
 
+  -- The squares of the four values, then their sum over the block: at most 256 times 127^2, below 2^22.
+  ends10 = flagDelay d10 ((&&) <$> leaving <*> (snd <$> waiting))
+  group11 = pipe Nothing (fmap (sum . map (\x -> extend (bitCoerce (truncateB (mul x x :: Signed 16) :: Signed 15) :: Unsigned 15))) <$> converted)
+            :: Signal dom (Maybe (Unsigned 16))
+  end11 = pipe False ends10
+  fresh11 = register True (mux (isJust <$> group11) end11 fresh11)
+  total12 = pipe 0 ((\g f old -> maybe old (\x -> resize x + (if f then 0 else old)) g) <$> group11 <*> fresh11 <*> total12) :: Signal dom (Unsigned 22)
+  squares = (\e t -> if e then Just t else Nothing) <$> pipe False end11 <*> total12
+
   -- The smallest exponent of a vector is known at its end. Then its mantissas are shifted to it.
   end30 = flagDelay (SNat @30) (vectorEnd <$> group0)
   lowest30 = (\new e old -> if new then e else min e old) <$> newVector <*> power30 <*> lowest
@@ -122,12 +133,13 @@ converter input = (converted, scales)
   (Synthesize
     { t_name   = "converter"
     , t_inputs = [ PortName "clk", PortName "rst", PortName "en", PortName "group" ]
-    , t_output = PortProduct "" [ PortName "converted", PortName "scales" ]
+    , t_output = PortProduct "" [ PortName "converted", PortName "scales", PortName "squares" ]
     }) #-}
 {-# OPAQUE converterTop #-}
 converterTop
   :: Clock System -> Reset System -> Enable System
   -> Signal System (Maybe Group)
-  -> (Signal System (Maybe (Vec 4 (Signed 8))), Signal System (Maybe Scale))
+  -> (Signal System (Maybe (Vec 4 (Signed 8))), Signal System (Maybe Scale), Signal System (Maybe (Unsigned 22)))
 converterTop = exposeClockResetEnable $ \group ->
-  let (converted, scales) = converter (register Nothing group) in (register Nothing converted, register Nothing scales)
+  let (converted, scales, squares) = converter (register Nothing group)
+  in (register Nothing converted, register Nothing scales, register Nothing squares)

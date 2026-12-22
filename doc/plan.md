@@ -18,7 +18,7 @@ Status on 2026-12-22. The board stage begins once openllm-clash runs on the real
 | | Work | Size | Done when |
 | --- | --- | --- | --- |
 | 1 | ~~Vector unit: one table for four functions, a product of two vectors, the constant of a norm~~ done 2026-12-22 | small: a change to a built block | bit-exact against `language.py`; the 50 scenes again with norms of 2,560 told 2,048 |
-| 2 | Attention with a last position; conversion with the sums of the squares | small | bit-exact tests |
+| 2 | ~~Attention with a last position; conversion with the sums of the squares~~ done 2026-12-22: attention needed no change | small | bit-exact tests |
 | 3 | Short convolution and gates | small, two new blocks | bit-exact tests, size with Vivado |
 | 4 | **The language sequencer** | **the largest step**, like the encoder's sequencer | one layer of each kind bit-exact in Clash, then the whole language part on one scene in Verilator |
 | 5 | Both halves on the shared blocks | medium | a picture to its first words bit-exact in Verilator (a whole description takes about 5 hours to simulate, estimate); Vivado: it fits, at 250 MHz |
@@ -94,7 +94,8 @@ Still to do, rewritten on 2026-12-22 for Qwen3.5-4B with the image encoder on th
 - [x] Vector unit: one table for GELU, SiLU, sigmoid and softplus; a product of two vectors; the small constant of a norm. The 50 scenes again with
       the norms of 2,560 told 2,048 and SiLU in steps of 1/32: +0.0020, it passes; 287 MHz alone, see
       [results](results.md#the-vector-unit-for-both-halves-built-and-measured)
-- [ ] Attention with a last position; conversion with the sums of the squares
+- [x] Attention with a last position: not needed, K and V go only up to the position of the round; the conversion gives the sums of the
+      squares. Bit-exact, converter 279 MHz, see [results](results.md#causal-attention-and-the-sums-of-the-squares-built-and-tested)
 - [ ] The short convolution and the gates
 - [ ] The language sequencer: one layer of each kind, then the whole language part, bit-exact against `language.py`
 - [ ] Both halves on the shared blocks, in Verilator, then the size with Vivado

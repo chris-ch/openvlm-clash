@@ -572,7 +572,7 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
       _ | s `elem` (FirstNorm :> SecondNorm :> Attended :> Nil) -> Just (Converter.Group v False (n .&. 31 == 31) (n .&. 255 == 255))
         | s == Activation || s == MergerNorm -> Just (Converter.Group v False (n .&. 31 == 31) (n .&. 1023 == 1023))
         | otherwise -> Nothing) <$> stepNow <*> (Vector.results <$> vectorOut) <*> resultCount <*> resultPlace
-  (small, scales) = converter converterInput
+  (small, scales, _) = converter converterInput
   smallCount = counter (isJust <$> small) :: Signal dom (Unsigned 13)
   scaleCount = counter (isJust <$> scales) :: Signal dom (Unsigned 8)
 

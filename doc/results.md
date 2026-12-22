@@ -1168,6 +1168,24 @@ difference. The larger small constant for the results of the state unit comes in
   two halves; in one cycle it reached only 223 MHz.
 - **Not yet:** the sequencer of the language part does not use these operations yet, so nothing of the language part runs in hardware so far.
 
+### Causal attention and the sums of the squares, built and tested
+
+2026-12-22. Step 2 of the [plan](plan.md#what-remains-before-the-real-board): what attention and the conversion need for the language part.
+
+- **Attention needs no change.** The design planned a last position for each round, so that later positions are left out. It is not needed:
+  the sequencer sends K and V only up to the position of the round. The unit already takes any number of positions for heads of 256; only
+  heads of 64 need a multiple of four. **Tested bit-exact** against `attend_all(causal=True)` of [`language.py`](../python/language.py): nine
+  rounds with 1 to 41 positions, back to back and from a memory that stalls, with a key at position 30 that wins once it is there
+  (`haskell/test/vectors/language-attention.txt`). No hardware changed, so no new Vivado run.
+- **The conversion gives the sum of the squares of each block** of INT8 values, 2 cycles after the last values of the block: |q|² and |k|² of each
+  head of 128, for the gates. At most 256 × 127², 22 bits. **Tested bit-exact** against `(q * q).sum(-1)` in `factors` of `language.py`, and against
+  the squares of the INT8 values of all the encoder's cases (`haskell/test/vectors/language-converter.txt`).
+- **Vivado, the converter alone** (`make hardware-size UNIT=converter MHZ=250`): **279 MHz** (slack +0.42 ns at 250 MHz), 2,559 LUTs, 8 DSPs, no block
+  RAM. Before: 300 MHz, 2,300 LUTs, 8 DSPs.
+- **Checks:** 76 of 76 tests (`make hardware-test`); the image encoder in Verilator still has the same memory as Python, 317,930 and 937,413 cycles.
+- **Time of a round (calculated, not measured):** the four queries of one position read K and V of all positions before it. That was in the estimate
+  of [one design](#one-design-for-both-halves) already, about 2.5 ms per pass.
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**

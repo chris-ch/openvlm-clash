@@ -9,7 +9,7 @@ from pathlib import Path
 import torch
 
 from encoder_vectors import LARGEST, written
-from integer import rounded, saturate, shift
+from integer import KV_BITS, rounded, saturate, shift
 from language import LIMIT, STATE_EXTRA, TOLD, Language
 
 KINDS = ("silu", "sigmoid", "softplus")
@@ -60,6 +60,41 @@ def main() -> None:
             "size": torch.tensor(TOLD.get(size, size)), "constant": torch.tensor(Language.constant_group(TOLD.get(size, size), extra)),
             "x": values, "weight": weight, "y": language.rmsnorm(values, "given", extra)}
     written(arguments.output, cases)
+    written(arguments.output.with_name("language-attention.txt"), causal(language, noise, whole))
+    written(arguments.output.with_name("language-converter.txt"), squares(language, noise, whole))
+
+
+def squares(language: Language, noise, whole) -> dict[str, dict]:
+    """q and k of linear attention to INT8 in heads of 128, as in factors, with the sum of the squares of each head for |q| and |k|."""
+    cases = {}
+    for name, x in (("heads of 128", whole(noise(48, 128) * torch.logspace(-4, 3, 48, dtype=torch.float64)[:, None])),
+                    ("heads of 128, extreme", torch.tensor([[LARGEST] * 128, [-LARGEST - 1] * 128, [0] * 128, [1] + [0] * 127]))):
+        q, m, e = language.quantise(x[:, None])  # each head with a scale and an exponent of its own, as in factors
+        cases[name] = {"size": torch.tensor(128), "blocks": torch.tensor(1), "short": torch.tensor(0), "x": x, "q": q, "m": m, "e": e,
+                       "squares": (q * q).sum(-1)}
+    return cases
+
+
+def causal(language: Language, noise, whole) -> dict[str, dict]:
+    """Causal attention as in attention_layer: the four query heads of one K and V head, at one position, look at the positions up to
+    their own. Each case is one such round, with K and V of only those positions, and the results of attend_all for the whole list."""
+    length, cases = 41, {}
+    scale = torch.linspace(0.3, 3, length, dtype=torch.float64)[:, None, None]
+    queries = noise(length, 4, 256) * scale
+    keys = noise(length, 1, 256) * scale
+    keys[30] = queries[30:31].sum(1) * 2  # a key that wins from position 30 on
+    q = language.quantise(whole(queries))
+    k, v = language.quantise(whole(keys), KV_BITS), language.quantise(whole(noise(length, 1, 256) * scale * 20), KV_BITS)
+    out = language.attend_all(q, *([part.expand(-1, 4, -1) for part in x] for x in (k, v)), causal=True)  # positions, 4, 256
+    for p in (0, 1, 2, 3, 4, 6, 29, 30, 40):
+        case = {"y": out[p].flatten()}
+        for letter, (integers, mantissa, exponent) in zip("qkv", (q, k, v), strict=True):
+            if letter == "q":
+                case |= {"q": integers[p], "qm": mantissa[p], "qe": exponent[p]}
+            else:
+                case |= {letter: integers[:p + 1], letter + "m": mantissa[:p + 1], letter + "e": exponent[:p + 1]}
+        cases[f"position {p}"] = case
+    return cases
 
 
 if __name__ == "__main__":
