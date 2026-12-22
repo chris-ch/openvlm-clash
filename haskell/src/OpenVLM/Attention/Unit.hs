@@ -30,6 +30,7 @@ data Phase = Keys | Scoring | Values
 
 -- | The queries in the engine and their scales must stay the same from the first K beat until the unit is ready for V. The
 -- next K may follow right after the last V, while the results are still on their way. Positions: a multiple of four.
+{-# OPAQUE attention #-}
 attention
   :: forall dom. HiddenClockResetEnable dom
   => Signal dom HeadSize

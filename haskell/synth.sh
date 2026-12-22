@@ -10,9 +10,11 @@ case ${1:-} in
   matrix_engine)       top=matrixEngineTop;      source=src/OpenVLM/Engine.hs ;;
   attention)           top=attentionTop;         source=src/OpenVLM/Attention/Unit.hs ;;
   converter)           top=converterTop;         source=src/OpenVLM/Converter.hs ;;
-  *) echo "usage: synth.sh state_unit|encoder_vector_unit|matrix_engine|attention|converter" >&2; exit 1 ;;
+  encoder)             top=encoderTop;           source=src/OpenVLM/Encoder/Layers.hs; limit=-fclash-spec-limit=100 ;;
+  *) echo "usage: synth.sh state_unit|encoder_vector_unit|matrix_engine|attention|converter|encoder" >&2; exit 1 ;;
 esac
 OUT=../temp/verilog/$1
+limit=${limit:--fclash-spec-limit=20}  # the default of Clash; the whole encoder needs more
 rm -rf "$OUT"  # Clash refuses to write over files of an interrupted run
 mkdir -p "$OUT" ../temp/clash
 
@@ -20,5 +22,5 @@ mkdir -p "$OUT" ../temp/clash
 mapfile -t EXTENSIONS < <(awk '/default-extensions:/ {on = 1; next} /^ *[a-z-]+:/ {on = 0} on && NF {print "-X" $1}' openvlm.cabal)
 
 cabal build -v1 lib:openvlm
-cabal exec -- clash --verilog -isrc -i"$sister/src" -hidir ../temp/clash -odir ../temp/clash \
+cabal exec -- clash --verilog "$limit" -isrc -i"$sister/src" -hidir ../temp/clash -odir ../temp/clash \
   "${EXTENSIONS[@]}" -main-is "$top" -outputdir "$OUT" "$source"

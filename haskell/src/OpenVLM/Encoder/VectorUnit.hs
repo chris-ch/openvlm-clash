@@ -40,6 +40,7 @@ type ResultCycles = 23
 
 -- | One group per cycle, of any operation. A 'Normalisation' uses the last measured vector: wait until the unit is ready for
 -- it. The next vector may be measured as soon as the last 'Normalisation' group is in.
+{-# OPAQUE vectorUnit #-}
 vectorUnit
   :: forall dom. HiddenClockResetEnable dom
   => Signal dom (Maybe Group)

@@ -122,6 +122,6 @@ hardware-test-layers: ## The whole encoder on real weights, two runs at once (ab
 
 UNIT := state_unit
 
-hardware-size: ## Size and speed of one block on the KR260, needs Vivado (UNIT=state_unit|encoder_vector_unit|matrix_engine|attention|converter MHZ="300 250")
+hardware-size: ## Size and speed of one block on the KR260, needs Vivado (UNIT=state_unit|encoder_vector_unit|matrix_engine|attention|converter|encoder MHZ="300 250")
 	tools/container.sh ./synth.sh $(UNIT)
 	tools/synth-unit.sh $(UNIT) $(MHZ)

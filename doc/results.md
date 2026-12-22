@@ -926,6 +926,33 @@ bursts of up to 64 beats, and writes x, Q, K, V and the scales of K and V back. 
   they still cover two layers in a row, a memory that pauses, all four lanes, and a last group of four that is not full.
 - **Not measured:** the size on the FPGA.
 
+### The whole encoder placed with Vivado
+
+2026-12-22. The program and its four blocks together (`make hardware-size UNIT=encoder`), placed and routed out of context for the KR260, as the blocks before. **Measured**, but only by
+Vivado: nothing ran on a board.
+
+| | LUTs | Registers | DSPs | Block RAM tiles | UltraRAMs |
+| --- | --- | --- | --- | --- | --- |
+| Whole encoder | 61,444 (52%) | 78,029 (33%) | 623 (50%) | 35.5 (25%) | 4 (6%) |
+| of which matrix engine | 15,709 | | 276 | | |
+| of which vector unit | 11,746 | | 33 | 4.5 | |
+| of which attention | 9,725 | | 288 | 3 | 4 |
+| of which converter | 6,053 | | 8 | | |
+| **left for the program, its memories and queues** | **18,211** | | 18 | 28 | |
+
+- **The program is far larger than estimated:** about 18,000 LUTs, against 3,000 to 5,000. The parts that are likely to cost most, from reading the code (not measured one by one):
+  divisions and remainders by 17, 48 and 768 and by lengths that change from step to step; the angles of four patches (8,192 bits) and the scales of Q held in registers, read through
+  wide selectors; and the address calculations of every write.
+- **The vector unit and the converter are larger here than alone** (11,746 against 4,607 LUTs, and 6,053 against 2,300). Why is not known yet: Vivado may have moved logic of the program into
+  them, or they are built differently when their inputs are no longer constant registers. The total is the reliable number.
+- **Speed: 161 MHz, below the 250 MHz planned.** The slowest path is in the program, not in a block: the counter of INT8 results, through a multiplication that makes the DRAM address of a
+  write, into the write queue, all in one cycle (21 levels). An extra register before the queue, and addresses counted up instead of multiplied, should remove it. At 161 MHz a picture would take
+  about 6.7 s instead of 4.3 s (estimate).
+- **For the whole chip** (estimate): the encoder leaves about 56,000 LUTs and 625 DSPs. The language part would share the engine, the wide memory and the hidden memory, and needs the state
+  unit (7,526 LUTs) and its own control. Whether it all fits is not settled until the program is smaller.
+- To get through Clash, the engine, the vector unit and the attention are now marked OPAQUE (kept as their own modules), and Clash may unfold functions 100 times instead of 20 for this unit.
+  The tests are unchanged and pass.
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**

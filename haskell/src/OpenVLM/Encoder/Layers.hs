@@ -9,7 +9,7 @@
 -- end, the four patches of a group make one image vector of the merger, and four image vectors go through its matrices at once. Values of
 -- all patches stay in DRAM; on the chip are only those of four patches.
 module OpenVLM.Encoder.Layers
-  ( Address, Burst(..), Write(..), Start(..), Memory(..), Requests(..), Step(..), Matrix(..), Progress(..), layerBeats, endBeats, layers
+  ( Address, Burst(..), Write(..), Start(..), Memory(..), Requests(..), Step(..), Matrix(..), Progress(..), layerBeats, endBeats, layers, encoderTop
   ) where
 
 import Clash.Prelude
@@ -681,3 +681,21 @@ data Route
   | RouteValueScales
   | RouteHead
   deriving (Generic, NFDataX, Show, Eq)
+
+-- | The whole encoder alone, for Vivado: the program and its four blocks, with registers on all ports.
+{-# ANN encoderTop
+  (Synthesize
+    { t_name   = "encoder"
+    , t_inputs = [ PortName "clk", PortName "rst", PortName "en", PortName "start"
+                 , PortName "burst_accepted", PortName "incoming", PortName "write_accepted", PortName "written" ]
+    , t_output = PortProduct "" [ PortName "progress", PortName "burst", PortName "taken", PortName "write_request" ]
+    }) #-}
+{-# OPAQUE encoderTop #-}
+encoderTop
+  :: Clock System -> Reset System -> Enable System
+  -> Signal System (Maybe Start)
+  -> Signal System Bool -> Signal System (Maybe Beat) -> Signal System Bool -> Signal System Bool
+  -> (Signal System Progress, Signal System (Maybe Burst), Signal System Bool, Signal System (Maybe Write))
+encoderTop = exposeClockResetEnable $ \s a i w v ->
+  let (progress, Requests b t r) = layers (register Nothing s) (Memory (register False a) (register Nothing i) (register False w) (register False v))
+  in (register (Progress Idle 0 0) progress, register Nothing b, register False t, register Nothing r)

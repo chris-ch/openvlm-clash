@@ -124,4 +124,5 @@ Beats of 64 bytes. [`python/encoder_memory.py`](../python/encoder_memory.py) wri
 
 ## Not decided yet
 
-- **What is left in LUTs:** about 3,000 to 5,000 for the program, the counters and the memory requests (estimate), against 2,500 assumed so far. Not measured yet.
+- **What is left in LUTs:** about 3,000 to 5,000 for the program were estimated; Vivado measured about 18,000, and 161 MHz instead of 250. To be made smaller and faster, see
+  [results](results.md#the-whole-encoder-placed-with-vivado).

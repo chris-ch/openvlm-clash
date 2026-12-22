@@ -46,6 +46,7 @@ data Results = Results
 type SumCycles = 16
 type ResultCycles = SumCycles + 5
 
+{-# OPAQUE engine #-}
 engine
   :: forall dom. HiddenClockResetEnable dom
   => Signal dom Row
