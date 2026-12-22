@@ -97,6 +97,7 @@ Still to do, rewritten on 2026-12-22 for Qwen3.5-4B with the image encoder on th
 - [x] Attention with a last position: not needed, K and V go only up to the position of the round; the conversion gives the sums of the
       squares. Bit-exact, converter 279 MHz, see [results](results.md#causal-attention-and-the-sums-of-the-squares-built-and-tested)
 - [x] The short convolution and the gates: bit-exact, 346 and 274 MHz alone, see [results](results.md#the-short-convolution-and-the-gates-built-and-measured)
+- [x] The order of work in the language part, on paper: about 27 s per picture (estimate), no guessing at first, see [language-order.md](language-order.md)
 - [ ] The language sequencer: one layer of each kind, then the whole language part, bit-exact against `language.py`
 - [ ] Both halves on the shared blocks, in Verilator, then the size with Vivado
 - [ ] Design on paper how the image vectors reach the language part: their format in memory, and the order of the steps. Changes to openllm-clash only once agreed there

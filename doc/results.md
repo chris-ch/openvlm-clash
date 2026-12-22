@@ -39,6 +39,8 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-22 | **The language part takes its matrix inputs with a scale for every 128 values** | Decided by the user after the test: the distance from the unrounded model falls from 0.1373 to 0.0945, and the encoder's engine works this way already. No new calibration needed, see [the test](#the-language-part-with-a-scale-for-every-128-values) |
 | 2026-12-22 | The integer arithmetic of the language part is good enough if the distance from the unrounded model grows by at most 0.01 against the simulation of chip35.py (mean of the 50 scenes), and no value overflows | The same limit as for the encoder and the state. Fixed before the run on the 50 scenes; only 2 scenes had been tried, to find mistakes |
 | 2026-12-22 | Norms of 2,560 values told 2,048; SiLU in steps of 1/32, sigmoid and softplus in steps of 1/16 (proposed) | Passes the same limit: +0.0020. Needs no change to openllm-clash, and 1.5 block RAMs more than steps of 1/16 everywhere, see [the vector unit for both halves](#the-vector-unit-for-both-halves-built-and-measured) |
+| 2026-12-22 | **The answer goes one word per pass, without guessing, at first** | Agreed with the user. A wrong guess would change the state of the linear layers, which could only be taken back by saving it after every position. About 27 s per picture (estimate), see [the order of work](#the-order-of-work-in-the-language-part-designed) |
+| 2026-12-22 | **A wide memory of 10 UltraRAMs** for the language part | Agreed with the user. Gate and up of four positions wait side by side; about 44 of 64 UltraRAMs in the shared design (estimate) |
 
 ## Choice of model
 
@@ -1214,6 +1216,19 @@ difference. The larger small constant for the results of the state unit comes in
   the two blocks measure 2,905 LUTs, 44 DSPs and 2 block RAMs. With the vector unit (16 DSPs more where 10 were counted), the shared design comes to
   about 816 DSPs, 65% instead of 64%, still under the comfortable 80%.
 - **Checks:** 80 of 80 tests (`make hardware-test`), no warnings.
+
+### The order of work in the language part, designed
+
+2026-12-22. **On paper:** [language-order.md](language-order.md), the first part of step 4. Times are estimates from the cycles of the built blocks.
+
+- **A pass reads all weights once for up to four positions:** about 1.9 GB, at least 119 ms. With the state unit, attention and the vector work,
+  **about 143 ms for four positions and 133 ms for one;** the word table adds 21 ms when a next word is wanted.
+- **One picture: about 27 s** (estimate): the encoder 4.1 s (measured in simulation), a prompt of about 300 positions 10.7 s, an answer of about
+  80 words 12.3 s. Within the 24 to 29 s estimated before.
+- **No guessing at first (agreed):** the state of the linear layers cannot take back a wrong guess without being saved after each position. So the
+  answer goes one word per pass.
+- **A wide memory of 10 UltraRAMs (agreed),** for gate and up of four positions side by side; with the history of the convolution, 11 UltraRAMs more
+  than counted, about 44 of 64 (69%) in the shared design (estimate).
 
 ## Which device could analyse any image?
 
