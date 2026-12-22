@@ -900,6 +900,32 @@ bursts of up to 64 beats, and writes x, Q, K, V and the scales of K and V back. 
 - **Not measured:** the size on the FPGA. Placing it needs a top level with the DRAM ports; the estimate of 3,000 to 5,000 LUTs for the control stays an estimate.
 - **The simulation is slow,** about 600 cycles per second in Clash. A picture is about a billion cycles; a whole encoder in simulation would need Verilator.
 
+### The start and the end of the encoder, built and simulated
+
+2026-12-22. The same program now also runs the steps before the layers and after them, so it goes from the colours of the patches to the image vectors.
+
+- **Start:** the colours of four patches come from DRAM as bytes from 0 to 255, twice, because both frames of a still picture are the same. They go straight into the engine's memories as
+  c − 128, with the fixed scale of Python (32,897 / 2^6). The patch matrix (1,536 inputs, 13 beats per row) writes to the wide memory; the learned positions, prepared by the software,
+  are added by the vector unit, and x goes to DRAM with its mean.
+- **End:** four patches of a group, each through the LayerNorm of the merger, make one vector of 4,096 values in one lane of the engine. Four image vectors go through fc1, GELU and fc2
+  at once; the 2,560 values of each are written from the wide memory to DRAM. If the last group of four is not full, only its image vectors are written.
+- **Test** (`make hardware-test-layers`, two runs at once, about 21 minutes): the memory holds real weights, colours and positions, and no x; afterwards it is compared with Python as before,
+  image vectors included.
+
+| Case | Result | Cycles (simulated) |
+| --- | --- | --- |
+| Start and end, 16 patches (4 image vectors), no layers | **bit-exact**: x and image vectors | 317,858 |
+| Whole encoder, 2 layers, 8 patches (2 image vectors), a memory that pauses | **bit-exact**: x, Q, K, V, scales, image vectors | 937,217 |
+
+- **Time:** the start and end of 16 patches were calculated at about 305,000 cycles, and simulation took 4% more. For a whole picture, 256 groups at the start and 64 passes of the merger, that gives
+  **about 0.08 s (estimate)**, as the design said. With the layers, **about 4.3 s per picture (estimate)**.
+- **Three faults added on purpose,** checked with the first case: colours not shifted by 128, every image vector written into the same lane of the engine, the second copy of the colours
+  one block too early. **All three were caught:** the first gives wrong x and wrong image vectors; the other two leave part of the engine's memory
+  unwritten, and the simulation stops on values that were never defined (on the board they would be stale values).
+- **Changed for this:** the lengths of the pieces read from DRAM needed one more bit (fc1 of the merger is 143,360 beats). The two cases of the layers alone are replaced by these two; together
+  they still cover two layers in a row, a memory that pauses, all four lanes, and a last group of four that is not full.
+- **Not measured:** the size on the FPGA.
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**

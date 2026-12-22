@@ -34,7 +34,7 @@ The tests are small, and the descriptions were judged by an AI assistant; see th
 | [Results](doc/results.md) | Findings, measurements and decisions |
 | [State unit](doc/state-unit.md) | Hardware for the linear attention of Qwen3.5: arithmetic and order of work |
 | [Image encoder](doc/encoder.md) | Integer arithmetic for the image encoder of Qwen3.5; its four calculating blocks are built |
-| [Order of work in the encoder](doc/encoder-order.md) | The program that drives those blocks through the layers; built, and bit-exact in simulation for two layers of 8 patches |
+| [Order of work in the encoder](doc/encoder-order.md) | The program that drives those blocks from the colours to the image vectors; built, and bit-exact in simulation for a whole encoder of two layers and 8 patches |
 | [Start prompt](doc/start-prompt.md) | How to take over in a new Claude Code session |
 
 ## Try it

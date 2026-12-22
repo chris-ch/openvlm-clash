@@ -186,10 +186,15 @@ class Encoder(Integer):
         colours = (frames[:, :, 0].double() * 127.5 + 127.5).flatten(1)
         assert (colours - colours.round()).abs().max() < 1e-3
         positions, cos, sin = self.positions(grid)
+        self.inputs = (colours.round().long(), positions)  # for the test of the hardware
         x = self.start(colours.round().long()) + positions
         self.sample.setdefault("start", (x, cos, sin))
         for i in range(self.layers):
             x = self.layer(i, x, cos, sin)
+        return self.merger(x)
+
+    def merger(self, x: torch.Tensor) -> torch.Tensor:
+        """Four patches after each other make one image vector."""
         h = self.layernorm(x, "merger.norm").view(-1, 4 * WIDTH)
         h = self.gelu(self.times("merger.linear_fc1", self.blocks(h)))
         return self.times("merger.linear_fc2", self.blocks(h))
@@ -272,8 +277,8 @@ def compare(folder: Path, weights: Path, language: Path, only_steps: bool) -> No
         encoder(texts[0][0]["pixel_values"], texts[0][0]["image_grid_thw"])
         save_sample(encoder)
         from encoder_memory import written
-        written(encoder, Path("data/results/encoder-layers"))
-        written(encoder, Path("data/results/encoder-layer"), patches=4, layers=1)
+        written(encoder, Path("data/results/encoder-whole"), patches=8, layers=2)
+        written(encoder, Path("data/results/encoder-ends"), patches=16, layers=0)
         print(f"sums of rows are shifted right by {int(encoder.amounts[0])} to {int(encoder.amounts[1])} bits")
         return
     with torch.inference_mode():

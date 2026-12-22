@@ -1,12 +1,12 @@
 # The order of work in the image encoder
 
-Built in [`Encoder/Layers.hs`](../haskell/src/OpenVLM/Encoder/Layers.hs) and bit-exact in simulation for up to two layers of 8 patches, see
-[results](results.md#the-order-of-work-in-the-encoder-built-and-simulated). It says which block works when, where values wait between the blocks, and how long a picture takes. The blocks are described in
+Built in [`Encoder/Layers.hs`](../haskell/src/OpenVLM/Encoder/Layers.hs) and bit-exact in simulation for a whole encoder of two layers and 8 patches, from the colours to the image vectors, see
+[results](results.md#the-start-and-the-end-of-the-encoder-built-and-simulated). It says which block works when, where values wait between the blocks, and how long a picture takes. The blocks are described in
 [encoder.md](encoder.md). The pattern is that of openllm-clash: a short program of steps, fixed in the hardware, run by a counter, with loops over patches, heads and layers. The
 ARM processor only starts the encoder and is told when it is done.
 
 Times are **calculated from the cycles of the built blocks**, at 250 MHz and 16 GB/s of memory. In simulation the layers need about 7% more than the table below, mostly for the
-memory's delay at the start of each step. Nothing of this has run on a board. Built so far: the layers. Not built: the patches at the start and the network at the end.
+memory's delay at the start of each step, and the start and the end about 4% more. Nothing of this has run on a board.
 
 ## What decides the order
 
@@ -117,6 +117,9 @@ Beats of 64 bytes. [`python/encoder_memory.py`](../python/encoder_memory.py) wri
   its scales and bias first.
 - **x:** 65 beats per patch, the last one holding the patch's mean. **cos and sin:** 4 beats per patch.
 - **Q:** 17 beats per patch, one per head and one with the 16 scales. **K and V:** head after head, one beat per patch, so that a head is one burst. Their **scales** are apart, 32 to a beat.
+- **Weights of the start and the end, 246,401 beats:** the three matrix exponents (patch, fc1, fc2 of the merger); weights and biases of the merger's LayerNorm; the patch matrix (13 beats a row);
+  fc1 and fc2 of the merger (35 beats a row).
+- **Colours:** 12 beats per patch, 768 bytes from 0 to 255. **Learned positions:** 64 beats per patch, prepared by the software for the size of the picture. **Image vectors:** 160 beats each.
 - **Q enters the engine** from DRAM in halves of 64 values; for Q times K the engine reads the half of the current head.
 
 ## Not decided yet

@@ -32,7 +32,8 @@ any hardware:
 - [x] The order of work for one layer, on paper: two halves per layer, about 4 s per picture, see [encoder-order.md](encoder-order.md)
 - [x] Build that order of work, and run a small encoder (few patches, two layers) in simulation against the integers in Python: bit-exact for two layers of 8 patches, 7% slower than
       calculated, about 4.2 s per picture (estimate), see [results](results.md#the-order-of-work-in-the-encoder-built-and-simulated)
-- [ ] The steps at the start (patches, positions) and at the end (four patches merged into one image vector), then a whole small encoder in simulation
+- [x] The steps at the start (patches, positions) and at the end (four patches merged into one image vector), then a whole small encoder in simulation: bit-exact for two layers of
+      8 patches, from the colours to the image vectors; about 4.3 s per picture (estimate), see [results](results.md#the-start-and-the-end-of-the-encoder-built-and-simulated)
 - [ ] Size of the program on the FPGA, with Vivado
 - [ ] Test the language part of Qwen3.5-4B with a scale for every 128 values instead of one for each vector, on the laptop
 

@@ -1,4 +1,4 @@
--- | Runs the layers of the image encoder on a memory with real weights and patches, and compares the memory afterwards with
+-- | Runs the image encoder on a memory with real weights and patches, and compares the memory afterwards with
 -- python/encoder_memory.py. The two files are too large for the repository; `make chip35-encoder-integers ARGS=--steps` writes them.
 module OpenVLM.LayersSpec (spec) where
 
@@ -56,7 +56,7 @@ states m ~(b :- bs) ~(t :- ts) ~(w :- ws) = m :- states (advance m b t w) bs ts 
 list :: Signal dom a -> [a]
 list (x :- xs) = x : list xs
 
--- | The memory once the layers are done, and the number of cycles; Nothing if they take more than the limit.
+-- | The memory once the encoder is done, and the number of cycles; Nothing if they take more than the limit.
 run :: Bool -> Int -> M.IntMap Beat -> Start -> Maybe (M.IntMap Beat, Int)
 run pausing limit memoryImage setting = finish (P.zip3 [0 ..] (list progress) (list models))
  where
@@ -96,10 +96,12 @@ image name title pausing = do
     let layout = P.concat (P.take 1 (cases text))
         value key = fromInteger (P.sum (field key layout)) :: Int
         address key = fromIntegral (value key)
-        setting = Start (fromIntegral (value "patches")) (fromIntegral (value "layers")) (address "weights") (address "hidden") (address "angles")
-                        (address "queries") (address "keys") (address "values") (address "key_scales") (address "value_scales")
+        setting = Start (fromIntegral (value "patches")) (fromIntegral (value "layers")) (address "weights") (address "ends") (address "colours")
+                        (address "positions") (address "hidden") (address "angles") (address "queries") (address "keys") (address "values")
+                        (address "key_scales") (address "value_scales") (address "vectors")
         parts = [ ("hidden state", value "hidden", value "angles"), ("Q", value "queries", value "keys"), ("K", value "keys", value "values")
-                , ("V", value "values", value "key_scales"), ("scales of K and V", value "key_scales", value "size") ]
+                , ("V", value "values", value "key_scales"), ("scales of K and V", value "key_scales", value "vectors")
+                , ("image vectors", value "vectors", value "size") ]
     it title $ case run pausing 3000000 initial setting of
       Nothing -> expectationFailure "not done after 3 million cycles"
       Just (found, n) -> do
@@ -110,5 +112,5 @@ image name title pausing = do
 -- | Slow: minutes for each. `make hardware-test-layers` runs them, `make hardware-test` leaves them out.
 spec :: Spec
 spec = describe "Layers of the image encoder" $ do
-  image "encoder-layer" "one layer of 4 real patches, as Python computes it" False
-  image "encoder-layers" "two layers of 8 real patches, with a memory that pauses" True
+  image "encoder-ends" "start and end of 16 real patches, without layers, as Python computes them" False
+  image "encoder-whole" "a whole encoder of two layers and 8 real patches, with a memory that pauses" True
