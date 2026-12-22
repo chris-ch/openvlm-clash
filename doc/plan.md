@@ -2,6 +2,42 @@
 
 > **Paused on 2026-12-21** until openllm-clash runs on the real board (expected in February 2027), see [decisions](results.md#decisions).
 
+## What remains before the real board
+
+Status on 2026-12-22. The board stage begins once openllm-clash runs on the real board (expected in February 2027).
+
+**Done, without a board:**
+- the model chosen (Qwen3.5-4B) and its small number formats tested on 50 scenes;
+- the integer arithmetic of both halves, checked on the 50 scenes: [encoder.md](encoder.md), [language.md](language.md);
+- the image encoder built in hardware: bit-exact for a whole picture in Verilator, 4.08 s at 250 MHz, 36% of the LUTs;
+- the state unit, the largest new block of the language part, built and measured alone;
+- one design for both halves, on paper: [design.md](design.md).
+
+**Still to do here, without a board, in this order:**
+
+| | Work | Size | Done when |
+| --- | --- | --- | --- |
+| 1 | Vector unit: one table for four functions, a product of two vectors, the constant of a norm as a setting | small: a change to a built block | bit-exact against `language.py`; the 50 scenes again with norms of 2,560 told 2,048 |
+| 2 | Attention with a last position; conversion with the sums of the squares | small | bit-exact tests |
+| 3 | Short convolution and gates | small, two new blocks | bit-exact tests, size with Vivado |
+| 4 | **The language sequencer** | **the largest step**, like the encoder's sequencer | one layer of each kind bit-exact in Clash, then the whole language part on one scene in Verilator |
+| 5 | Both halves on the shared blocks | medium | a picture to its first words bit-exact in Verilator (a whole description takes about 5 hours to simulate, estimate); Vivado: it fits, at 250 MHz |
+| 6 | The chip for the board: memory ports and registers of openllm-clash | medium | the bitstream builds and meets 250 MHz |
+| 7 | Software on the ARM processor: picture to colours and positions, question to words, driving the chip, the next word from the 20 best, text or JSON out | medium; much from openllm-clash | from a JPEG file to a description, against the simulated chip |
+| 8 | Quality: the integer encoder and the integer language part together on the 50 scenes, and their descriptions read | small | the same limits as before |
+
+**Needed from elsewhere:**
+- openllm-clash on the real board: its memory ports, Linux and the way of loading a bitstream, proven there;
+- Linux kept to about 1.5 GB of the 4 GB, because both halves need about 2.4 GB (estimate).
+
+**The largest risks before the board:**
+- both halves at 250 MHz in one design: about 61% of the LUTs and 84% of the block RAM (estimate), where the encoder alone at 36% only just reaches 250 MHz;
+- the memory of the board, above;
+- the size of the language sequencer, the one large piece not yet designed in detail.
+
+**Then on the board:** measure the time per picture and the real delays of the memory; set the period (target to decide: 1 minute, or 2);
+test one use on its own pictures.
+
 ## Next: a photo describer
 
 Take a picture, describe it, take the next one. No cloud, no video, no alarms. Model: Qwen3-VL-2B in the chip's formats, 256 image vectors.

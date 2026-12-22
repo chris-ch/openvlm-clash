@@ -5,7 +5,21 @@ From an image to a structured answer in text, on a small FPGA board, without a c
 > **Status:** board work waits until the language chip of openllm-clash runs on a real board (expected in February 2027). The goal is a photo describer
 > with **Qwen3.5-4B**: it takes a picture, describes it without a cloud, and takes the next one. One picture every 2 minutes is good enough for some uses;
 > the processing time is about 30 s per picture (estimate). It is not meant for alarms or video. **The image encoder is built** for the FPGA: bit-exact for a
-> whole picture in simulation, 4.08 s per picture in simulated cycles, and placed by Vivado at 250 MHz.
+> whole picture in simulation, 4.08 s per picture in simulated cycles, and placed by Vivado at 250 MHz. The language part's arithmetic is checked in integers
+> on 50 scenes, and its hardware is designed on paper; most of it is still to build.
+
+## What remains before the board
+
+Without a board, in this order ([details](doc/plan.md#what-remains-before-the-real-board)):
+
+1. Small changes to three blocks built for the encoder: the vector unit, attention, and the conversion to INT8.
+2. Two small new blocks for the language part: the short convolution and the gates.
+3. **The language sequencer,** the largest remaining step.
+4. Both halves together in simulation (Verilator), from a picture to its description; then size and speed with Vivado.
+5. The chip for the board, with the memory ports of openllm-clash, and the software on the ARM processor.
+
+Needed from elsewhere: openllm-clash running on the real board, and Linux kept to about 1.5 GB of the 4 GB (both halves need about 2.4 GB, estimate).
+The largest risk: both halves together at 250 MHz in one design.
 
 ## What we found
 
