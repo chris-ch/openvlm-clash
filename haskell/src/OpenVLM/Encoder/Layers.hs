@@ -12,6 +12,7 @@ module OpenVLM.Encoder.Layers
   ( Address, Burst(..), Write(..), Start(..), Memory(..), Requests(..), Step(..), Matrix(..), Progress(..), layerBeats, endBeats, layers, encoderTop, encoderSimulationTop
   ) where
 
+import Clash.Annotations.SynthesisAttributes (Attr(StringAttr), annotate)
 import Clash.Prelude
 import Data.Maybe (fromMaybe, isJust)
 import OpenVLM.Attention.Scores (HeadSize(..), KeyScale(KeyScale), QueryScale)
@@ -208,8 +209,13 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
 
   -- The first cycle of every step. Counters of a step start from 0 there.
   beginning = register False ((\old new -> old /= new) <$> state <*> nextState)
-  -- Writes into the engine's memories wait a cycle in a register; a step is done only once they have landed.
-  done = (\b f w m -> not b && f && not (isJust w) && not (isJust m)) <$> beginning <*> finishedNow <*> vectorLanding <*> mantissaLanding
+  -- Writes into the engine's memories wait a cycle in a register; a step is done only once they have landed. Whether a step is finished
+  -- is known a cycle late, from a register; in the first two cycles of a step it still speaks of the step before, or of counters that
+  -- are not yet back at 0, and does not count.
+  finishedLate = register False finishedNow
+  beginningLate = register False beginning
+  done = (\b bl f w m -> not b && not bl && f && not (isJust w) && not (isJust m))
+         <$> beginning <*> beginningLate <*> finishedLate <*> vectorLanding <*> mantissaLanding
   -- A counter of events within a step.
   counter :: KnownNat n => Signal dom Bool -> Signal dom (Unsigned n)
   counter event = n where n = register 0 ((\b e x -> if b then 0 else if e then x + 1 else x) <$> beginning <*> event <*> n)
@@ -264,11 +270,14 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
 
   -- Bursts of at most 64 beats.
   reader :: Signal dom (Unsigned 7, Address, Unsigned 18)
-  reader = register (0, 0, 0) (nextRead <$> beginning <*> register False beginning <*> reader <*> burstAccepted memory
-                                        <*> pieceNow ((\(k, _, _) -> k + 1) <$> reader) <*> pieceNow (pure 0))
-  nextRead b late (k, address, left) accepted following firstPiece
+  reader = register (0, 0, 0) (nextRead <$> beginning <*> beginningLate <*> reader <*> burstAccepted memory <*> upcoming <*> pieceNow (pure 0))
+  -- The piece after the present one, found a cycle ahead in a register: the pieces after k + 1 and after k + 2 side by side.
+  upcoming = register Nothing ((\b l (_, _, left) a one two -> if not b && not l && left /= 0 && a && left <= 64 then two else one)
+                               <$> beginning <*> beginningLate <*> reader <*> burstAccepted memory
+                               <*> pieceNow ((\(k, _, _) -> k + 1) <$> reader) <*> pieceNow ((\(k, _, _) -> k + 2) <$> reader))
+  nextRead b l (k, address, left) accepted following firstPiece
     | b = (0, 0, 0)
-    | late = maybe (0, 0, 0) (\(a, n) -> (0, a, n)) firstPiece   -- the registers of the addresses are ready a cycle after the step begins
+    | l = maybe (0, 0, 0) (\(a, n) -> (0, a, n)) firstPiece   -- the registers of the addresses are ready a cycle after the step begins
     | left == 0 = (k, address, left)   -- everything asked for: the piece counter must not wrap around and read again
     | accepted && left <= 64 = maybe (k + 1, 0, 0) (\(a, n) -> (k + 1, a, n)) following
     | accepted = (k, address + 64, left - 64)
@@ -410,7 +419,8 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
   -- Engine and attention
 
   matrixNow = (\case { Product m -> m; _ -> Qkv }) <$> stepNow
-  engineRow = (\s m -> case s of
+  -- In a register: the row decides the inputs of many multipliers. It changes only when a step begins, and no beat comes then.
+  engineRow = register (Row Weights 1 8) $ (\s m -> case s of
       Attending -> Row KeyQuery 0 1
       _ | m == Patch -> Row Weights 1 12
         | m == Down || m == MergerUp || m == MergerDown -> Row Weights 3 32
@@ -424,11 +434,13 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
   engineAddress = (\s r h -> if s == Attending then resize (h `shiftR` 1) else truncateB r :: Unsigned 5) <$> stepNow <*> engineRequest <*> headIn
   wholeVectors = map (\hs -> (++) <$> head hs <*> last hs) halves
   half1 = pipe 0 (lsb <$> headIn)
-  engineVectors = (\s h vs -> if s /= Attending then unconcat d2 vs else
+  -- One bit in a register, decided a cycle ahead, and copied by Vivado: it chooses between 5,120 bits.
+  attendingLate = annotate (StringAttr "max_fanout" "64" :> Nil) (register False ((== Attending) <$> stepNow))
+  engineVectors = (\attending h vs -> if not attending then unconcat d2 vs else
                      let part v = if h == 0 then takeI v else dropI v :: Vec 64 (Signed 8)
                          pair a b = part (vs !! (a :: Index 4)) ++ part (vs !! (b :: Index 4))
                      in (pair 0 1 :> repeat 0 :> Nil) :> (pair 2 3 :> repeat 0 :> Nil) :> Nil)
-                  <$> pipe Idle stepNow <*> half1 <*> bundle wholeVectors
+                  <$> attendingLate <*> half1 <*> bundle wholeVectors
 
   -- K and V of the current head, with their scales from a small memory.
   scaleMemory r = asyncRam d32 (truncateB . (`shiftR` 5) <$> beatNumber) ((\a i -> (\b -> (truncateB i :: Unsigned 5, b)) <$> a) <$> arrivedAt r <*> beatNumber)
@@ -619,7 +631,9 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
             1 -> keysAt st + stride + pt
             _ -> valuesAt st + stride + pt
       in Just (Write address maxBound (pack (reverse bs))))
-    <$> (snd <$> headPacked) <*> setting <*> places <*> strides
+    <$> headReady <*> setting <*> places <*> strides
+  -- A register between the packing of the bytes and the address.
+  headReady = register Nothing (snd <$> headPacked)
   -- Scales: the 16 of Q in one beat per patch; those of K and V one by one, 16 bits each.
   queryBuffer = register (repeat 0) ((\s (_, hq) old -> case s of
       Just x | hq < 16 -> replace (truncateB hq :: Unsigned 4) (resize (pack (Converter.power x)) `shiftL` 16 .|. resize (pack (Converter.mantissa x))) old
@@ -671,7 +685,8 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
   queue = asyncRam d64 writeOut ((\p n -> (,) n <$> p) <$> pushed <*> writeIn)
   writes = (\i o q -> if i == o then Nothing else Just q) <$> writeIn <*> writeOut <*> queue
   queued = (-) <$> writeIn <*> writeOut
-  writesDone = (\q w f s -> q == 0 && not (isJust w) && not (isJust f) && not (isJust s)) <$> queued <*> waitingWrite <*> firstWrite <*> secondWrite
+  writesDone = (\q w f s h -> q == 0 && not (isJust w) && not (isJust f) && not (isJust s) && not (isJust h))
+               <$> queued <*> waitingWrite <*> firstWrite <*> secondWrite <*> headReady
 
   -- ---------------------------------------------------------------------------------------------------------------------
   -- When a step is finished

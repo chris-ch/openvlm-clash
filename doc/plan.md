@@ -42,6 +42,8 @@ any hardware:
       [results](results.md#a-whole-picture-simulated-with-verilator)
 - [x] Test the language part of Qwen3.5-4B with a scale for every 128 values instead of one for each vector, on the laptop: better, distance 0.0945 instead of
       0.1373, see [results](results.md#the-language-part-with-a-scale-for-every-128-values)
+- [x] More timing margin at 250 MHz: slack +0.097 ns (256 MHz), 42,585 LUTs, bit-exact, see
+      [results](results.md#more-timing-margin-at-250-mhz)
 
 The list below was written for Qwen3-VL-2B.
 

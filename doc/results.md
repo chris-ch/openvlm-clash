@@ -1023,6 +1023,27 @@ test bench ([`tools/encoder-simulator.cpp`](../tools/encoder-simulator.cpp)) who
 - **Still assumed, not measured:** a memory that always delivers 16 GB/s after 100 cycles. On the board, the ARM processor shares the memory, and its real delays are not known. The whole picture
   was run without pauses only.
 
+### More timing margin at 250 MHz
+
+2026-12-22. The encoder placed at 253 MHz, but with only 0.05 ns to spare at 250 MHz: any change elsewhere could break it. Each change below was checked in Verilator (bit-exact on the
+two small cases), with `make hardware-test` (61 of 61), and placed once with Vivado at 250 MHz (`make hardware-size UNIT=encoder MHZ=250`). All figures are measured by Vivado after
+placement and routing, not on a board.
+
+| Change | Slack at 250 MHz | Fastest clock | LUTs | Worst path after it |
+| --- | --- | --- | --- | --- |
+| Before (commit d47c71f) | +0.05 ns | 253 MHz | 43,028 | the end of a step, 17 levels |
+| The end of a step decided from registers (`finishedLate`, `beginningLate`) | −0.130 ns | 242 MHz | 43,344 | the step state to the engine's multipliers |
+| The engine's row setting in a register; the reader's next piece found a cycle ahead; a register between the packing of Q, K, V and their address | +0.014 ns | 251 MHz | 43,526 | one weight register of the value sum to 64 multipliers, 3.35 ns of wire |
+| That weight register copied, one copy for every 16 multipliers (`max_fanout`) | +0.075 ns | 255 MHz | 42,862 | the step state, compared with `Attending`, choosing 5,120 bits of the engine's vectors |
+| That choice made by a one-bit register, copied too | **+0.097 ns** | **256 MHz** | **42,585** | spread out: the end of a step, the reader, the value sum, all about +0.1 ns |
+
+- **What changed for the calculation: nothing.** The results are bit-exact; the two small cases take 17 and 66 cycles more (317,930 and 937,413), from the end of a step decided a cycle
+  later. For a whole picture this adds a few thousand cycles to about 1,019 million (estimate, the whole picture was not simulated again).
+- **The engine's row setting must not change while a row is in progress,** and no beat comes in the first cycle of a step, so a register in front of it changes nothing.
+- **The margin is small still.** +0.1 ns is about the difference between two placements of the same design. The worst paths are now in several places, each about +0.1 ns: the next
+  gains need one register more on each, for a few hundred LUTs. Placement with the language part's blocks around it, on the board, may differ.
+- DSPs: 617, block RAMs: 43, as before.
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**

@@ -6,6 +6,7 @@ module OpenVLM.Attention.ValueSum
   ( ValueBeat(..), valueSum
   ) where
 
+import Clash.Annotations.SynthesisAttributes (Attr(StringAttr), annotate)
 import Clash.Prelude
 import Data.Maybe (isJust)
 import OpenLLM.Arithmetic (delayLine, divider, flagDelay, roundingShifter, saturated)
@@ -71,7 +72,8 @@ valueSum size input = (ready, output)
   moves10 = (||) <$> flagDelay d10 valid0 <*> register False ((\case { Reading i -> truncateB i == (62 :: Unsigned 6); _ -> False }) <$> state)
   starts10 = flagDelay d10 ((\v n -> v && n < 4) <$> valid0 <*> started)
   oldestSums :: Vec 4 (Vec 64 (Signal dom (Signed 48)))
-  oldestSums = map (\w -> map (ring (pipe 0 w)) (unbundle (pipe (repeat 0) values8))) weights8
+  -- A weight goes to 64 multipliers: Vivado copies its register, one copy for every 16, so that no wire crosses the chip.
+  oldestSums = map (\w -> map (ring (annotate (StringAttr "max_fanout" "16" :> Nil) (pipe 0 w))) (unbundle (pipe (repeat 0) values8))) weights8
   ring w v = third
    where
     term10 = pipe 0 (mul <$> w <*> v) :: Signal dom (Signed 35)
