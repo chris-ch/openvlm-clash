@@ -45,7 +45,19 @@ any hardware:
 - [x] More timing margin at 250 MHz: slack +0.097 ns (256 MHz), 42,585 LUTs, bit-exact, see
       [results](results.md#more-timing-margin-at-250-mhz)
 
-The list below was written for Qwen3-VL-2B.
+Still to do, rewritten on 2026-12-22 for Qwen3.5-4B with the image encoder on the FPGA:
+
+- [ ] openllm-clash runs on the real board (in that project, expected in February 2027)
+- [ ] Check that the image encoder and the language part fit on the KR260 together. The encoder is measured by Vivado: 42,585 LUTs and 617 DSPs. The language part is estimated on
+      paper: about 61,000 LUTs and 800 DSPs, see [results](results.md#how-large-would-the-hardware-for-qwen35-4b-be). Added up, that makes 1,417 DSPs where the KR260 has
+      1,248: the two may have to share the matrix engine
+- [ ] Design on paper how the image vectors reach the language part: their format in memory, and the order of the steps. Changes to openllm-clash only once agreed there
+- [ ] Build the remaining blocks of the language part of Qwen3.5-4B (the state unit is built and measured alone): the short convolution, the gates, the wider vectors
+- [ ] On the board: measure the encoder (4.08 s per picture in simulation), the language part, and the real delays of the memory shared with the ARM processor
+- [ ] Set the sampling period from the measured time, by the [rule](results.md#how-often-can-the-board-look). First target: 2 minutes
+- [ ] Choose one use with slow changes, and test it on its own pictures with limits agreed before, with more than 50 pictures if possible
+
+The list written before, for Qwen3-VL-2B with the image encoder on the ARM processor, is replaced by the one above:
 
 - [ ] openllm-clash runs on the real board
 - [x] Number format for the image encoder: 8 bits, with a scale for every 128 values. 25 descriptions with a mistake where 23 were allowed; finer
