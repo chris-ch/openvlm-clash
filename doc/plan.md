@@ -19,7 +19,7 @@ Status on 2026-12-22. The board stage begins once openllm-clash runs on the real
 | --- | --- | --- | --- |
 | 1 | ~~Vector unit: one table for four functions, a product of two vectors, the constant of a norm~~ done 2026-12-22 | small: a change to a built block | bit-exact against `language.py`; the 50 scenes again with norms of 2,560 told 2,048 |
 | 2 | ~~Attention with a last position; conversion with the sums of the squares~~ done 2026-12-22: attention needed no change | small | bit-exact tests |
-| 3 | Short convolution and gates | small, two new blocks | bit-exact tests, size with Vivado |
+| 3 | ~~Short convolution and gates~~ done 2026-12-22 | small, two new blocks | bit-exact tests, size with Vivado |
 | 4 | **The language sequencer** | **the largest step**, like the encoder's sequencer | one layer of each kind bit-exact in Clash, then the whole language part on one scene in Verilator |
 | 5 | Both halves on the shared blocks | medium | a picture to its first words bit-exact in Verilator (a whole description takes about 5 hours to simulate, estimate); Vivado: it fits, at 250 MHz |
 | 6 | The chip for the board: memory ports and registers of openllm-clash | medium | the bitstream builds and meets 250 MHz |
@@ -96,7 +96,7 @@ Still to do, rewritten on 2026-12-22 for Qwen3.5-4B with the image encoder on th
       [results](results.md#the-vector-unit-for-both-halves-built-and-measured)
 - [x] Attention with a last position: not needed, K and V go only up to the position of the round; the conversion gives the sums of the
       squares. Bit-exact, converter 279 MHz, see [results](results.md#causal-attention-and-the-sums-of-the-squares-built-and-tested)
-- [ ] The short convolution and the gates
+- [x] The short convolution and the gates: bit-exact, 346 and 274 MHz alone, see [results](results.md#the-short-convolution-and-the-gates-built-and-measured)
 - [ ] The language sequencer: one layer of each kind, then the whole language part, bit-exact against `language.py`
 - [ ] Both halves on the shared blocks, in Verilator, then the size with Vivado
 - [ ] Design on paper how the image vectors reach the language part: their format in memory, and the order of the steps. Changes to openllm-clash only once agreed there

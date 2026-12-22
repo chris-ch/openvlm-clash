@@ -25,10 +25,10 @@ ARM processor ─> │                              │ ─> multiplexers ─> m
 | Matrix engine | yes, here | all matrices, Q times K | all matrices, the word table at the end, Q times K | nothing: rows of 2,560 inputs (2 + 20 beats) and 9,216 (5 + 72) were planned; the bias beat holds 0; weights in groups of 32 as in `chip35.py` |
 | Attention | yes, here | heads of 64, all patches | heads of 256, causal | nothing: a round of four queries of one position gets K and V only up to that position. Tested 2026-12-22 |
 | Conversion to INT8 | yes, here | blocks of 64, 128, 256 | the same, and heads of 128 for the state unit | the **sum of the squares** of each head of 128, for \|q\| and \|k\|: built 2026-12-22 |
-| Vector unit | yes, here | LayerNorm, GELU, rotation, addition | RMSNorm, SiLU, sigmoid, softplus, rotation, addition, products | one **table for four functions** (GELU, SiLU, sigmoid, softplus); a **product** of two vectors; the small constant of a norm as a setting, for the values with 24 fraction bits behind the state unit |
+| Vector unit | yes, here | LayerNorm, GELU, rotation, addition | RMSNorm, SiLU, sigmoid, softplus, rotation, addition, products | one **table for four functions** (GELU, SiLU, sigmoid, softplus); a **product** of two vectors; the small constant of a norm for the values with 24 fraction bits behind the state unit: built 2026-12-22 |
 | State unit | yes, here, alone | | linear attention | connect it: it takes q, k, v from the conversion and its factors from the gates |
-| Short convolution | no | | q, k, v of linear attention | new and small: 4 lanes of 4 multipliers, about 2,000 LUTs and 16 DSPs (estimate) |
-| Gates | no | | beta, decay and the factors a, b, n of the state unit | new and small: 32 heads per position, a few multipliers; the functions come from the table of the vector unit |
+| Short convolution | yes, here | | q, k, v of linear attention | built 2026-12-22: 4 channels per cycle, 1,196 LUTs and 32 DSPs; the three values before come from the sequencer |
+| Gates | yes, here | | beta, decay and the factors a, b, n of the state unit | built 2026-12-22: one head per cycle, 1,709 LUTs and 12 DSPs; sigmoid and softplus come from the vector unit |
 | 20 best words | yes, in openllm-clash | | the next word | none: used as a library |
 | Memory ports, registers | yes, in openllm-clash | | | none: used as a library |
 
@@ -62,7 +62,7 @@ openllm-clash gives the chip the upper 2 GB of the 4 GB and leaves the lower hal
 
 1. Vector unit: the table of four functions, the product, the constant of the norms; bit-exact against `language.py`.
 2. Attention: nothing, K and V go only up to the position of the round. Conversion: the sums of the squares. Done 2026-12-22.
-3. The two new blocks: short convolution and gates.
+3. The two new blocks: short convolution and gates. Done 2026-12-22.
 4. The language sequencer: one layer of each kind, then the whole language part, bit-exact against `language.py`, in Clash and in Verilator.
 5. Both sequencers on the shared blocks: a picture and its description in Verilator; then the size with Vivado.
 6. The memory ports and registers of openllm-clash; then the board, once openllm-clash runs on it.

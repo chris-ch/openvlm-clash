@@ -6,14 +6,14 @@ From an image to a structured answer in text, on a small FPGA board, without a c
 > with **Qwen3.5-4B**: it takes a picture, describes it without a cloud, and takes the next one. One picture every 2 minutes is good enough for some uses;
 > the processing time is about 30 s per picture (estimate). It is not meant for alarms or video. **The image encoder is built** for the FPGA: bit-exact for a
 > whole picture in simulation, 4.08 s per picture in simulated cycles, and placed by Vivado at 250 MHz. The language part's arithmetic is checked in integers
-> on 50 scenes, and its hardware is designed on paper; most of it is still to build.
+> on 50 scenes, and **its calculating blocks are built**, bit-exact against Python; the sequencer that drives them is the largest step left.
 
 ## What remains before the board
 
 Without a board, in this order ([details](doc/plan.md#what-remains-before-the-real-board)):
 
-1. Small changes to three blocks built for the encoder: the vector unit, attention, and the conversion to INT8.
-2. Two small new blocks for the language part: the short convolution and the gates.
+1. ~~Small changes to three blocks built for the encoder: the vector unit, attention, and the conversion to INT8.~~ Done; attention needed none.
+2. ~~Two small new blocks for the language part: the short convolution and the gates.~~ Done.
 3. **The language sequencer,** the largest remaining step.
 4. Both halves together in simulation (Verilator), from a picture to its description; then size and speed with Vivado.
 5. The chip for the board, with the memory ports of openllm-clash, and the software on the ARM processor.
@@ -46,6 +46,9 @@ runs Qwen3-1.7B on that board in simulation. Everything below was measured on a 
   simulation (Verilator) is bit-exact with the integers in Python and takes 1,019 million cycles: **4.08 s at 250 MHz**, against 7 to 9 s estimated on paper. Placed by Vivado:
   42,585 LUTs (36%) and 617 DSPs (49%) of the KR260. Whether the language part fits beside it is not checked yet: added up with its paper estimate, the DSPs are too many.
 - **The language part takes its matrix inputs with a scale for every 128 values,** like the encoder: the distance from the unrounded model falls from 0.1373 to 0.0945.
+- **The language part in the integers of the hardware passes** on the 50 scenes: 0.0966 against 0.0946 simulated, nothing overflows. The vector unit of the
+  encoder now serves both halves; attention needed no change; the short convolution and the gates are new. All are bit-exact against Python and each
+  reaches 250 MHz alone in Vivado. Added up on paper with the rest, the shared design needs about 65% of the DSPs.
 
 The tests are small, and the descriptions were judged by an AI assistant; see the results for the limits. All tests can be repeated with `make`.
 
@@ -55,7 +58,7 @@ The tests are small, and the descriptions were judged by an AI assistant; see th
 | [Results](doc/results.md) | Findings, measurements and decisions |
 | [State unit](doc/state-unit.md) | Hardware for the linear attention of Qwen3.5: arithmetic and order of work |
 | [Image encoder](doc/encoder.md) | Integer arithmetic for the image encoder of Qwen3.5; its four calculating blocks are built |
-| [Language part](doc/language.md) | Integer arithmetic for the language part of Qwen3.5; checked on the 50 scenes, not built yet |
+| [Language part](doc/language.md) | Integer arithmetic for the language part of Qwen3.5; checked on the 50 scenes; its blocks are built, its sequencer not yet |
 | [Order of work in the encoder](doc/encoder-order.md) | The sequencer that drives those blocks from the colours to the image vectors; built, and bit-exact in simulation for a whole picture (Verilator). Placed by Vivado: 36% of the LUTs at 250 MHz (up to 256 MHz); 4.08 s per picture in simulated cycles |
 | [One design for both halves](doc/design.md) | How the encoder and the language part share the FPGA, on paper; the order of the remaining work |
 | [Start prompt](doc/start-prompt.md) | How to take over in a new Claude Code session |

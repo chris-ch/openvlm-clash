@@ -10,9 +10,11 @@ case ${1:-} in
   matrix_engine)       top=matrixEngineTop;      source=src/OpenVLM/Engine.hs ;;
   attention)           top=attentionTop;         source=src/OpenVLM/Attention/Unit.hs ;;
   converter)           top=converterTop;         source=src/OpenVLM/Converter.hs ;;
+  convolution)         top=convolutionTop;       source=src/OpenVLM/Language/Convolution.hs ;;
+  gates)               top=gatesTop;             source=src/OpenVLM/Language/Gates.hs ;;
   encoder)             top=encoderTop;           source=src/OpenVLM/Encoder/Layers.hs; limit=-fclash-spec-limit=100 ;;
   encoder_simulation)  top=encoderSimulationTop; source=src/OpenVLM/Encoder/Layers.hs; limit=-fclash-spec-limit=100 ;;
-  *) echo "usage: synth.sh state_unit|encoder_vector_unit|matrix_engine|attention|converter|encoder|encoder_simulation" >&2; exit 1 ;;
+  *) echo "usage: synth.sh state_unit|encoder_vector_unit|matrix_engine|attention|converter|convolution|gates|encoder|encoder_simulation" >&2; exit 1 ;;
 esac
 OUT=../temp/verilog/$1
 limit=${limit:--fclash-spec-limit=20}  # the default of Clash; the whole encoder needs more

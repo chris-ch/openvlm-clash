@@ -63,6 +63,8 @@ library
       OpenVLM.Encoder.Layers
       OpenVLM.Encoder.VectorUnit
       OpenVLM.Engine
+      OpenVLM.Language.Convolution
+      OpenVLM.Language.Gates
       OpenVLM.State.Combiner
       OpenVLM.State.Format
       OpenVLM.State.Rows
@@ -88,6 +90,7 @@ test-suite openvlm-test
       OpenVLM.ConverterSpec
       OpenVLM.EncoderSpec
       OpenVLM.EngineSpec
+      OpenVLM.LanguageSpec
       OpenVLM.LayersSpec
       OpenVLM.StateSpec
       OpenVLM.Vectors

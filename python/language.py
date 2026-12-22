@@ -218,25 +218,12 @@ class Language(Encoder):
         b = self.times(name + "in_proj_b", h, twice=True)
         a = self.times(name + "in_proj_a", h, twice=True)
         # Short convolution: each channel adds up its last four values, then SiLU.
-        convolved = []
-        for scene in scenes:
-            part = functional.pad(mixed[scene], (0, 0, 3, 0))
-            total = sum(part[j:j + len(part) - 3] * self.conv[:, j] for j in range(4))
-            if total.is_floating_point():
-                total = rounded(total)
-            convolved.append(saturate(shift(total, CONV_FRACTION), 32, self.saturated, "convolution"))
+        convolved = [self.convolution(functional.pad(mixed[scene], (0, 0, 3, 0)), self.conv) for scene in scenes]
         mixed = self.function(torch.cat(convolved), "silu")
         q, k, v = mixed.split((KEY_HEADS * LINEAR_HEAD, KEY_HEADS * LINEAR_HEAD, LINEAR_HEADS * LINEAR_HEAD), -1)
         q, k = (y.view(n, KEY_HEADS, LINEAR_HEAD).repeat_interleave(LINEAR_HEADS // KEY_HEADS, 1) for y in (q, k))
         v = v.view(n, LINEAR_HEADS, LINEAR_HEAD)
-        # Gates: beta = sigmoid(b), U1.16; decay = exp(-rate softplus(a + bias)), U1.17.
-        beta = self.function(b, "sigmoid")
-        speed = self.function(saturate(a + self.time_bias, 32, self.saturated, "gate"), "softplus")
-        m, e = self.rate
-        decay = self.exponential(shift(speed * m, e).clamp(max=2**22)).clamp(max=2**17)
-        if "gates" in self.exact:
-            rate = self.original[name + "A_log"].double().cuda().exp()
-            decay = rounded((-rate * functional.softplus((a + self.time_bias).double() / 2**16)).exp() * 2**17)
+        beta, decay = self.gates(a, b, name)
         self.sample.setdefault("state input", []).append((q.abs().double().mean().item(), k.abs().double().mean().item(), v.abs().double().mean().item()))
         given = self.factors(q, k, v, beta, decay)
         out = self.sweep(given, scenes)
@@ -244,6 +231,28 @@ class Language(Encoder):
         out = self.rmsnorm(out, name + "norm.weight", STATE_EXTRA)
         out = saturate(shift(out * self.function(z, "silu"), 16), 32, self.saturated, "gated norm")
         return saturate(x + self.times(name + "out_proj", out.flatten(1)), 32, self.saturated, "hidden")
+
+    def convolution(self, values: torch.Tensor, weights: torch.Tensor) -> torch.Tensor:
+        """values: positions + 3, channels, S16.16, the first three from before; weights: channels, 4, S4.12, the oldest first."""
+        total = sum(values[j:j + len(values) - 3] * weights[:, j] for j in range(4))
+        if total.is_floating_point():
+            total = rounded(total)
+        return saturate(shift(total, CONV_FRACTION), 32, self.saturated, "convolution")
+
+    def gates(self, a: torch.Tensor, b: torch.Tensor, name: str = "") -> tuple[torch.Tensor, torch.Tensor]:
+        """beta = sigmoid(b), U1.16; decay = exp(-rate softplus(a + bias)), U1.17. The sigmoid, the addition and softplus are steps of the
+        vector unit; the rest is the gates block."""
+        beta = self.function(b, "sigmoid")
+        speed = self.function(saturate(a + self.time_bias, 32, self.saturated, "gate"), "softplus")
+        if "gates" in self.exact:
+            rate = self.original[name + "A_log"].double().cuda().exp()
+            return beta, rounded((-rate * functional.softplus((a + self.time_bias).double() / 2**16)).exp() * 2**17)
+        return beta, self.decay(speed)
+
+    def decay(self, speed: torch.Tensor) -> torch.Tensor:
+        """exp(-rate speed), U1.17, with the rate of each head as mantissa / 2^exponent; the exponents are 9 to 22."""
+        m, e = self.rate
+        return self.exponential(shift(speed * m, e).clamp(max=2**22)).clamp(max=2**17)
 
     def factors(self, q, k, v, beta, decay) -> dict:
         """What the state unit gets for each token and table: INT8 q, k, v and the factors a, b, n of doc/state-unit.md."""

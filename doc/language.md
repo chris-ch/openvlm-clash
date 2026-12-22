@@ -4,8 +4,9 @@ Integer arithmetic for the language part of Qwen3.5-4B, as the planned hardware 
 [`python/language.py`](../python/language.py), run with `make chip35-language`. How well it works is in the
 [results](results.md#the-language-part-in-integers).
 
-Nothing of this is built in hardware yet, except the [state unit](state-unit.md). The other blocks are those of the image encoder
-([encoder.md](encoder.md)), which were made for both halves from the start.
+The calculating blocks are built and bit-exact against `language.py`: the [state unit](state-unit.md), the short convolution and the
+gates (`haskell/src/OpenVLM/Language/`), and the blocks of the image encoder ([encoder.md](encoder.md)), which were made for both halves from
+the start. The sequencer that drives them through a layer is not built yet.
 
 ## What it calculates
 
@@ -66,14 +67,17 @@ sigmoid gives 1; below -16 all give 0. SiLU needs the finer steps: with 1/16 the
 **The gate of normal attention:** the result of attention times sigmoid(gate), shifted back to S16.16.
 
 **The short convolution.** Each of the 8,192 channels of q, k, v adds up its value and the three before, each times a weight of its own,
-then SiLU. The three values before belong to the state of the layer: 8,192 × 3 values to keep for each layer between words.
+then SiLU. The three values before belong to the state of the layer: 8,192 × 3 values to keep for each layer between words. The block
+takes them with the value; the sequencer keeps them.
 
 **The gates of linear attention.** beta = sigmoid(b). The decay is exp(-rate × softplus(a + bias)): the bias is added in S16.16, softplus
-from its table, the rate is a constant of each head with a 16-bit mantissa, and the exponential is the one of the softmax, which gives
-17 fraction bits as the state unit wants them.
+from its table, the rate is a constant of each head with a 16-bit mantissa (17 bits if rounding goes up; the exponents of the real model
+are 9 to 22), and the exponential is the one of the softmax, which gives 17 fraction bits as the state unit wants them. The sigmoid, the
+bias and softplus are steps of the vector unit; the gates block takes beta and softplus(a + bias), the speed.
 
 **The factors of the state unit** ([state-unit.md](state-unit.md)): a = scale of V × beta / |k|, b = decay × beta / |k|², n = 1 / (|q| √128).
-|k| and |q| come from the sum of the squares of the INT8 values, by the table of the reciprocal square root of the norms. Products of
+|k| and |q| come from the sum of the squares of the INT8 values, from the conversion, by the table of the reciprocal square root of the
+norms; the gates block has its own copy of that table. Products of
 mantissas are rounded back to 17 bits after each multiplication.
 
 **8 more fraction bits behind the state unit.** Its results are small: on average a few thousandths. In S16.16 that leaves only a few

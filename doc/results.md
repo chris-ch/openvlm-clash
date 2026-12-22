@@ -1186,6 +1186,35 @@ difference. The larger small constant for the results of the state unit comes in
 - **Time of a round (calculated, not measured):** the four queries of one position read K and V of all positions before it. That was in the estimate
   of [one design](#one-design-for-both-halves) already, about 2.5 ms per pass.
 
+### The short convolution and the gates, built and measured
+
+2026-12-22. Step 3 of the [plan](plan.md#what-remains-before-the-real-board): the two blocks that only the language part needs.
+
+- **The short convolution** ([`Convolution.hs`](../haskell/src/OpenVLM/Language/Convolution.hs)): four channels per cycle, each value and the three
+  before it times four 16-bit weights of its channel, shifted back to S16.16. The three values before come with the value: they belong to the
+  state of the layer, which the sequencer keeps (step 4). 8,192 channels: 2,048 cycles per position.
+- **The gates** ([`Gates.hs`](../haskell/src/OpenVLM/Language/Gates.hs)): one head per cycle, 30 cycles from input to result. From beta and the speed
+  (the sigmoid, the bias and softplus are steps of the vector unit), the rate of the head, the scale of V and the sums of the squares of q and k, it
+  makes everything the state unit takes: the decay by the exponential of openllm-clash, used as a library, and the factors a, b, n, each product
+  rounded back to 17 bits. |q| and |k| come from a new table of the reciprocal square root, 512 entries, made from the same formula as in Python.
+- **Bit-exact against `language.py`** (`haskell/test/vectors/language-blocks.txt`), one input per cycle and with pauses: 512 channels with the
+  largest values and weights; 768 heads with rates and biases across the range of the real model (rates 0.0147 to 74.6: their exponents are 9 to 22,
+  so the shift only goes right), beta 0 and 1, decay 0 and 1, heads without length. For this the convolution and the gates in `language.py` became
+  methods of their own, used both by the model and by the tests; 2 scenes give the same distance as before, 0.0954.
+- **Vivado, each block alone** (`make hardware-size UNIT=convolution|gates MHZ=250`):
+
+| Block | Fastest clock | LUTs | DSPs | Block RAM tiles | Estimate on paper |
+| --- | --- | --- | --- | --- | --- |
+| Short convolution | 346 MHz | 1,196 | 32 | 0 | about 2,000 LUTs, 16 DSPs |
+| Gates | 274 MHz | 1,709 | 12 | 2 | a few multipliers |
+
+- **Twice the DSPs of the estimate for the convolution:** a 32-bit value times a 16-bit weight is too wide for one DSP, so each of the 16 products takes
+  two. Two channels per cycle would halve that and cost about 2,000 cycles more per position: not decided.
+- **The fit check again (estimate):** it counted 6,500 LUTs, 24 DSPs and 8 block RAMs for the convolution, the gates and the image vectors as input;
+  the two blocks measure 2,905 LUTs, 44 DSPs and 2 block RAMs. With the vector unit (16 DSPs more where 10 were counted), the shared design comes to
+  about 816 DSPs, 65% instead of 64%, still under the comfortable 80%.
+- **Checks:** 80 of 80 tests (`make hardware-test`), no warnings.
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**
