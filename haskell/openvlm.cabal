@@ -65,6 +65,8 @@ library
       OpenVLM.Engine
       OpenVLM.Language.Convolution
       OpenVLM.Language.Gates
+      OpenVLM.Language.Layers
+      OpenVLM.Memory
       OpenVLM.State.Combiner
       OpenVLM.State.Format
       OpenVLM.State.Rows
@@ -90,8 +92,10 @@ test-suite openvlm-test
       OpenVLM.ConverterSpec
       OpenVLM.EncoderSpec
       OpenVLM.EngineSpec
+      OpenVLM.LanguageLayersSpec
       OpenVLM.LanguageSpec
       OpenVLM.LayersSpec
+      OpenVLM.MemoryModel
       OpenVLM.StateSpec
       OpenVLM.Vectors
   hs-source-dirs:

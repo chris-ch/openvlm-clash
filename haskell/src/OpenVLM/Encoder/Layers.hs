@@ -24,21 +24,7 @@ import OpenVLM.Encoder.VectorUnit (Function(..), Operation(..), Size(..), vector
 import qualified OpenVLM.Encoder.VectorUnit as Vector
 import OpenVLM.Engine (Beat, Mode(..), Row(..), engine)
 import qualified OpenVLM.Engine as Engine
-
--- | In beats of 64 bytes.
-type Address = Unsigned 26
-
--- | Up to 64 beats.
-data Burst = Burst
-  { from  :: Address
-  , count :: Unsigned 7
-  } deriving (Generic, NFDataX, Show, Eq)
-
-data Write = Write
-  { place :: Address
-  , bytes :: BitVector 64   -- ^ which bytes to write, lowest bit first
-  , beat  :: Beat
-  } deriving (Generic, NFDataX, Show, Eq)
+import OpenVLM.Memory (Address, Burst(..), Memory(..), Reception(..), Requests(..), Write(..), reader, writeQueue)
 
 -- | Where things lie. Weights: one block of 'layerBeats' for each layer, and one of 'endBeats' for the start and the end. Colours:
 -- 12 beats for each patch, the 768 values from 0 to 255. Learned positions: 64 beats for each patch. Hidden state: 64 beats for each
@@ -60,20 +46,6 @@ data Start = Start
   , valueScalesAt :: Address
   , vectorsAt   :: Address
   } deriving (Generic, NFDataX, Show, Eq)
-
--- | What the memory tells the encoder.
-data Memory dom = Memory
-  { burstAccepted :: Signal dom Bool
-  , incoming      :: Signal dom (Maybe Beat)  -- ^ stays until it is taken
-  , writeAccepted :: Signal dom Bool
-  , written       :: Signal dom Bool          -- ^ all accepted writes are visible to reads
-  }
-
-data Requests dom = Requests
-  { burst        :: Signal dom (Maybe Burst)  -- ^ stays until it is accepted
-  , taken        :: Signal dom Bool           -- ^ the incoming beat is used in this cycle
-  , writeRequest :: Signal dom (Maybe Write)  -- ^ stays until it is accepted
-  }
 
 -- | Weights of a layer: one beat with the exponents of the four matrices, weights and biases of the two norms, the matrices.
 layerBeats :: Address
@@ -268,34 +240,11 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
   pieceNow k = piece <$> stepNow <*> setting <*> layerBase <*> places <*> strides <*> k
   layerBase = register 0 ((\st l -> weightsAt st + resize l * layerBeats) <$> setting <*> layerNow)
 
-  -- Bursts of at most 64 beats.
-  reader :: Signal dom (Unsigned 7, Address, Unsigned 18)
-  reader = register (0, 0, 0) (nextRead <$> beginning <*> beginningLate <*> reader <*> burstAccepted memory <*> upcoming <*> pieceNow (pure 0))
-  -- The piece after the present one, found a cycle ahead in a register: the pieces after k + 1 and after k + 2 side by side.
-  upcoming = register Nothing ((\b l (_, _, left) a one two -> if not b && not l && left /= 0 && a && left <= 64 then two else one)
-                               <$> beginning <*> beginningLate <*> reader <*> burstAccepted memory
-                               <*> pieceNow ((\(k, _, _) -> k + 1) <$> reader) <*> pieceNow ((\(k, _, _) -> k + 2) <$> reader))
-  nextRead b l (k, address, left) accepted following firstPiece
-    | b = (0, 0, 0)
-    | l = maybe (0, 0, 0) (\(a, n) -> (0, a, n)) firstPiece   -- the registers of the addresses are ready a cycle after the step begins
-    | left == 0 = (k, address, left)   -- everything asked for: the piece counter must not wrap around and read again
-    | accepted && left <= 64 = maybe (k + 1, 0, 0) (\(a, n) -> (k + 1, a, n)) following
-    | accepted = (k, address + 64, left - 64)
-    | otherwise = (k, address, left)
-  bursts = (\b (_, address, left) -> if b || left == 0 then Nothing else Just (Burst address (resize (min 64 left))))
-           <$> beginning <*> reader
-
-  -- The beats in the order of the pieces.
-  receiver :: Signal dom (Unsigned 7, Unsigned 18, Unsigned 18)
-  -- Piece, beat, and the length of the piece (0 once all pieces are in), kept so that the end of a piece is one comparison.
-  receiver = register (0, 0, 0) receiverNext
-  receiverNext = (\b t (k, i, n) first following -> if b then (0, 0, lengthOf first) else if not t then (k, i, n) else
-                     if i + 1 == n then (k + 1, 0, lengthOf following) else (k, i + 1, n))
-                 <$> beginning <*> taken' <*> receiver <*> pieceNow (pure 0) <*> pieceNow ((\(k, _, _) -> k + 1) <$> receiver)
-  lengthOf = maybe 0 snd
-  pieceNumber = (\(k, _, _) -> k) <$> receiver
-  beatNumber = (\(_, i, _) -> i) <$> receiver
-  allReceived = (\b (_, _, n) -> not b && n == 0) <$> beginning <*> receiver
+  -- Bursts of at most 64 beats, and the beats in the order of the pieces.
+  (bursts, receiver, _) = reader beginning beginningLate pieceNow (burstAccepted memory) taken'
+  pieceNumber = pieceAt <$> receiver
+  beatNumber = beatAt <$> receiver
+  allReceived = (\b r -> not b && pieceLength r == 0) <$> beginning <*> receiver
 
   elementsOf :: Beat -> Vec 16 (Signed 32)
   elementsOf b = reverse (bitCoerce b)
@@ -308,7 +257,7 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
   arriving = incoming memory
   -- Decided a cycle ahead, in a register: the routes of the four possible next beats are found side by side, and a multiplexer
   -- picks one. From the present step: no beat arrives in the first cycle of a step, as the step before has received all of its own.
-  route = register RouteNowhere ((\s b t (k, i, n) -> if b then routeOf s 0 0 else if not t then routeOf s k i
+  route = register RouteNowhere ((\s b t (Reception k i n) -> if b then routeOf s 0 0 else if not t then routeOf s k i
                                                     else if i + 1 == n then routeOf s (k + 1) 0 else routeOf s k (i + 1))
                                  <$> stepNow <*> beginning <*> taken' <*> receiver)
   routeOf :: Step -> Unsigned 7 -> Unsigned 18 -> Route
@@ -669,24 +618,12 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
   emissionCount = counter (isJust <$> emissionWrite) :: Signal dom (Unsigned 10)
 
   -- ---------------------------------------------------------------------------------------------------------------------
-  -- Writes wait in a queue. Two can arise in one cycle: the second waits one cycle in a register.
+  -- Writes wait in a queue. A register first: the addresses are calculated in the cycle before.
 
-  -- A register first: the addresses are calculated in the cycle before.
   firstWrite = register Nothing ((\a b c -> (a <|> b <|> c)) <$> headWrite <*> hiddenWrite <*> emissionWrite)
   secondWrite = register Nothing ((\a b -> (a <|> b)) <$> scaleWrite <*> meanWrite)
-  waitingWrite = register Nothing ((\f s w -> case (f, w) of
-      (Just _, Just _) -> w
-      (Just _, Nothing) -> s
-      (Nothing, Just _) -> s
-      _ -> Nothing) <$> firstWrite <*> secondWrite <*> waitingWrite)
-  pushed = (\f s w -> (f <|> w <|> s)) <$> firstWrite <*> secondWrite <*> waitingWrite
-  writeIn = register (0 :: Unsigned 6) ((\p n -> if isJust p then n + 1 else n) <$> pushed <*> writeIn)
-  writeOut = register (0 :: Unsigned 6) ((\o a n -> if isJust o && a then n + 1 else n) <$> writes <*> writeAccepted memory <*> writeOut)
-  queue = asyncRam d64 writeOut ((\p n -> (,) n <$> p) <$> pushed <*> writeIn)
-  writes = (\i o q -> if i == o then Nothing else Just q) <$> writeIn <*> writeOut <*> queue
-  queued = (-) <$> writeIn <*> writeOut
-  writesDone = (\q w f s h -> q == 0 && not (isJust w) && not (isJust f) && not (isJust s) && not (isJust h))
-               <$> queued <*> waitingWrite <*> firstWrite <*> secondWrite <*> headReady
+  (writes, queued, noSecond, queueEmpty) = writeQueue firstWrite secondWrite (writeAccepted memory)
+  writesDone = (\e h -> e && not (isJust h)) <$> queueEmpty <*> headReady
 
   -- ---------------------------------------------------------------------------------------------------------------------
   -- When a step is finished
@@ -714,7 +651,7 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
       Residual -> rc == 1024 && mc == 4
       Final -> rc == 1024 && mc == 4 && wd
       Settling -> wd && vis)
-    <$> stepNow <*> allReceived <*> splitterFree <*> rowCounter <*> (not . isJust <$> waitingWrite) <*> scaleCount <*> smallCount
+    <$> stepNow <*> allReceived <*> splitterFree <*> rowCounter <*> noSecond <*> scaleCount <*> smallCount
         <*> resultCount <*> meanCount <*> writesDone <*> written memory <*> emissionCount <*> groupNow
 
 -- | Where the values of one patch of the group go in DRAM.

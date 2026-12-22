@@ -101,7 +101,8 @@ Still to do, rewritten on 2026-12-22 for Qwen3.5-4B with the image encoder on th
 - [ ] The language sequencer: one layer of each kind, then the whole language part, bit-exact against `language.py`. In parts, each tested on its own:
   - [x] a. The memory of a small language part for the test: real weights of the first four layers (three linear, one normal), a few positions in
         two passes, and what the memory holds afterwards, from `language.py` (`python/language_memory.py`)
-  - [ ] b. The frame of a pass and the MLP, which every layer has: x in and out, norm, gate and up, SiLU(gate) x up, down
+  - [x] b. The frame of a pass and the MLP, which every layer has: x in and out, norm, gate and up, SiLU(gate) x up, down: bit-exact on four
+        real layers, two passes, see [results](results.md#the-frame-of-a-pass-and-the-mlp-of-the-language-sequencer-bit-exact)
   - [ ] c. The normal attention layer: Q, K, V, their norms and rotation, K and V into the cache, causal attention, the gate
   - [ ] d. The linear layer: the convolution with its history, the gates, the state unit with the state in and out of DRAM, the gated norm
   - [ ] e. The word table and the 20 best words at the end of a pass

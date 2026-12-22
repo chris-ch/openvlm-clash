@@ -1244,6 +1244,23 @@ history of its convolution, K and V of the normal layer. 249 MB each, in `data/r
   carries its scales. The estimate of about 27 s per picture changes by less than half a second.
 - `language.py` keeps the state, the history and K and V only when asked (`capture`), so the run on the 50 scenes is unchanged.
 
+### The frame of a pass and the MLP of the language sequencer, bit-exact
+
+2026-12-22. Part b of step 4: [`Language/Layers.hs`](../haskell/src/OpenVLM/Language/Layers.hs) runs one pass of up to four positions
+through the layers: it reads x from the memory, then per layer the norm, gate and up, SiLU(gate) x up, down and the sum back into x, and
+writes x back at the end. It finds each layer's weights by its type (a normal layer every fourth). The memory reading and writing that the
+encoder's sequencer used is now shared ([`Memory.hs`](../haskell/src/OpenVLM/Memory.hs)), and so is the model of the memory in the tests.
+
+- **Measured, in Clash simulation** (`make hardware-test-language`): with the real weights of the first four layers, each running only its
+  MLP (`make chip35-language-memory ARGS=--only-mlp`), x after a pass of positions 0 to 3, and after a second pass of positions 4 and 5, is
+  the same bit for bit as Python's. The test memory pauses on purpose.
+- **Cycles in that test:** 2,900,083 for the pass of four positions, 2,859,363 for the pass of two, about 720,000 per layer for 602,624
+  beats of MLP weights. The pauses of the test memory are included, so this is not the time on the board; it does show that the number of
+  positions barely changes the time, as planned: the weights are read once per pass.
+- **Unchanged by the shared memory code:** the 80 fast tests, the encoder's two slow tests (317,930 and 937,413 cycles) and the whole
+  picture in Verilator, still the same as Python.
+- The test reads two images of 249 MB in Haskell and takes 85 minutes; it is run only on demand.
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**

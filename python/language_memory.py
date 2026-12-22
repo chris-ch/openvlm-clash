@@ -73,13 +73,14 @@ class Layout:
         return {"context": CONTEXT, **{name: getattr(self, name) for name in names}, "layer_sizes": self.layer_sizes}
 
 
-def run(language: Language, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
-    """The first layers over all positions of x at once, as language.py runs a scene."""
+def run(language: Language, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor, only_mlp: bool) -> torch.Tensor:
+    """The first layers over all positions of x at once, as language.py runs a scene. `only_mlp`: each layer is only its MLP."""
     language.capture, language.sample = True, {}
     h, scenes = x.cuda(), [slice(0, len(x))]
     for i in range(LAYERS):
         language.load(i)
-        h = language.linear_layer(i, h, scenes) if is_linear(i) else language.attention_layer(i, h, cos, sin, scenes)
+        if not only_mlp:
+            h = language.linear_layer(i, h, scenes) if is_linear(i) else language.attention_layer(i, h, cos, sin, scenes)
         h = language.mlp(i, h)
     return h
 
@@ -112,7 +113,7 @@ def remembered(memory: np.ndarray, layout: Layout, language: Language, positions
             normal += 1
 
 
-def written(language: Language, folder: Path, tokens: torch.Tensor) -> None:
+def written(language: Language, folder: Path, tokens: torch.Tensor, only_mlp: bool) -> None:
     layout = Layout(language, LAYERS)
     memory = np.zeros((layout.size, 64), np.uint8)
     start = layout.weights
@@ -135,12 +136,13 @@ def written(language: Language, folder: Path, tokens: torch.Tensor) -> None:
     memory.tofile(folder / "before.bin")
     before = None
     for name, count in (("first", FIRST_PASS), ("second", POSITIONS)):
-        h = run(language, x[:count], cos[:count], sin[:count])
+        h = run(language, x[:count], cos[:count], sin[:count], only_mlp)
         if before is not None:  # a later position changes nothing before it, so the second pass leaves the first one's results alone
             assert torch.equal(h[:len(before)], before)
         before = h
         memory[layout.hidden : layout.hidden + 160 * count] = beats(words(h))
-        remembered(memory, layout, language, count)
+        if not only_mlp:
+            remembered(memory, layout, language, count)
         memory.tofile(folder / f"after-{name}.bin")
     (folder / "layout.txt").write_text("name layout: 0\n" + "".join(f"{key}: {' '.join(map(str, value)) if isinstance(value, list) else value}\n"
                                                                     for key, value in layout.fields().items())
@@ -154,10 +156,12 @@ def main() -> None:
     parser.add_argument("--model", type=Path, default=Path("data/qwen3.5-4b"))
     parser.add_argument("--weights", type=Path, default=Path("data/qwen3.5-4b-chip/weights.safetensors"))
     parser.add_argument("--output", type=Path, default=Path("data/results/language-memory"))
+    parser.add_argument("--only-mlp", action="store_true", help="each layer only its MLP, for the first test of the sequencer; to OUTPUT-mlp")
     arguments = parser.parse_args()
     tokens = torch.tensor(AutoTokenizer.from_pretrained(arguments.model)(TEXT)["input_ids"][:POSITIONS])
     assert len(tokens) == POSITIONS, tokens
-    written(Language(arguments.weights, arguments.model), arguments.output, tokens)
+    folder = arguments.output.with_name(arguments.output.name + "-mlp") if arguments.only_mlp else arguments.output
+    written(Language(arguments.weights, arguments.model), folder, tokens, arguments.only_mlp)
 
 
 if __name__ == "__main__":
