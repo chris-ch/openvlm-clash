@@ -11,7 +11,8 @@ case ${1:-} in
   attention)           top=attentionTop;         source=src/OpenVLM/Attention/Unit.hs ;;
   converter)           top=converterTop;         source=src/OpenVLM/Converter.hs ;;
   encoder)             top=encoderTop;           source=src/OpenVLM/Encoder/Layers.hs; limit=-fclash-spec-limit=100 ;;
-  *) echo "usage: synth.sh state_unit|encoder_vector_unit|matrix_engine|attention|converter|encoder" >&2; exit 1 ;;
+  encoder_simulation)  top=encoderSimulationTop; source=src/OpenVLM/Encoder/Layers.hs; limit=-fclash-spec-limit=100 ;;
+  *) echo "usage: synth.sh state_unit|encoder_vector_unit|matrix_engine|attention|converter|encoder|encoder_simulation" >&2; exit 1 ;;
 esac
 OUT=../temp/verilog/$1
 limit=${limit:--fclash-spec-limit=20}  # the default of Clash; the whole encoder needs more

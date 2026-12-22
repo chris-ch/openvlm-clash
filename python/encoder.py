@@ -259,7 +259,7 @@ def save_sample(encoder: Encoder) -> None:
                "data/results/encoder-sample.pt")
 
 
-def compare(folder: Path, weights: Path, language: Path, only_steps: bool) -> None:
+def compare(folder: Path, weights: Path, language: Path, only_steps: bool, picture: bool = False) -> None:
     import chip35
     from causes import examples, predictions
     from encoder35 import use_weights
@@ -273,6 +273,12 @@ def compare(folder: Path, weights: Path, language: Path, only_steps: bool) -> No
     # Image vectors: unrounded in 32 bits, and in integers.
     visual, exact, integers = source.model.visual.cuda(), [], []
     encoder.source = visual
+    if picture:  # the memory of a whole picture, for the simulation with Verilator (about 190 MB)
+        from encoder_memory import written
+        encoder(texts[0][0]["pixel_values"], texts[0][0]["image_grid_thw"])
+        patches = len(encoder.inputs[0])
+        written(encoder, Path("data/results/encoder-picture"), patches=patches, layers=encoder.layers)
+        return
     if only_steps:
         encoder(texts[0][0]["pixel_values"], texts[0][0]["image_grid_thw"])
         save_sample(encoder)
@@ -333,10 +339,11 @@ def main() -> None:
     parser.add_argument("--encoder", type=Path, required=True, help="4-bit weights of the encoder, from encoder35.py")
     parser.add_argument("--weights", type=Path, required=True, help="4-bit weights of the language part, from chip35.py")
     parser.add_argument("--steps", action="store_true", help="only the errors of the single steps")
+    parser.add_argument("--picture", action="store_true", help="only the memory of a whole picture, for tools/encoder-simulator.sh")
     arguments = parser.parse_args()
     logging.set_verbosity_error()
     logging.disable_progress_bar()
-    compare(arguments.model, arguments.encoder, arguments.weights, arguments.steps)
+    compare(arguments.model, arguments.encoder, arguments.weights, arguments.steps, arguments.picture)
 
 
 if __name__ == "__main__":

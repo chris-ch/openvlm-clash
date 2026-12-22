@@ -38,6 +38,8 @@ any hardware:
       161 MHz instead of 250, see [results](results.md#the-whole-encoder-placed-with-vivado)
 - [x] Make the sequencer smaller and reach 250 MHz: 43,028 LUTs (37%) for the whole encoder, 253 MHz, see
       [results](results.md#the-sequencer-made-smaller-and-faster-250-mhz)
+- [x] A whole picture in simulation, with Verilator: bit-exact, 1,018,914,723 cycles, 4.08 s at 250 MHz, see
+      [results](results.md#a-whole-picture-simulated-with-verilator)
 - [x] Test the language part of Qwen3.5-4B with a scale for every 128 values instead of one for each vector, on the laptop: better, distance 0.0945 instead of
       0.1373, see [results](results.md#the-language-part-with-a-scale-for-every-128-values)
 

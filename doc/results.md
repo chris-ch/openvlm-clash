@@ -1003,6 +1003,26 @@ state in 16 bits, Q, K and V and the KV cache with one scale per vector. Predict
   (`in_proj_a`, `in_proj_b`) included, which the first run above still gave one scale per vector. Measured again with these: distance **0.0946**, 0.043 ± 0.005 below one scale per vector, 87.5% the same first choice;
   `make chip35-inputs`, 2 minutes.
 
+### A whole picture, simulated with Verilator
+
+2026-12-22. The Verilog that Clash generates for the whole encoder (`encoder_simulation`: the sequencer and its four blocks, without registers on the ports) runs in Verilator, with a C++
+test bench ([`tools/encoder-simulator.cpp`](../tools/encoder-simulator.cpp)) whose memory behaves as the one of the Haskell test: reads answer 100 cycles after their burst, one beat of
+64 bytes per cycle, writes become visible 60 cycles after they are accepted.
+
+| Case | Result | Cycles | Time to simulate |
+| --- | --- | --- | --- |
+| Start and end, 16 patches | **bit-exact**, the same cycles as in Clash | 317,913 | under 1 s |
+| 2 layers, 8 patches, a memory that pauses | **bit-exact**, the same cycles as in Clash | 937,347 | 2 s |
+| **A whole picture: 1,024 patches, 24 layers, 256 image vectors** | **bit-exact**: x, Q, K, V of the last layer, all image vectors | **1,018,914,723** | 45 min |
+
+- **4.08 s per picture at 250 MHz (simulated cycles).** The calculation from the blocks gave 3.96 s, so the sequencer and the memory's delays add only 3%. The 4.3 s estimated before
+  extrapolated the 7% of two groups of 8 patches; with 1,024 patches the delays at the start of each step weigh less.
+- **Attention over 1,024 patches is now simulated,** not extrapolated.
+- **Verilator runs about 380,000 cycles per second,** 600 times faster than the simulation in Clash. `make hardware-simulate` runs the two small cases in seconds; `make hardware-picture` a whole
+  picture.
+- **Still assumed, not measured:** a memory that always delivers 16 GB/s after 100 cycles. On the board, the ARM processor shares the memory, and its real delays are not known. The whole picture
+  was run without pauses only.
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**

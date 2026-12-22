@@ -35,7 +35,7 @@ unexport VIRTUAL_ENV
 
 .DEFAULT_GOAL := help
 .PHONY: help setup setup-tests setup-4b setup-qwen35 describe compare scenes rows chip-model chip-describe chip-scenes chip-causes chip-compare \
-        chip35-model chip35-scenes chip35-state chip35-inputs chip35-encoder chip35-encoder-scenes chip35-encoder-integers hardware-test hardware-size hardware-parts hardware-vectors
+        chip35-model chip35-scenes chip35-state chip35-inputs chip35-encoder chip35-encoder-scenes chip35-encoder-integers hardware-test hardware-simulator hardware-simulate hardware-picture hardware-size hardware-parts hardware-vectors
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' Makefile
@@ -122,6 +122,18 @@ hardware-test-layers: ## The whole encoder on real weights, two runs at once (ab
 	tools/container.sh sh -c '"$$(cabal list-bin openvlm-test)" --match "start and end"' & one=$$!; \
 	tools/container.sh sh -c '"$$(cabal list-bin openvlm-test)" --match "whole encoder"' & two=$$!; \
 	wait $$one; first=$$?; wait $$two && [ $$first -eq 0 ]
+
+hardware-simulator: ## Compile the whole encoder with Verilator, from the Verilog of Clash (about a minute)
+	tools/container.sh ./synth.sh encoder_simulation
+	tools/encoder-simulator.sh build
+
+hardware-simulate: ## The two cases of hardware-test-layers on the Verilog, with Verilator (seconds; after hardware-simulator)
+	tools/encoder-simulator.sh run encoder-ends
+	tools/encoder-simulator.sh run encoder-whole pausing
+
+hardware-picture: ## A whole picture, 1,024 patches and 24 layers, with Verilator (about 45 minutes; after hardware-simulator)
+	$(OFFLINE) $(PYTHON) python/encoder.py --model data/qwen3.5-4b --encoder $(ENCODER35) --weights $(CHIP35) --picture
+	tools/encoder-simulator.sh run encoder-picture $(ARGS)
 
 UNIT := state_unit
 

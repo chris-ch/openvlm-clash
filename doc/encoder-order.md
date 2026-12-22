@@ -1,12 +1,12 @@
 # The order of work in the image encoder
 
-Built in [`Encoder/Layers.hs`](../haskell/src/OpenVLM/Encoder/Layers.hs) and bit-exact in simulation for a whole encoder of two layers and 8 patches, from the colours to the image vectors, see
-[results](results.md#the-start-and-the-end-of-the-encoder-built-and-simulated). It says which block works when, where values wait between the blocks, and how long a picture takes. The blocks are described in
+Built in [`Encoder/Layers.hs`](../haskell/src/OpenVLM/Encoder/Layers.hs) and bit-exact in simulation for a whole picture, 1,024 patches and 24 layers, from the colours to the image vectors, see
+[results](results.md#a-whole-picture-simulated-with-verilator). Simulated: 1,018,914,723 cycles, **4.08 s at 250 MHz**. It says which block works when, where values wait between the blocks, and how long a picture takes. The blocks are described in
 [encoder.md](encoder.md). The pattern is that of openllm-clash: a sequencer: a short list of steps, fixed in the hardware, run by a counter, with loops over patches, heads and layers. The
 ARM processor only starts the encoder and is told when it is done.
 
-Times are **calculated from the cycles of the built blocks**, at 250 MHz and 16 GB/s of memory. In simulation the layers need about 7% more than the table below, mostly for the
-memory's delay at the start of each step, and the start and the end about 4% more. Nothing of this has run on a board.
+Times are **calculated from the cycles of the built blocks**, at 250 MHz and 16 GB/s of memory. A whole picture simulated with Verilator needs 3% more than the table below, mostly for
+the memory's delay at the start of each step. Nothing of this has run on a board.
 
 ## What decides the order
 
