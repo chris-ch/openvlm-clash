@@ -1,0 +1,68 @@
+# One design for both halves
+
+How the image encoder and the language part of Qwen3.5-4B share one FPGA. **A design on paper**, from the blocks that are built and measured
+([results](results.md#do-the-image-encoder-and-the-language-part-fit-on-the-kr260-together)) and from the integer arithmetic of both halves
+([encoder.md](encoder.md), [language.md](language.md)). Sizes marked "estimate" are not measured.
+
+## The idea
+
+For each picture, the encoder works first (about 4 s, simulated), then the language part reads the image vectors and the question, and writes
+the answer (about 20 to 25 s, estimate). They never work at the same time. So the calculating blocks exist once, and two sequencers take turns
+driving them: a register says which one has them.
+
+```text
+                 ┌─ encoder sequencer (built) ──┐
+ARM processor ─> │                              │ ─> multiplexers ─> matrix engine, attention, conversion to INT8, vector unit
+ (registers)     └─ language sequencer (new) ───┘                   state unit, convolution, gates          (language only)
+                                                                    20 best words (openllm-clash)            (language only)
+                                     both read and write DRAM through the memory ports of openllm-clash
+```
+
+## Block by block
+
+| Block | Built? | The encoder uses it for | The language part uses it for | What has to change |
+| --- | --- | --- | --- | --- |
+| Matrix engine | yes, here | all matrices, Q times K | all matrices, the word table at the end, Q times K | nothing: rows of 2,560 inputs (2 + 20 beats) and 9,216 (5 + 72) were planned; the bias beat holds 0; weights in groups of 32 as in `chip35.py` |
+| Attention | yes, here | heads of 64, all patches | heads of 256, causal | a **last position** for the four queries of a round: scores after it are left out of the largest score and of the sum |
+| Conversion to INT8 | yes, here | blocks of 64, 128, 256 | the same, and heads of 128 for the state unit | the **sum of the squares** of each head of 128, for \|q\| and \|k\| |
+| Vector unit | yes, here | LayerNorm, GELU, rotation, addition | RMSNorm, SiLU, sigmoid, softplus, rotation, addition, products | one **table for four functions** (GELU, SiLU, sigmoid, softplus); a **product** of two vectors; the small constant of a norm as a setting, for the values with 24 fraction bits behind the state unit |
+| State unit | yes, here, alone | | linear attention | connect it: it takes q, k, v from the conversion and its factors from the gates |
+| Short convolution | no | | q, k, v of linear attention | new and small: 4 lanes of 4 multipliers, about 2,000 LUTs and 16 DSPs (estimate) |
+| Gates | no | | beta, decay and the factors a, b, n of the state unit | new and small: 32 heads per position, a few multipliers; the functions come from the table of the vector unit |
+| 20 best words | yes, in openllm-clash | | the next word | none: used as a library |
+| Memory ports, registers | yes, in openllm-clash | | | none: used as a library |
+
+## Decisions in this design
+
+- **The calculating blocks are those built here,** not those of openllm-clash: they already take a scale for every 128 inputs, which is now the
+  standard of the language part. openllm-clash is used as a library for its vector unit inside ours, the 20 best words, the memory ports and the registers.
+- **Two sequencers, not one.** The encoder's is built and bit-exact. The language part gets its own, in the same style: steps fixed in hardware.
+  Multiplexers in front of the shared blocks pick the one that is working: about 2,000 LUTs (estimate).
+- **Attention in rounds of the four query heads of one K and V head, for one position.** Then the four queries of a round share one last position,
+  and the attention unit needs only one register for it. For four positions per pass, K and V of a head are read four times; with the few hundred
+  words of a picture and its question, that is about 2.5 ms per pass (estimate), against about 140 ms for the weights.
+- **Norms of 2,560 values: the vector unit is told 2,048,** a size it has. The weights of the norm are multiplied by √(2,560 / 2,048) beforehand.
+  `language.py` tells it 4,096 today; it changes to 2,048 when the vector unit is built, and the 50 scenes are run again.
+- **The state, the last three values of the convolution, and K and V stay in DRAM** between passes: 25 MB of state for 24 layers, 2.4 MB for the
+  convolution, about 16 MB for K and V of a thousand positions. Each pass reads and writes the state of every layer once: about 3 ms (estimate).
+
+## Memory of the board
+
+| | Size (estimate) |
+| --- | --- |
+| Language part: weights in 4 bits with their scales, the word table included | about 2.1 GB |
+| Image encoder: weights in 4 bits | about 0.2 GB |
+| State, convolution, K and V, image vectors, buffers | about 0.05 GB |
+| **Together** | **about 2.4 GB** |
+
+openllm-clash gives the chip the upper 2 GB of the 4 GB and leaves the lower half to Linux. **That is not enough here.** Linux has to keep to about
+1.5 GB, and the chip gets an area that starts in the lower half. Not tried on the board.
+
+## Order of the work
+
+1. Vector unit: the table of four functions, the product, the constant of the norms; bit-exact against `language.py`.
+2. Attention: the last position. Conversion: the sums of the squares.
+3. The two new blocks: short convolution and gates.
+4. The language sequencer: one layer of each kind, then the whole language part, bit-exact against `language.py`, in Clash and in Verilator.
+5. Both sequencers on the shared blocks: a picture and its description in Verilator; then the size with Vivado.
+6. The memory ports and registers of openllm-clash; then the board, once openllm-clash runs on it.

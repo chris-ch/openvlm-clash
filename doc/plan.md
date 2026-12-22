@@ -53,7 +53,14 @@ Still to do, rewritten on 2026-12-22 for Qwen3.5-4B with the image encoder on th
       [results](results.md#do-the-image-encoder-and-the-language-part-fit-on-the-kr260-together)
 - [x] Write down the integer arithmetic of the language part ([language.md](language.md)) and check it on the 50 scenes: distance 0.0862 against 0.0946 for
       the simulation before, nothing overflows, see [results](results.md#the-language-part-in-integers)
-- [ ] One design for both halves: which blocks are shared, and the changes each needs (bias, causal limit, weight groups, the four vector operations)
+- [x] One design for both halves, on paper: two sequencers take turns on the blocks of the encoder, which need small changes; two small new blocks; about
+      2.4 GB of memory, so Linux has to keep to 1.5 GB, see [design.md](design.md)
+- [ ] Vector unit: one table for GELU, SiLU, sigmoid and softplus; a product of two vectors; the small constant of a norm as a setting. Then the 50 scenes
+      again with the norms of 2,560 told 2,048
+- [ ] Attention with a last position; conversion with the sums of the squares
+- [ ] The short convolution and the gates
+- [ ] The language sequencer: one layer of each kind, then the whole language part, bit-exact against `language.py`
+- [ ] Both halves on the shared blocks, in Verilator, then the size with Vivado
 - [ ] Design on paper how the image vectors reach the language part: their format in memory, and the order of the steps. Changes to openllm-clash only once agreed there
 - [ ] Build the remaining blocks of the language part of Qwen3.5-4B (the state unit is built and measured alone): the short convolution, the gates, the wider vectors
 - [ ] On the board: measure the encoder (4.08 s per picture in simulation), the language part, and the real delays of the memory shared with the ARM processor

@@ -1119,6 +1119,22 @@ Now every step is in integers. Both get the same image vectors, from the simulat
 - **Not checked:** descriptions read by a person or by Claude (only the distance is measured); the integer encoder and the integer language part
   together; the extra layer that Qwen3.5 has for guessing several words at once, which is not used.
 
+### One design for both halves
+
+2026-12-22. **On paper:** [design.md](design.md). The encoder and the language part take turns on one set of calculating blocks, each with its own sequencer.
+
+- **The blocks built for the encoder serve the language part with small changes:** the matrix engine with none; attention with a last position for
+  causal attention; the conversion with the sums of the squares for the state unit; the vector unit with one table for four functions and a product of
+  two vectors. Two small blocks are new: the short convolution and the gates. The state unit is built.
+- **Attention runs in rounds of the four query heads that share one K and V head, for one position,** so the four queries of a round share one last
+  position. Reading K and V four times per pass costs about 2.5 ms per pass (estimate), next to about 140 ms for the weights.
+- **The norms of 2,560 values will be told 2,048,** a size the vector unit of openllm-clash already has. `language.py` uses 4,096 today and has to be
+  run again on the 50 scenes once the vector unit is built.
+- **Memory: about 2.4 GB for both halves (estimate),** more than the 2 GB that openllm-clash leaves to the chip. Linux has to keep to about 1.5 GB of
+  the 4 GB. Not tried on a board.
+- **Order of the work:** vector unit; attention and conversion; convolution and gates; the language sequencer, one layer of each kind and then all,
+  bit-exact against `language.py`; both halves in Verilator; Vivado; then the memory ports of openllm-clash and the board.
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**
