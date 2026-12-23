@@ -1261,6 +1261,29 @@ encoder's sequencer used is now shared ([`Memory.hs`](../haskell/src/OpenVLM/Mem
   picture in Verilator, still the same as Python.
 - The test reads two images of 249 MB in Haskell and takes 85 minutes; it is run only on demand.
 
+### The normal attention layer in the language sequencer, bit-exact
+
+2026-12-22. Part c of step 4: [`Language/Layers.hs`](../haskell/src/OpenVLM/Language/Layers.hs) now runs a normal attention layer before its
+MLP, in the order of [language-order.md](language-order.md#one-normal-attention-layer):
+
+- RMSNorm, then q (with its gate), k and v through the engine into the wide memory; the norms of the 16 heads of Q and the 4 of K go back
+  into the wide memory; the first 64 values of each head are rotated, and every head goes to INT8 with a scale of its own.
+- Q goes straight into the engine memories, arranged so that lane h holds query head h of each round (the four query heads that share
+  one head of K and V); K and V go to DRAM behind the positions before, with their scales. Nothing waits for Q in DRAM.
+- After the writes are visible, each round reads K and V of the positions up to its own, as the attention unit expects; its results go to
+  the second half of the wide memory, and then times sigmoid(gate) to INT8, o, plus x into the hidden memory, and the MLP.
+- The start setting gains the first layer, the room of K and V (`context`, a multiple of 32), and the addresses of the angles, K, V
+  and their scales. The scales of K and V of one head wait in small memories of 32 beats: at most 1,024 positions for now.
+
+- **Measured, in Clash simulation** (`make hardware-test-language MATCH="normal attention"`): layer 3 alone with its real weights
+  (`make chip35-language-memory ARGS=--normal`, 60 MB), two passes (positions 0 to 3, then 4 and 5, which look back at 0 to 3 in DRAM):
+  x, K, V and their scales are the same bit for bit as Python's, the first time it ran. The test memory pauses on purpose.
+- **Cycles in that test:** 1,131,788 for four positions, 1,103,013 for two, for 917,857 beats of weights: again the time hardly depends on
+  the number of positions. Pauses included, so not the time on the board.
+- The 80 fast tests still pass. The case of four layers that are only their MLP no longer applies: layer 3 is now a real attention layer,
+  so the sequencer writes K and V where the MLP-only memory expects none (2026-12-23, it fails for that reason). The four layers whole
+  will replace it.
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**

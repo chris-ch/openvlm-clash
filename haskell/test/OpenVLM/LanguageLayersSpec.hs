@@ -41,22 +41,25 @@ passes name title pausing = do
         address key = fromIntegral (value key)
         positions = value "positions"
         firstPass = value "first"
-        parts = [("x", value "hidden", value "hidden" + 160 * positions)]
-        check from to setting = do
+        parts = [("x", value "hidden", value "hidden" + 160 * positions), ("K and V with their scales", value "keys", value "states")]
+        setting f n = Start (fromIntegral f) (fromIntegral n) (fromIntegral (value "first_layer")) (fromIntegral (value "layers")) (fromIntegral (value "context"))
+                            (address "weights") (address "hidden") (address "angles") (address "keys") (address "values")
+                            (address "key_scales") (address "value_scales")
+        check from to start = do
           initial <- beatsOf <$> B.readFile (path P.++ from)
           expected <- beatsOf <$> B.readFile (path P.++ to)
-          case run pausing 6000000 initial setting of
+          case run pausing 6000000 initial start of
             Nothing -> expectationFailure "not done after 6 million cycles"
             Just (found, n) -> do
               differences parts found expected `shouldBe` []
               P.putStrLn ("      " P.++ show n P.++ " cycles")
     it (title P.++ ": positions 0 to " P.++ show (firstPass - 1)) $
-      check "before.bin" "after-first.bin" (Start 0 (fromIntegral firstPass) (fromIntegral (value "layers")) (address "weights") (address "hidden"))
+      check "before.bin" "after-first.bin" (setting (0 :: Int) firstPass)
     it (title P.++ ": positions " P.++ show firstPass P.++ " to " P.++ show (positions - 1)) $
-      check "after-first.bin" "after-second.bin"
-            (Start (fromIntegral firstPass) (fromIntegral (positions - firstPass)) (fromIntegral (value "layers")) (address "weights") (address "hidden"))
+      check "after-first.bin" "after-second.bin" (setting firstPass (positions - firstPass))
 
 -- | Slow: minutes for each. `make hardware-test-language` runs them, `make hardware-test` leaves them out.
 spec :: Spec
-spec = describe "Layers of the language part" $
+spec = describe "Layers of the language part" $ do
+  passes "language-memory-normal" "the normal attention layer alone, two passes with a memory that pauses" True
   passes "language-memory-mlp" "four layers, each only its MLP, two passes with a memory that pauses" True

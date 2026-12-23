@@ -1,6 +1,6 @@
 """The memory of the planned board for a small language part: real weights of the first four layers of Qwen3.5-4B (three linear,
 one normal), the words of a short text, and what the memory holds after each of two passes. For the test of the hardware's order of
-work (haskell/test/OpenVLM/LanguageLayersSpec.hs, to come).
+work (haskell/test/OpenVLM/LanguageLayersSpec.hs). `--only-mlp` and `--normal` write smaller cases for the parts of that test.
 
 The first pass takes positions 0 to 3, the second positions 4 and 5. Between them, the state of the linear layers, the history of their
 convolution, and K and V of the normal layer stay in memory, as on the board.
@@ -51,12 +51,13 @@ def layer_parts(language: Language, i: int) -> list[np.ndarray]:
 
 
 class Layout:
-    def __init__(self, language: Language, layers: int) -> None:
+    def __init__(self, language: Language, chosen: list[int]) -> None:
         self.layer_sizes = []
-        for i in range(layers):
+        for i in chosen:
             language.load(i)
             self.layer_sizes.append(sum(len(part) for part in layer_parts(language, i)))
-        self.layers, self.linear = layers, sum(is_linear(i) for i in range(layers))
+        layers = len(chosen)
+        self.first_layer, self.layers, self.linear = chosen[0], layers, sum(is_linear(i) for i in chosen)
         self.weights = 0
         self.hidden = sum(self.layer_sizes)                       # x: 160 beats per position
         self.angles = self.hidden + 160 * CONTEXT                  # cos and sin: 4 beats per position
@@ -69,15 +70,15 @@ class Layout:
         self.size = self.history + 3 * 512 * self.linear
 
     def fields(self) -> dict[str, int]:
-        names = ("layers", "weights", "hidden", "angles", "keys", "values", "key_scales", "value_scales", "states", "history", "size")
+        names = ("first_layer", "layers", "weights", "hidden", "angles", "keys", "values", "key_scales", "value_scales", "states", "history", "size")
         return {"context": CONTEXT, **{name: getattr(self, name) for name in names}, "layer_sizes": self.layer_sizes}
 
 
-def run(language: Language, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor, only_mlp: bool) -> torch.Tensor:
-    """The first layers over all positions of x at once, as language.py runs a scene. `only_mlp`: each layer is only its MLP."""
+def run(language: Language, chosen: list[int], x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor, only_mlp: bool) -> torch.Tensor:
+    """The chosen layers over all positions of x at once, as language.py runs a scene. `only_mlp`: each layer is only its MLP."""
     language.capture, language.sample = True, {}
     h, scenes = x.cuda(), [slice(0, len(x))]
-    for i in range(LAYERS):
+    for i in chosen:
         language.load(i)
         if not only_mlp:
             h = language.linear_layer(i, h, scenes) if is_linear(i) else language.attention_layer(i, h, cos, sin, scenes)
@@ -85,10 +86,10 @@ def run(language: Language, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tenso
     return h
 
 
-def remembered(memory: np.ndarray, layout: Layout, language: Language, positions: int) -> None:
+def remembered(memory: np.ndarray, layout: Layout, language: Language, chosen: list[int], positions: int) -> None:
     """The state, the history and K and V after `positions` positions, from the last run."""
     linear = normal = 0
-    for i in range(LAYERS):
+    for i in chosen:
         if is_linear(i):
             table = language.sample[f"state {i}"]
             for t in range(LINEAR_HEADS):
@@ -113,14 +114,14 @@ def remembered(memory: np.ndarray, layout: Layout, language: Language, positions
             normal += 1
 
 
-def written(language: Language, folder: Path, tokens: torch.Tensor, only_mlp: bool) -> None:
-    layout = Layout(language, LAYERS)
+def written(language: Language, folder: Path, tokens: torch.Tensor, chosen: list[int], only_mlp: bool) -> None:
+    layout = Layout(language, chosen)
     memory = np.zeros((layout.size, 64), np.uint8)
     start = layout.weights
-    for i in range(LAYERS):
+    for n, i in enumerate(chosen):
         language.load(i)
         parts = np.concatenate(layer_parts(language, i))
-        assert len(parts) == layout.layer_sizes[i]
+        assert len(parts) == layout.layer_sizes[n]
         memory[start : start + len(parts)] = parts
         start += len(parts)
     x = language.embed(tokens)
@@ -136,18 +137,18 @@ def written(language: Language, folder: Path, tokens: torch.Tensor, only_mlp: bo
     memory.tofile(folder / "before.bin")
     before = None
     for name, count in (("first", FIRST_PASS), ("second", POSITIONS)):
-        h = run(language, x[:count], cos[:count], sin[:count], only_mlp)
+        h = run(language, chosen, x[:count], cos[:count], sin[:count], only_mlp)
         if before is not None:  # a later position changes nothing before it, so the second pass leaves the first one's results alone
             assert torch.equal(h[:len(before)], before)
         before = h
         memory[layout.hidden : layout.hidden + 160 * count] = beats(words(h))
         if not only_mlp:
-            remembered(memory, layout, language, count)
+            remembered(memory, layout, language, chosen, count)
         memory.tofile(folder / f"after-{name}.bin")
     (folder / "layout.txt").write_text("name layout: 0\n" + "".join(f"{key}: {' '.join(map(str, value)) if isinstance(value, list) else value}\n"
                                                                     for key, value in layout.fields().items())
                                        + f"positions: {POSITIONS}\nfirst: {FIRST_PASS}\n")
-    print(f"{folder}: {LAYERS} layers, {POSITIONS} positions in passes of {FIRST_PASS} and {POSITIONS - FIRST_PASS}, "
+    print(f"{folder}: layers {chosen[0]} to {chosen[-1]}, {POSITIONS} positions in passes of {FIRST_PASS} and {POSITIONS - FIRST_PASS}, "
           f"{layout.size * 64 / 1e6:.0f} MB of memory; overflows: {[k for k, v in language.saturated.items() if v] or 'none'}")
 
 
@@ -157,11 +158,13 @@ def main() -> None:
     parser.add_argument("--weights", type=Path, default=Path("data/qwen3.5-4b-chip/weights.safetensors"))
     parser.add_argument("--output", type=Path, default=Path("data/results/language-memory"))
     parser.add_argument("--only-mlp", action="store_true", help="each layer only its MLP, for the first test of the sequencer; to OUTPUT-mlp")
+    parser.add_argument("--normal", action="store_true", help="only layer 3, the first normal attention layer, whole; to OUTPUT-normal")
     arguments = parser.parse_args()
     tokens = torch.tensor(AutoTokenizer.from_pretrained(arguments.model)(TEXT)["input_ids"][:POSITIONS])
     assert len(tokens) == POSITIONS, tokens
-    folder = arguments.output.with_name(arguments.output.name + "-mlp") if arguments.only_mlp else arguments.output
-    written(Language(arguments.weights, arguments.model), folder, tokens, arguments.only_mlp)
+    folder = arguments.output.with_name(arguments.output.name + ("-mlp" if arguments.only_mlp else "-normal" if arguments.normal else ""))
+    chosen = [3] if arguments.normal else list(range(LAYERS))
+    written(Language(arguments.weights, arguments.model), folder, tokens, chosen, arguments.only_mlp)
 
 
 if __name__ == "__main__":

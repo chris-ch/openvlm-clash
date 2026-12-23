@@ -124,8 +124,9 @@ hardware-vectors: ## Write the test vectors for the hardware, from the integers 
 hardware-test: ## Test the hardware against those vectors (Haskell/Clash, in the container of openllm-clash); without the slow layers
 	tools/container.sh cabal test openvlm-test --test-show-details=direct --test-option=--skip --test-option=Layers $(ARGS)
 
-hardware-test-language: ## The language part on real weights, two passes (minutes; needs make chip35-language-memory ARGS=--only-mlp)
-	tools/container.sh cabal test openvlm-test --test-show-details=direct --test-option=--match --test-option="Layers of the language part" $(ARGS)
+MATCH ?= Layers of the language part
+hardware-test-language: ## The language part on real weights, two passes each (an hour or more; needs make chip35-language-memory ARGS=--only-mlp, ARGS=--normal); MATCH="normal" for one case
+	tools/container.sh cabal test openvlm-test --test-show-details=direct --test-option=--match --test-option="$(MATCH)" $(ARGS)
 
 hardware-test-layers: ## The whole encoder on real weights, two runs at once (about 30 minutes; needs make chip35-encoder-integers ARGS=--steps)
 	tools/container.sh cabal build openvlm-test
