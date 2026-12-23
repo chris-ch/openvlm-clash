@@ -13,7 +13,7 @@ driving them: a register says which one has them.
 ```text
                  ┌─ encoder sequencer (built) ──┐
 ARM processor ─> │                              │ ─> multiplexers ─> matrix engine, attention, conversion to INT8, vector unit
- (registers)     └─ language sequencer (new) ───┘                   state unit, convolution, gates          (language only)
+ (registers)     └─ language sequencer (part) ──┘                   state unit, convolution, gates          (language only)
                                                                     20 best words (openllm-clash)            (language only)
                                      both read and write DRAM through the memory ports of openllm-clash
 ```
@@ -64,5 +64,6 @@ openllm-clash gives the chip the upper 2 GB of the 4 GB and leaves the lower hal
 2. Attention: nothing, K and V go only up to the position of the round. Conversion: the sums of the squares. Done 2026-12-22.
 3. The two new blocks: short convolution and gates. Done 2026-12-22.
 4. The language sequencer: one layer of each kind, then the whole language part, bit-exact against `language.py`, in Clash and in Verilator.
+   One layer of each kind is done (2026-12-23); the four layers together, the word table and Verilator remain.
 5. Both sequencers on the shared blocks: a picture and its description in Verilator; then the size with Vivado.
 6. The memory ports and registers of openllm-clash; then the board, once openllm-clash runs on it.

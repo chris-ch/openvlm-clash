@@ -1,6 +1,6 @@
 """The memory of the planned board for a small language part: real weights of the first four layers of Qwen3.5-4B (three linear,
 one normal), the words of a short text, and what the memory holds after each of two passes. For the test of the hardware's order of
-work (haskell/test/OpenVLM/LanguageLayersSpec.hs). `--only-mlp` and `--normal` write smaller cases for the parts of that test.
+work (haskell/test/OpenVLM/LanguageLayersSpec.hs). `--only-mlp`, `--normal` and `--linear` write smaller cases for the parts of that test.
 
 The first pass takes positions 0 to 3, the second positions 4 and 5. Between them, the state of the linear layers, the history of their
 convolution, and K and V of the normal layer stay in memory, as on the board.
@@ -159,11 +159,13 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=Path("data/results/language-memory"))
     parser.add_argument("--only-mlp", action="store_true", help="each layer only its MLP, for the first test of the sequencer; to OUTPUT-mlp")
     parser.add_argument("--normal", action="store_true", help="only layer 3, the first normal attention layer, whole; to OUTPUT-normal")
+    parser.add_argument("--linear", action="store_true", help="only layer 0, a linear attention layer, whole; to OUTPUT-linear")
     arguments = parser.parse_args()
     tokens = torch.tensor(AutoTokenizer.from_pretrained(arguments.model)(TEXT)["input_ids"][:POSITIONS])
     assert len(tokens) == POSITIONS, tokens
-    folder = arguments.output.with_name(arguments.output.name + ("-mlp" if arguments.only_mlp else "-normal" if arguments.normal else ""))
-    chosen = [3] if arguments.normal else list(range(LAYERS))
+    suffix = "-mlp" if arguments.only_mlp else "-normal" if arguments.normal else "-linear" if arguments.linear else ""
+    folder = arguments.output.with_name(arguments.output.name + suffix)
+    chosen = [3] if arguments.normal else [0] if arguments.linear else list(range(LAYERS))
     written(Language(arguments.weights, arguments.model), folder, tokens, chosen, arguments.only_mlp)
 
 

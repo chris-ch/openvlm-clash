@@ -105,7 +105,9 @@ Still to do, rewritten on 2026-12-22 for Qwen3.5-4B with the image encoder on th
         real layers, two passes, see [results](results.md#the-frame-of-a-pass-and-the-mlp-of-the-language-sequencer-bit-exact)
   - [x] c. The normal attention layer: Q, K, V, their norms and rotation, K and V into the cache, causal attention, the gate: bit-exact
         on layer 3 alone, two passes, see [results](results.md#the-normal-attention-layer-in-the-language-sequencer-bit-exact)
-  - [ ] d. The linear layer: the convolution with its history, the gates, the state unit with the state in and out of DRAM, the gated norm
+  - [x] d. The linear layer: the convolution with its history, the gates, the state unit with the state in and out of DRAM, the gated norm:
+        bit-exact on layer 0 alone, two passes, see [results](results.md#the-linear-attention-layer-in-the-language-sequencer-bit-exact).
+        Still to run: the four layers whole, `make hardware-test-language MATCH="four layers"` (3 to 4 hours)
   - [ ] e. The word table and the 20 best words at the end of a pass
   - [ ] f. The whole language part on one scene in Verilator
 - [ ] Both halves on the shared blocks, in Verilator, then the size with Vivado

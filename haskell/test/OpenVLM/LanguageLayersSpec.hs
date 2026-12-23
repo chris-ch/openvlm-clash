@@ -41,17 +41,21 @@ passes name title pausing = do
         address key = fromIntegral (value key)
         positions = value "positions"
         firstPass = value "first"
-        parts = [("x", value "hidden", value "hidden" + 160 * positions), ("K and V with their scales", value "keys", value "states")]
+        parts = [("x", value "hidden", value "hidden" + 160 * positions), ("K and V with their scales", value "keys", value "states")
+                , ("state", value "states", value "history"), ("history", value "history", value "size")]
         setting f n = Start (fromIntegral f) (fromIntegral n) (fromIntegral (value "first_layer")) (fromIntegral (value "layers")) (fromIntegral (value "context"))
                             (address "weights") (address "hidden") (address "angles") (address "keys") (address "values")
-                            (address "key_scales") (address "value_scales")
+                            (address "key_scales") (address "value_scales") (address "states") (address "history")
         check from to start = do
+          let dump = "../temp/" P.++ name P.++ "-after-" P.++ to
           initial <- beatsOf <$> B.readFile (path P.++ from)
           expected <- beatsOf <$> B.readFile (path P.++ to)
-          case run pausing 6000000 initial start of
-            Nothing -> expectationFailure "not done after 6 million cycles"
+          case run pausing 9000000 initial start of
+            Nothing -> expectationFailure "not done after 9 million cycles"
             Just (found, n) -> do
-              differences parts found expected `shouldBe` []
+              let wrong = differences parts found expected
+              if P.null wrong then pure () else B.writeFile dump (bytesOf (value "size") found)
+              wrong `shouldBe` []
               P.putStrLn ("      " P.++ show n P.++ " cycles")
     it (title P.++ ": positions 0 to " P.++ show (firstPass - 1)) $
       check "before.bin" "after-first.bin" (setting (0 :: Int) firstPass)
@@ -61,5 +65,6 @@ passes name title pausing = do
 -- | Slow: minutes for each. `make hardware-test-language` runs them, `make hardware-test` leaves them out.
 spec :: Spec
 spec = describe "Layers of the language part" $ do
+  passes "language-memory-linear" "a linear attention layer alone, two passes with a memory that pauses" True
   passes "language-memory-normal" "the normal attention layer alone, two passes with a memory that pauses" True
-  passes "language-memory-mlp" "four layers, each only its MLP, two passes with a memory that pauses" True
+  passes "language-memory" "four layers, three linear and one normal, two passes with a memory that pauses" True

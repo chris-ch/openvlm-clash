@@ -1,6 +1,8 @@
 # The order of work in the language part
 
-**On paper, not built.** Which block works when, where values wait between the blocks, and how long a picture takes, for the language part of
+**Built in Clash for the layers** ([`Language/Layers.hs`](../haskell/src/OpenVLM/Language/Layers.hs)): a linear and a normal attention
+layer with their MLPs, each bit-exact on real weights in simulation, two passes. The word table at the end of a pass is not built yet.
+Which block works when, where values wait between the blocks, and how long a picture takes, for the language part of
 Qwen3.5-4B. The arithmetic is in [language.md](language.md), the blocks in [design.md](design.md). The pattern is that of the encoder
 ([encoder-order.md](encoder-order.md)) and of openllm-clash: a sequencer runs a short list of steps, fixed in the hardware, with loops over
 positions, heads and layers.

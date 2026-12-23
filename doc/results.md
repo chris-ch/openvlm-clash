@@ -1281,8 +1281,35 @@ MLP, in the order of [language-order.md](language-order.md#one-normal-attention-
 - **Cycles in that test:** 1,131,788 for four positions, 1,103,013 for two, for 917,857 beats of weights: again the time hardly depends on
   the number of positions. Pauses included, so not the time on the board.
 - The 80 fast tests still pass. The case of four layers that are only their MLP no longer applies: layer 3 is now a real attention layer,
-  so the sequencer writes K and V where the MLP-only memory expects none (2026-12-23, it fails for that reason). The four layers whole
-  will replace it.
+  so the sequencer writes K and V where the MLP-only memory expects none (2026-12-23, it fails for that reason). It is replaced by the four
+  layers whole, below.
+
+### The linear attention layer in the language sequencer, bit-exact
+
+2026-12-23. Part d of step 4: [`Language/Layers.hs`](../haskell/src/OpenVLM/Language/Layers.hs) now runs a linear attention layer before
+its MLP, in the order of [language-order.md](language-order.md):
+
+- RMSNorm, then qkv, z, a and b through the engine. The short convolution reads the three positions before the pass (the history, from
+  DRAM) and those of the pass, then SiLU; the new history goes back to DRAM while the first position is convolved. Each head of q, k and
+  v goes to INT8, with the sums of the squares of q and k, and the scale of v.
+- sigmoid(b) and softplus(a + bias) in the vector unit, then the gates block gives the factors of each head and position.
+- The 32 tables go through the state unit one after the other: while one table is in the unit, the next is loaded from DRAM with its
+  inputs, and the one before is fetched and written back, its row exponents and lengths too. A short last command frees the bank of the
+  last table for fetching.
+- The norm of each head of the results (with the extra constant), times SiLU(z), to INT8, out, plus x, and the MLP.
+- The start setting gains the addresses of the state and of the history.
+
+- **Measured, in Clash simulation** (`make hardware-test-language MATCH="linear attention"`): layer 0 alone with its real weights
+  (`make chip35-language-memory ARGS=--linear`, 64 MB), two passes: x, the 32 tables of the state and the history are the same bit for bit
+  as Python's.
+- **Cycles in that test:** 1,329,258 for four positions, 1,255,248 for two, for 966,669 beats of weights. Pauses included.
+- **One mistake on the way:** the first run gave a wrong state. The test now keeps the memory it found when a part differs
+  (`temp/`). Python's state unit given q in place of k reproduced that state exactly, which pointed to the reading of the engine
+  memories: the blocks of k, q and v were taken one cycle late, counting the delay of the block RAM twice. The rest of the path
+  (gates, factors, loading and writing back the state) was right already.
+- **After part d,** the normal layer alone again gives the same results and cycles, and the 80 fast tests pass. The four layers whole
+  (`make chip35-language-memory`, 249 MB; `MATCH="four layers"`) were stopped after 4 million cycles of the first pass, in layer 3, to
+  be run again: not yet known.
 
 ## Which device could analyse any image?
 
