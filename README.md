@@ -7,7 +7,7 @@ From an image to a structured answer in text, on a small FPGA board, without a c
 > the processing time is about 30 s per picture (estimate). It is not meant for alarms or video. **The image encoder is built** for the FPGA: bit-exact for a
 > whole picture in simulation, 4.08 s per picture in simulated cycles, and placed by Vivado at 250 MHz. The language part's arithmetic is checked in integers
 > on 50 scenes, and **its calculating blocks are built**, bit-exact against Python. Its sequencer runs a linear and a normal attention layer with
-> their MLPs, each bit-exact on real weights in Clash simulation; the word table at the end of a pass remains.
+> their MLPs, and the word table with the 20 best words at the end of a pass, each bit-exact on real weights in Clash simulation.
 
 ## What remains before the board
 
@@ -15,8 +15,8 @@ Without a board, in this order ([details](doc/plan.md#what-remains-before-the-re
 
 1. ~~Small changes to three blocks built for the encoder: the vector unit, attention, and the conversion to INT8.~~ Done; attention needed none.
 2. ~~Two small new blocks for the language part: the short convolution and the gates.~~ Done.
-3. **The language sequencer:** the frame of a pass, the MLP, the normal and the linear attention layers are done, bit-exact on real
-   layers in Clash simulation. Next: the four layers together, the word table and the 20 best words, then the whole part in Verilator.
+3. **The language sequencer:** the frame of a pass, the MLP, the normal and the linear attention layers, the word table and the 20 best
+   words are done, bit-exact on real layers in Clash simulation. Next: the four layers together, then the whole part in Verilator.
 4. Both halves together in simulation (Verilator), from a picture to its description; then size and speed with Vivado.
 5. The chip for the board, with the memory ports of openllm-clash, and the software on the ARM processor.
 
@@ -60,7 +60,7 @@ The tests are small, and the descriptions were judged by an AI assistant; see th
 | [Results](doc/results.md) | Findings, measurements and decisions |
 | [State unit](doc/state-unit.md) | Hardware for the linear attention of Qwen3.5: arithmetic and order of work |
 | [Image encoder](doc/encoder.md) | Integer arithmetic for the image encoder of Qwen3.5; its four calculating blocks are built |
-| [Language part](doc/language.md) | Integer arithmetic for the language part of Qwen3.5; checked on the 50 scenes; its blocks are built; its sequencer runs both kinds of layer |
+| [Language part](doc/language.md) | Integer arithmetic for the language part of Qwen3.5; checked on the 50 scenes; its blocks are built; its sequencer runs both kinds of layer and gives the 20 best words |
 | [Order of work in the encoder](doc/encoder-order.md) | The sequencer that drives those blocks from the colours to the image vectors; built, and bit-exact in simulation for a whole picture (Verilator). Placed by Vivado: 36% of the LUTs at 250 MHz (up to 256 MHz); 4.08 s per picture in simulated cycles |
 | [Order of work in the language part](doc/language-order.md) | Which block works when in a pass, where values wait, and about 27 s per picture (estimate); built in Clash for the layers, bit-exact on real weights |
 | [One design for both halves](doc/design.md) | How the encoder and the language part share the FPGA, on paper; the order of the remaining work |

@@ -108,7 +108,8 @@ Still to do, rewritten on 2026-12-22 for Qwen3.5-4B with the image encoder on th
   - [x] d. The linear layer: the convolution with its history, the gates, the state unit with the state in and out of DRAM, the gated norm:
         bit-exact on layer 0 alone, two passes, see [results](results.md#the-linear-attention-layer-in-the-language-sequencer-bit-exact).
         Still to run: the four layers whole, `make hardware-test-language MATCH="four layers"` (3 to 4 hours)
-  - [ ] e. The word table and the 20 best words at the end of a pass
+  - [x] e. The word table and the 20 best words at the end of a pass: bit-exact on layer 3 alone with the first 16,384 rows, two passes,
+        see [results](results.md#the-word-table-and-the-20-best-words-in-the-language-sequencer-bit-exact)
   - [ ] f. The whole language part on one scene in Verilator
 - [ ] Both halves on the shared blocks, in Verilator, then the size with Vivado
 - [ ] Design on paper how the image vectors reach the language part: their format in memory, and the order of the steps. Changes to openllm-clash only once agreed there

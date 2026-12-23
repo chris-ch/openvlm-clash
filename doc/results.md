@@ -1311,6 +1311,25 @@ its MLP, in the order of [language-order.md](language-order.md):
   (`make chip35-language-memory`, 249 MB; `MATCH="four layers"`) were stopped after 4 million cycles of the first pass, in layer 3, to
   be run again: not yet known.
 
+### The word table and the 20 best words in the language sequencer, bit-exact
+
+2026-12-23. Part e of step 4: after the last layer, when the start setting gives a number of words above 0,
+[`Language/Layers.hs`](../haskell/src/OpenVLM/Language/Layers.hs) runs three more steps:
+
+- it reads the exponent of the word table, the final norm and x of the positions of the pass;
+- RMSNorm to INT8;
+- the word table through the engine, in pieces of 8,192 rows. It has the same format as the other matrices: 4 bits, a scale per 32, 22 beats
+  per row. The results are rescaled to 8 fraction bits and saturated to 24 bits, as in openllm-clash.
+- Each position's results go to openllm-clash's `Candidates` block, used as a library. It keeps the 20 best words, best first; of two equal
+  values, the first row wins.
+
+- **Measured, in Clash simulation** (`make hardware-test-language MATCH="normal attention"`): layer 3 alone with its real weights, and the
+  first 16,384 rows of the real word table (out of 248,320), two passes. For each position, the 20 words and their values are the same as
+  Python's (`best-first.txt`, `best-second.txt`), as are x and K/V.
+- **Cycles in that test:** 1,561,275 for four positions and 1,528,528 for two, pauses of the memory included. The word table adds 429,487
+  and 425,515 of them, for 360,448 beats: about 1.2 cycles per beat.
+- **Estimated:** the whole table (5.46 million beats) would take about 6.5 million cycles per pass, or 26 ms at 250 MHz.
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**

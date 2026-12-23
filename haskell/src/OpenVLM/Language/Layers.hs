@@ -11,14 +11,18 @@
 --   positions before; attention of each position to itself and the positions before; times sigmoid(gate); o; plus x.
 -- * A linear attention layer: qkv, z, a, b; the short convolution with the three positions before, and SiLU; the gates; the 32
 --   heads through the state unit, each with its state from DRAM and back; the norm of each head times SiLU(z); out; plus x.
+--
+-- After the last layer, if the setting asks for words: the norm of x, the word table through the engine, and the 20 largest values
+-- for each position of the pass, in the block of openllm-clash.
 module OpenVLM.Language.Layers
-  ( Start(..), Step(..), Matrix(..), Progress(..), linearBeats, normalBeats, layers
+  ( Start(..), Step(..), Matrix(..), Progress(..), Best, Candidate(..), linearBeats, normalBeats, layers
   ) where
 
 import Clash.Annotations.SynthesisAttributes (Attr(StringAttr), annotate)
 import Clash.Prelude
 import Data.Maybe (fromMaybe, isJust)
-import OpenLLM.Arithmetic (delayLine)
+import OpenLLM.Arithmetic (delayLine, saturated)
+import OpenLLM.Candidates (Candidate(..), candidates)
 import OpenVLM.Attention.Scores (KeyScale(KeyScale), QueryScale)
 import qualified OpenVLM.Attention.Scores as Scores
 import OpenVLM.Attention.Unit (HeadBeat(..), attention)
@@ -42,6 +46,7 @@ import qualified OpenVLM.State.Unit as State
 -- layers, then a normal one. x: 160 beats for each position. cos and sin: 4 beats for each position. K and V: for each normal layer
 -- and each of its 4 heads, 4 beats for each position; their scales 16 bits each, 32 in a beat. Positions: at most 1,024. State:
 -- for each linear layer and each of its 32 heads, 516 beats. History of the convolution: for each linear layer, 3 times 512 beats.
+-- Word table: the exponent of its matrix in a beat, the norm after the last layer in 160 beats, then a row of 22 beats for each word.
 data Start = Start
   { first         :: Unsigned 13   -- ^ the position of the first of the pass
   , count         :: Unsigned 3    -- ^ positions in the pass, 1 to 4
@@ -57,6 +62,8 @@ data Start = Start
   , valueScalesAt :: Address
   , statesAt      :: Address
   , historyAt     :: Address
+  , wordsAt       :: Address
+  , wordCount     :: Unsigned 18   -- ^ rows of the word table to go through after the last layer; 0 for none
   } deriving (Generic, NFDataX, Show, Eq)
 
 -- | Weights of a linear layer and of a normal attention layer, in beats.
@@ -65,7 +72,7 @@ linearBeats = 966669
 normalBeats = 917857
 
 -- | The matrices of a linear layer, of a normal one, and of the MLP.
-data Matrix = Qkv | Z | A | B | Out | Query | Key | Value | Output | Gate | Up | Down
+data Matrix = Qkv | Z | A | B | Out | Query | Key | Value | Output | Gate | Up | Down | Words
   deriving (Generic, NFDataX, Show, Eq)
 
 -- | Where the work is, for the software and for tests.
@@ -73,6 +80,9 @@ data Progress = Progress
   { step  :: Step
   , layer :: Unsigned 6
   } deriving (Generic, NFDataX, Show, Eq)
+
+-- | For each position of the pass, the 20 largest values of the word table (S16.8), the largest first.
+type Best = Vec 4 (Vec 20 (Maybe Candidate))
 
 data Step
   = Idle
@@ -96,6 +106,8 @@ data Step
   | Gating        -- ^ SiLU(gate) times up, to INT8
   | Final         -- ^ down + x, to DRAM
   | Settling      -- ^ until all writes are visible
+  | WordReading   -- ^ the exponent of the word table, the last norm, and x of the positions
+  | LastNorm      -- ^ RMSNorm after the last layer, to INT8
   deriving (Generic, NFDataX, Show, Eq)
 
 type Group = Vec 4 (Signed 32)
@@ -176,8 +188,8 @@ layers
   :: forall dom. HiddenClockResetEnable dom
   => Signal dom (Maybe Start)   -- ^ ignored while busy
   -> Memory dom
-  -> (Signal dom Progress, Requests dom)
-layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes)
+  -> (Signal dom Progress, Requests dom, Signal dom Best)
+layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes, best)
  where
   pipe :: NFDataX a => a -> Signal dom a -> Signal dom a
   pipe = delay
@@ -185,7 +197,7 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
   -- ---------------------------------------------------------------------------------------------------------------------
   -- Sequencer: the steps, one after the other
 
-  setting = register (Start 0 1 0 1 32 0 0 0 0 0 0 0 0 0) ((\s st old -> if st == Idle then fromMaybe old s else old) <$> start <*> stepNow <*> setting)
+  setting = register (Start 0 1 0 1 32 0 0 0 0 0 0 0 0 0 0 0) ((\s st old -> if st == Idle then fromMaybe old s else old) <$> start <*> stepNow <*> setting)
 
   state :: Signal dom (Step, Unsigned 6)
   state = register (Idle, 0) nextState
@@ -193,7 +205,7 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
   stepNow = fst <$> state
   layerNow = snd <$> state
 
-  transition (s, l) starting finished Start{firstLayer, layerCount} = case s of
+  transition (s, l) starting finished Start{firstLayer, layerCount, wordCount} = case s of
     Idle -> case starting of
       Just Start{firstLayer = f} -> (Constants, f)
       Nothing -> (s, l)
@@ -228,7 +240,12 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
     Gating         -> (Product Down, l)
     Product Down   -> (Final, l)
     Final          -> (Settling, l)
-    Settling       -> if l + 1 == firstLayer + layerCount then (Idle, 0) else (Constants, l + 1)
+    Settling | l + 1 /= firstLayer + layerCount -> (Constants, l + 1)
+             | wordCount /= 0 -> (WordReading, l)
+             | otherwise -> (Idle, 0)
+    WordReading    -> (LastNorm, l)
+    LastNorm       -> (Product Words, l)
+    Product Words  -> (Idle, 0)
 
   -- The first cycle of every step; counters of a step start from 0 there. Whether a step is finished is known a cycle late.
   beginning = register False ((/=) <$> state <*> nextState)
@@ -273,7 +290,7 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
 
   piece :: Step -> Start -> Address -> Unsigned 6 -> Vec 4 Place -> Vec 4 Address -> Vec 4 (Address, Address) -> (Address, Address)
         -> Unsigned 7 -> Maybe (Address, Unsigned 18)
-  piece s Start{first, count} base l ps cache ss (sb, hb) k = case s of
+  piece s Start{first, count, wordsAt, wordCount} base l ps cache ss (sb, hb) k = case s of
     Constants | k == 0 -> Just (base, 1)
               | k == 1 -> Just (base + 1, 320)           -- the norms before attention and before the MLP
               | k == 2 -> Just (base + 321, if linear l then 8 else 32)   -- the norm of the heads; or q_norm and k_norm
@@ -281,7 +298,13 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
               | k == 4 && linear l -> Just (base + 1353, 4)                -- biases and rates of the gates
     Reading | k < 2 * resize count -> Just (if even k then (hidden lanePlace, 160) else (angles lanePlace, 4))
             | k == 2 * resize count && linear l -> Just (hb, 1536)
-    Product m | k == 0 -> Just (base + matrixAt m, rowLength m)
+    WordReading | k == 0 -> Just (wordsAt, 1)
+                | k == 1 -> Just (wordsAt + 1, 160)
+                | k < 2 + resize count -> Just (hidden (ps !! (truncateB (k - 2) :: Unsigned 2)), 160)
+    -- The word table in pieces of 8,192 rows: a piece has at most 2^18 beats.
+    Product Words | resize k `shiftL` 13 < wordCount ->
+                    Just (wordsAt + 161 + resize k * 180224, 22 * resize (min 8192 (wordCount - (resize k `shiftL` 13))))
+    Product m | k == 0 && m /= Words -> Just (base + matrixAt m, rowLength m)
     -- For each position and each head of K and V: scales of K, of V, then K and V up to that position.
     Attending | k < 16 * resize count -> Just (case k .&. 3 of
                   0 -> (cache !! (2 :: Index 4) + snd stride, scaleLength)
@@ -310,6 +333,7 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
       Gate -> mlpAt
       Up -> mlpAt + 202752
       Down -> mlpAt + 405504
+      Words -> 0
   rowCount :: Matrix -> Unsigned 14
   rowCount m = case m of { Qkv -> 8192; Z -> 4096; A -> 32; B -> 32; Out -> 2560; Query -> 8192; Key -> 1024; Value -> 1024
                          ; Output -> 2560; Down -> 2560; _ -> 9216 }
@@ -346,8 +370,11 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
     Product _ -> RouteEngine
     Attending -> case k .&. 3 of { 0 -> RouteKeyScales; 1 -> RouteValueScales; _ -> RouteHead }
     Recurrence -> if i < 512 then RouteState else RouteRows
+    WordReading | k == 0 -> RouteExponents
+                | k == 1 -> RouteSplit ToWeights (resize i * 4)
+                | otherwise -> RouteSplit ToHidden (resize i * 4)
     _ -> RouteNowhere
-  lanePiece = (\k -> truncateB (k `shiftR` 1)) <$> pieceNumber :: Signal dom (Unsigned 2)
+  lanePiece = (\s k -> truncateB (if s == WordReading then k - 2 else k `shiftR` 1)) <$> stepNow <*> pieceNumber :: Signal dom (Unsigned 2)
 
   taken' = (\a r room' ready' load rows -> isJust a && case r of
       RouteSplit _ _ -> room'
@@ -416,8 +443,8 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
   rowBuffer = register (repeat (repeat 0)) ((\r n old -> maybe old (\v -> replace (truncateB n :: Unsigned 2) v old) r) <$> rowResults <*> rowCounter <*> rowBuffer)
                 :: Signal dom (Vec 4 (Vec 4 (Signed 32)))
   rowOffset = (\case { Product Value -> 256; Product A -> 1024; Product B -> 1032; _ -> 0 }) <$> stepNow :: Signal dom (Unsigned 12)
-  wideWrite = (\r n b o -> r >>= \v -> if truncateB n == (3 :: Unsigned 2) then Just (truncateB (n `shiftR` 2) + o, transpose (init b :< v)) else Nothing)
-              <$> rowResults <*> rowCounter <*> rowBuffer <*> rowOffset
+  wideWrite = (\s r n b o -> if s == Product Words then Nothing else r >>= \v -> if truncateB n == (3 :: Unsigned 2) then Just (truncateB (n `shiftR` 2) + o, transpose (init b :< v)) else Nothing)
+              <$> stepNow <*> rowResults <*> rowCounter <*> rowBuffer <*> rowOffset
   toSecond = (`elem` (Product Key :> Product Value :> Product Up :> Product Z :> Product A :> Product B :> Attending :> Nil)) <$> stepNow
   half h = map (\n -> blockRam (replicate (SNat @2304) (repeat 0)) (if h then readSecond else readFirst)
                  (entryOf h (fromIntegral n) <$> wideWrite <*> toSecond <*> bankWrite))
@@ -460,9 +487,11 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
           | otherwise -> Row Weights 2 20) <$> stepNow <*> matrixNow)
   exponentOf :: Unsigned 6 -> Matrix -> Index 8
   exponentOf l m
+    | m == Words = 0
     | linear l = case m of { Qkv -> 0; Z -> 1; A -> 2; B -> 3; Out -> 4; Gate -> 5; Up -> 6; _ -> 7 }
     | otherwise = case m of { Query -> 0; Key -> 1; Value -> 2; Output -> 3; Gate -> 4; Up -> 5; _ -> 6 }
-  amounts = (\l m es ps -> map (\p -> fromIntegral (extend p - (es !! exponentOf l m) :: Signed 8)) ps)
+  -- The values of the word table with 8 fraction bits instead of 16.
+  amounts = (\l m es ps -> map (\p -> fromIntegral (extend p - (es !! exponentOf l m) + (if m == Words then 8 else 0) :: Signed 8)) ps)
             <$> layerNow <*> matrixNow <*> exponents <*> vectorPowers
   engineBeats = (\s a k -> case s of { Attending -> k; Product _ -> a; _ -> Nothing }) <$> stepNow <*> arrivedAt RouteEngine <*> (Attention.keys <$> attended)
   (engineRequest, engineResults) = engine engineRow engineBeats engineVectors (bundle mantissaWords) amounts
@@ -520,6 +549,7 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
     | otherwise = case s of
         FirstNorm -> norm narrow narrow following
         SecondNorm -> norm narrow narrow following
+        LastNorm -> norm narrow narrow following
         HeadNorm -> norm 64 64 (if p == 19 then following else (l, 0, p + 1, 0))
         GroupNorm -> norm 33 32 (if p == 31 then following else (l, 0, p + 1, 0))   -- one more group: the constant
         Rotating | not ok -> (l, ph, p, i)
@@ -550,6 +580,7 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
     | otherwise = case s of
         FirstNorm -> norm 0
         SecondNorm -> norm narrow
+        LastNorm -> norm 0
         HeadNorm -> case ph of
           0 -> Just (onHead (Plain (Measurement Elements256)) i (i == 63))
           1 -> Nothing
@@ -699,7 +730,7 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
   converterInput = (\s r (_, q) n -> r >>= \(v, _) -> case s of
       Rotating -> Just (Converter.Group v (q >= 1024) (q .&. 63 == 63) (q .&. 63 == 63))
       Convolving -> Just (Converter.Group v False (q .&. 31 == 31) (q .&. 31 == 31))
-      _ | s == FirstNorm || s == SecondNorm || s == Gating || s == Attended || s == Weighting -> Just (Converter.Group v False (q .&. 31 == 31) (q + 1 == n))
+      _ | s == FirstNorm || s == SecondNorm || s == LastNorm || s == Gating || s == Attended || s == Weighting -> Just (Converter.Group v False (q .&. 31 == 31) (q + 1 == n))
         | otherwise -> Nothing)
     <$> stepNow <*> results <*> resultPlace <*> period
   (small, scales, squares) = converter converterInput
@@ -871,6 +902,16 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
     <$> finalResults <*> resultPlace <*> hiddenBeats <*> places
 
   -- ---------------------------------------------------------------------------------------------------------------------
+  -- The 20 best words of each position: a row of the word table gives the value of its word for the four positions.
+
+  wordRow = counter ((\s r -> s == Product Words && isJust r) <$> stepNow <*> rowResults) :: Signal dom (Unsigned 18)
+  best = bundle (map list (indicesI :: Vec 4 (Index 4)))
+   where
+    list i = candidates ((\b s -> b && s == Product Words) <$> beginning <*> stepNow)
+                        ((\s r n Start{count} -> if s /= Product Words || fromIntegral i >= count then Nothing
+                            else (\v -> Candidate n (saturated (v !! i))) <$> r) <$> stepNow <*> rowResults <*> wordRow <*> setting)
+
+  -- ---------------------------------------------------------------------------------------------------------------------
   -- Writes wait in a queue. Registers first: the addresses are calculated in the cycle before.
 
   firstWrite = register Nothing ((\a b c d -> a <|> b <|> c <|> d) <$> keyWrite <*> hiddenWrite <*> historyWrite <*> stateBeatWrite)
@@ -881,7 +922,7 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
   -- When a step is finished
 
   lanes = lanesOf <$> setting
-  finishedNow = (\s received spare rows sc vc rc ns wd vis sq fac (i, fc, r) n -> case s of
+  finishedNow = (\s received spare rows sc vc rc ns wd vis sq fac (i, fc, r) n (wr, st) -> case s of
       Idle -> False
       Constants -> received && spare
       Reading -> received && spare
@@ -900,8 +941,12 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
       Weighting -> sc == resize (32 * n) && vc == 1024 * n
       Residual -> rc == resize narrow * n
       Gating -> sc == resize (72 * n) && vc == resize wide * n
+      Product Words -> wr == wordCount st
       Product m -> rows == rowCount m
       Final -> rc == resize narrow * n && wd
-      Settling -> wd && vis)
+      Settling -> wd && vis
+      WordReading -> received && spare
+      LastNorm -> sc == resize (20 * n) && vc == resize narrow * n)
     <$> stepNow <*> allReceived <*> splitterFree <*> rowCounter <*> scaleCount <*> smallCount <*> resultCount <*> noSecond <*> writesDone
         <*> written memory <*> squareCount <*> factorCount <*> bundle (issued, fetchedCount, unitReady) <*> lanes
+        <*> bundle (wordRow, setting)

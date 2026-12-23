@@ -29,7 +29,7 @@ ARM processor ─> │                              │ ─> multiplexers ─> m
 | State unit | yes, here, alone | | linear attention | connect it: it takes q, k, v from the conversion and its factors from the gates |
 | Short convolution | yes, here | | q, k, v of linear attention | built 2026-12-22: 4 channels per cycle, 1,196 LUTs and 32 DSPs; the three values before come from the sequencer |
 | Gates | yes, here | | beta, decay and the factors a, b, n of the state unit | built 2026-12-22: one head per cycle, 1,709 LUTs and 12 DSPs; sigmoid and softplus come from the vector unit |
-| 20 best words | yes, in openllm-clash | | the next word | none: used as a library |
+| 20 best words | yes, in openllm-clash | | the next word | none: used as a library; connected in the language sequencer 2026-12-23 |
 | Memory ports, registers | yes, in openllm-clash | | | none: used as a library |
 
 ## Decisions in this design

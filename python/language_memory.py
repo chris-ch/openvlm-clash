@@ -1,20 +1,23 @@
 """The memory of the planned board for a small language part: real weights of the first four layers of Qwen3.5-4B (three linear,
-one normal), the words of a short text, and what the memory holds after each of two passes. For the test of the hardware's order of
+one normal), the words of a short text, the first rows of the word table, and what the memory holds after each of two passes. For the test of the hardware's order of
 work (haskell/test/OpenVLM/LanguageLayersSpec.hs). `--only-mlp`, `--normal` and `--linear` write smaller cases for the parts of that test.
 
 The first pass takes positions 0 to 3, the second positions 4 and 5. Between them, the state of the linear layers, the history of their
-convolution, and K and V of the normal layer stay in memory, as on the board.
+convolution, and K and V of the normal layer stay in memory, as on the board. After each pass, best-first.txt and best-second.txt
+give the 20 best words of each position of the pass, among the first rows of the table, as the Candidates block gives them.
 
 Memory is counted in beats of 64 bytes, numbers are little-endian, element 0 first. The layout is in doc/language-order.md.
 """
 
 import argparse
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import torch
 from transformers import AutoTokenizer
 
+from encoder import Encoder, Matrix
 from encoder_memory import beats, matrix_beats, words
 from language import KV_HEADS, LINEAR_HEADS, WIDTH, Language
 from state import EXPONENT_MAX
@@ -25,6 +28,9 @@ TEXT = "Describe this picture in one sentence."
 LINEAR = ("in_proj_qkv", "in_proj_z", "in_proj_a", "in_proj_b", "out_proj")
 NORMAL = ("q_proj", "k_proj", "v_proj", "o_proj")
 MLP = ("gate_proj", "up_proj", "down_proj")
+WORDS = 16384  # rows of the word table in the test memory, of 248,320: enough to check the order of work, quick to simulate
+BEST = 20
+LOGIT_BITS = 24  # the best words of openllm-clash: S16.8
 
 
 def is_linear(i: int) -> bool:
@@ -67,10 +73,12 @@ class Layout:
         self.value_scales = self.key_scales + KV_HEADS * CONTEXT // 32 * (layers - self.linear)
         self.states = self.value_scales + KV_HEADS * CONTEXT // 32 * (layers - self.linear)  # [linear layer][table]: 516 beats
         self.history = self.states + 516 * LINEAR_HEADS * self.linear                       # [linear layer]: 3 x 512 beats
-        self.size = self.history + 3 * 512 * self.linear
+        self.words = self.history + 3 * 512 * self.linear                               # exponent, final norm, then the rows
+        self.word_count = WORDS
+        self.size = self.words + 1 + 160 + 22 * WORDS
 
     def fields(self) -> dict[str, int]:
-        names = ("first_layer", "layers", "weights", "hidden", "angles", "keys", "values", "key_scales", "value_scales", "states", "history", "size")
+        names = ("first_layer", "layers", "weights", "hidden", "angles", "keys", "values", "key_scales", "value_scales", "states", "history", "words", "word_count", "size")
         return {"context": CONTEXT, **{name: getattr(self, name) for name in names}, "layer_sizes": self.layer_sizes}
 
 
@@ -84,6 +92,31 @@ def run(language: Language, chosen: list[int], x: torch.Tensor, cos: torch.Tenso
             h = language.linear_layer(i, h, scenes) if is_linear(i) else language.attention_layer(i, h, cos, sin, scenes)
         h = language.mlp(i, h)
     return h
+
+
+def word_beats(language: Language) -> np.ndarray:
+    """The exponent of the word table, the norm after the last layer, and the first WORDS rows as the engine reads any matrix."""
+    table = SimpleNamespace(integers=language.words[:WORDS], coded=language.words_coded[:WORDS], bias=torch.zeros(WORDS, dtype=torch.long))
+    return np.concatenate((beats(np.array([language.words_exponent], np.int8)), beats(words(language.norms["norm.weight"])), matrix_beats(table)))
+
+
+def best(language: Language, x: torch.Tensor) -> list[list[tuple[int, int]]]:
+    """For each position of x (after the last layer): the BEST largest values of the first WORDS rows, S16.8, as (word, value); the
+    largest first, and of equal values the word that comes first."""
+    h = language.rmsnorm(x.cuda(), "norm.weight")
+    table = Matrix.__new__(Matrix)
+    scaled = language.words[:WORDS].cuda().long() * language.words_coded[:WORDS].cuda().long().repeat_interleave(32, -1)
+    low = ((scaled + 16) & 31) - 16
+    table.low, table.high = (y.float().unflatten(1, (-1, 128)).permute(1, 2, 0) for y in (low, (scaled - low) >> 5))
+    table.exponent, table.bias = language.words_exponent - 8, torch.zeros(WORDS, device="cuda", dtype=torch.long)  # 8 fraction bits
+    language.matrices["words"] = table
+    values = Encoder.times(language, "words", language.blocks(h)).clamp(-2 ** (LOGIT_BITS - 1), 2 ** (LOGIT_BITS - 1) - 1).cpu().numpy()
+    del language.matrices["words"]
+    result = []
+    for row in values:
+        order = np.lexsort((np.arange(WORDS), -row))[:BEST]
+        result.append([(int(i), int(row[i])) for i in order])
+    return result
 
 
 def remembered(memory: np.ndarray, layout: Layout, language: Language, chosen: list[int], positions: int) -> None:
@@ -124,6 +157,8 @@ def written(language: Language, folder: Path, tokens: torch.Tensor, chosen: list
         assert len(parts) == layout.layer_sizes[n]
         memory[start : start + len(parts)] = parts
         start += len(parts)
+    table = word_beats(language)
+    memory[layout.words : layout.words + len(table)] = table
     x = language.embed(tokens)
     places = torch.arange(POSITIONS).expand(3, -1)  # words only: time, row and column are the position
     cos, sin = language.rotation(places)
@@ -135,7 +170,7 @@ def written(language: Language, folder: Path, tokens: torch.Tensor, chosen: list
         memory[layout.states + 516 * t + 512 : layout.states + 516 * t + 516] = beats(empty)
     folder.mkdir(parents=True, exist_ok=True)
     memory.tofile(folder / "before.bin")
-    before = None
+    before, done = None, 0
     for name, count in (("first", FIRST_PASS), ("second", POSITIONS)):
         h = run(language, chosen, x[:count], cos[:count], sin[:count], only_mlp)
         if before is not None:  # a later position changes nothing before it, so the second pass leaves the first one's results alone
@@ -145,6 +180,9 @@ def written(language: Language, folder: Path, tokens: torch.Tensor, chosen: list
         if not only_mlp:
             remembered(memory, layout, language, chosen, count)
         memory.tofile(folder / f"after-{name}.bin")
+        lists = best(language, h[done:count])
+        (folder / f"best-{name}.txt").write_text("".join(f"{word} {value}\n" for words_ in lists for word, value in words_))
+        done = count
     (folder / "layout.txt").write_text("name layout: 0\n" + "".join(f"{key}: {' '.join(map(str, value)) if isinstance(value, list) else value}\n"
                                                                     for key, value in layout.fields().items())
                                        + f"positions: {POSITIONS}\nfirst: {FIRST_PASS}\n")
