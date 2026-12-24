@@ -1428,6 +1428,23 @@ wire of their own ("5,948 node overlaps"), so there is no timing report and no l
 - **The script lost the placement:** it saves the design only after routing. It now saves it after placement too, so a failed
   routing still leaves a design to study.
 
+**A picture through the whole chip in Verilator** (part d, `make hardware-chip-picture`, 5 hours on this computer, the chip
+before the shared store). Measured in simulation, no board: scene 0, its picture of 1,024 patches through the 24 layers of the
+encoder, whose image vectors go straight into x, then the 32 layers of the language part on the prompt and the answer.
+
+| | Cycles | At 250 MHz (estimate) | At 180 MHz (estimate) |
+| --- | --- | --- | --- |
+| Encoder, 1,024 patches and 24 layers | 1,018,977,197 | 4.1 s | 5.7 s |
+| Language part, 76 passes: 287 positions of prompt and 4 words of answer | 2,733,218,614 | 10.9 s | 15.2 s |
+| **The whole picture** | **3,752,195,811** | **15.0 s** | **20.8 s** |
+
+- **Bit-exact:** the image vectors in x are the same as those of `encoder.py`, and after the last pass the memory of both halves
+  and the 20 best words of every answer position are the same as Python's. The chosen words are 32, 11012, 4088, 1752 and 3017,
+  as in Python.
+- **Each word of the answer costs 38 million cycles,** 0.15 s at 250 MHz (estimate): an answer of 50 words would add about 7.5 s.
+- **The time on a board will be longer:** these cycles assume the memory answers as the simulation's does. The real delays of the
+  memory shared with the ARM processor are not known until the board runs.
+
 **Where the wires are full** (the same run, the placement kept by the new script; measured by Vivado after placement):
 
 - **The full area is the engine's,** a column on the left of the device where the block RAMs are all used. Half of the logic

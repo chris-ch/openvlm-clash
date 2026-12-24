@@ -114,16 +114,21 @@ Still to do, rewritten on 2026-12-22 for Qwen3.5-4B with the image encoder on th
         answer: bit-exact, 152 ms per word and 10.3 s for the prompt (cycles at 250 MHz), see
         [results](results.md#the-whole-language-part-in-verilator-on-one-scene)
 - [ ] Both halves on the shared blocks, in Verilator, then the size with Vivado. In parts:
-  - [ ] a. The language part alone through Vivado at 250 MHz: its measured size and speed, in place of the estimate (`make hardware-size UNIT=language`)
-  - [ ] b. The shared blocks out of both sequencers: each sequencer gives the inputs of the engine, attention, converter, vector unit and memory
-        ports and takes their outputs. Nothing else changes: the tests stay bit-exact, with the same cycles
-  - [ ] c. In Python, one picture from its colours to its words in integers: the integer encoder's image vectors go into the integer language
-        part, and the memory of both halves before and after
-  - [ ] d. One chip with both sequencers and one set of blocks, multiplexers chosen by the sequencer that works; the encoder writes its
-        image vectors straight into the x of the language part. In Verilator: a picture to its words, bit-exact against c
-  - [ ] e. That chip through Vivado at 250 MHz
-- [ ] Design on paper how the image vectors reach the language part: their format in memory, and the order of the steps. Changes to openllm-clash only once agreed there
-- [ ] Build the remaining blocks of the language part of Qwen3.5-4B (the state unit is built and measured alone): the short convolution, the gates, the wider vectors
+  - [x] a. The language part alone through Vivado at 250 MHz: its measured size and speed, in place of the estimate (`make hardware-size UNIT=language`).
+        58% of the LUTs, 75% of the block RAM, 180 MHz, see [results](results.md#both-halves-on-one-set-of-blocks)
+  - [x] b. The shared blocks out of both sequencers: each sequencer gives the inputs of the engine, attention, converter, vector unit and memory
+        ports and takes their outputs. Nothing else changes: the tests stay bit-exact, with the same cycles. Done
+  - [x] c. In Python, one picture from its colours to its words in integers: the integer encoder's image vectors go into the integer language
+        part, and the memory of both halves before and after (`make chip35-language-memory ARGS="--scene 0 --picture"`, 67 s)
+  - [x] d. One chip with both sequencers and one set of blocks, multiplexers chosen by the sequencer that works; the encoder writes its
+        image vectors straight into the x of the language part. In Verilator: a picture to its words, bit-exact against c.
+        3,752 million cycles, 15.0 s at 250 MHz, see [results](results.md#both-halves-on-one-set-of-blocks)
+  - [ ] e. That chip through Vivado at 250 MHz. First try: placed, but the wires are too full to route; the store of the
+        engine's inputs is now shared, second try running
+- [x] Design on paper how the image vectors reach the language part: their format in memory, and the order of the steps. Done in step 5: the
+      encoder writes them straight into x, in S16.16; openllm-clash did not need to change
+- [x] Build the remaining blocks of the language part of Qwen3.5-4B (the state unit is built and measured alone): the short convolution, the gates, the wider vectors.
+      Done in step 4
 - [ ] On the board: measure the encoder (4.08 s per picture in simulation), the language part, and the real delays of the memory shared with the ARM processor
 - [ ] Set the sampling period from the measured time, by the [rule](results.md#how-often-can-the-board-look). First target: 2 minutes
 - [ ] Choose one use with slow changes, and test it on its own pictures with limits agreed before, with more than 50 pictures if possible
