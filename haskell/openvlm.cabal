@@ -58,6 +58,8 @@ library
       OpenVLM.Attention.Scores
       OpenVLM.Attention.Unit
       OpenVLM.Attention.ValueSum
+      OpenVLM.Blocks
+      OpenVLM.Chip
       OpenVLM.Converter
       OpenVLM.Encoder.Curves
       OpenVLM.Encoder.Layers

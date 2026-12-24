@@ -15,23 +15,22 @@
 -- After the last layer, if the setting asks for words: the norm of x, the word table through the engine, and the 20 largest values
 -- for each position of the pass, in the block of openllm-clash.
 module OpenVLM.Language.Layers
-  ( Start(..), Step(..), Matrix(..), Progress(..), Best, Candidate(..), linearBeats, normalBeats, layers, languageSimulationTop
+  ( Start(..), Step(..), Matrix(..), Progress(..), Best, Candidate(..), linearBeats, normalBeats, layers, sequencer, languageTop, languageSimulationTop
   ) where
 
-import Clash.Annotations.SynthesisAttributes (Attr(StringAttr), annotate)
 import Clash.Prelude
 import Data.Maybe (fromMaybe, isJust)
 import OpenLLM.Arithmetic (delayLine, saturated)
 import OpenLLM.Candidates (Candidate(..), candidates)
 import OpenVLM.Attention.Scores (KeyScale(KeyScale), QueryScale)
 import qualified OpenVLM.Attention.Scores as Scores
-import OpenVLM.Attention.Unit (HeadBeat(..), attention)
+import OpenVLM.Attention.Unit (HeadBeat(..))
 import qualified OpenVLM.Attention.Unit as Attention
-import OpenVLM.Converter (converter)
 import qualified OpenVLM.Converter as Converter
-import OpenVLM.Encoder.VectorUnit (Function(..), Operation(..), Size(..), vectorUnit)
+import qualified OpenVLM.Blocks as Blocks
+import OpenVLM.Encoder.VectorUnit (Function(..), Operation(..), Size(..))
 import qualified OpenVLM.Encoder.VectorUnit as Vector
-import OpenVLM.Engine (Beat, Mode(..), Row(..), engine)
+import OpenVLM.Engine (Beat, Mode(..), Row(..))
 import qualified OpenVLM.Engine as Engine
 import OpenVLM.Language.Convolution (convolution)
 import qualified OpenVLM.Language.Convolution as Convolution
@@ -184,12 +183,24 @@ headConstant = 189811
 slotOf :: Unsigned 6 -> Slot
 slotOf t = (resize (t .&. 1) `shiftL` 3) .|. resize ((t `shiftR` 1) .&. 1)
 
+-- | The language part with its own calculating blocks.
 layers
   :: forall dom. HiddenClockResetEnable dom
   => Signal dom (Maybe Start)   -- ^ ignored while busy
   -> Memory dom
   -> (Signal dom Progress, Requests dom, Signal dom Best)
-layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes, best)
+layers start memory = (progress, requests, best)
+ where
+  (progress, requests, best, inputs) = sequencer start memory (Blocks.blocks inputs)
+
+-- | The language sequencer: it gives the inputs of the shared calculating blocks and takes their outputs.
+sequencer
+  :: forall dom. HiddenClockResetEnable dom
+  => Signal dom (Maybe Start)   -- ^ ignored while busy
+  -> Memory dom
+  -> Signal dom Blocks.Outputs
+  -> (Signal dom Progress, Requests dom, Signal dom Best, Signal dom Blocks.Inputs)
+sequencer start memory outputs = (uncurry Progress <$> state, Requests bursts taken' writes, best, inputs)
  where
   pipe :: NFDataX a => a -> Signal dom a -> Signal dom a
   pipe = delay
@@ -460,14 +471,11 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
   -- Writes into one bank: the norms of heads, and the results of the state unit.
   bankWrite = (<|>) <$> normWrite <*> recurrenceWrite
 
-  -- INT8 inputs of the engine: for each position two halves of 64 values per block of 128, and a mantissa per block. During
-  -- attention, Q instead: lane h holds query head h of each round, a head in two blocks. In a linear layer, q, k and v of each
-  -- position wait here for the state unit.
+  -- INT8 inputs of the engine, in the store of the shared blocks: for each position two halves of 64 values per block of 128, and
+  -- here a mantissa per block. During attention, Q instead: lane h holds query head h of each round, a head in two blocks. In a
+  -- linear layer, q, k and v of each position wait there for the state unit.
   vectorLanding = register Nothing convertedVector
   mantissaLanding = register Nothing mantissaWrite
-  halves = map (\n -> map (\h -> blockRam (replicate d72 (repeat 0)) engineAddress
-                   ((\w -> w >>= \(l, h', a, v) -> if l == fromIntegral n && h' == h then Just (a, v) else Nothing) <$> vectorLanding))
-                   (0 :> 1 :> Nil)) (indicesI :: Vec 4 (Index 4))
   mantissaWords = map (\n -> pipe 0 (asyncRam d72 engineAddress
                      ((\w -> w >>= \(l, b, m) -> if l == fromIntegral n then Just (b, m) else Nothing) <$> mantissaLanding))) (indicesI :: Vec 4 (Index 4))
   vectorPowers = register (repeat 0) ((\p l old -> maybe old (\e -> replace l e old) p) <$> powerWrite <*> scaleLane <*> vectorPowers)
@@ -494,7 +502,8 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
   amounts = (\l m es ps -> map (\p -> fromIntegral (extend p - (es !! exponentOf l m) + (if m == Words then 8 else 0) :: Signed 8)) ps)
             <$> layerNow <*> matrixNow <*> exponents <*> vectorPowers
   engineBeats = (\s a k -> case s of { Attending -> k; Product _ -> a; _ -> Nothing }) <$> stepNow <*> arrivedAt RouteEngine <*> (Attention.keys <$> attended)
-  (engineRequest, engineResults) = engine engineRow engineBeats engineVectors (bundle mantissaWords) amounts
+  engineRequest = Blocks.request <$> outputs
+  engineResults = Blocks.results <$> outputs
   -- Q times K reads the two blocks of the round's heads, a half of a block for each beat of K. The state unit's inputs read
   -- whole blocks.
   engineAddress = (\s r q i -> case s of
@@ -502,15 +511,9 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
       Recurrence -> i
       Product m | (m == A || m == B) && r >= 20 -> r - 20
       _ -> r) <$> stepNow <*> engineRequest <*> roundNow <*> inputAddress
-  wholeVectors = map (\hs -> (++) <$> head hs <*> last hs) halves
-  half1 = pipe 0 (lsb <$> engineRequest)
-  -- One bit in a register, decided a cycle ahead, and copied by Vivado: it chooses between 5,120 bits.
-  attendingLate = annotate (StringAttr "max_fanout" "64" :> Nil) (register False ((== Attending) <$> stepNow))
-  engineVectors = (\attending h vs -> if not attending then unconcat d2 vs else
-                     let part v = if h == 0 then takeI v else dropI v :: Vec 64 (Signed 8)
-                         pair a b = part (vs !! (a :: Index 4)) ++ part (vs !! (b :: Index 4))
-                     in (pair 0 1 :> repeat 0 :> Nil) :> (pair 2 3 :> repeat 0 :> Nil) :> Nil)
-                  <$> attendingLate <*> half1 <*> bundle wholeVectors
+  wholeVectors = Blocks.stored <$> outputs
+  -- Q times K uses one half of the block, chosen a cycle before the read.
+  attendingHalf = (\s r -> if s == Attending then Just (lsb r) else Nothing) <$> stepNow <*> engineRequest
 
   -- A round: the four query heads of one position that share a head of K and V. Rounds follow position after position.
   roundNow = counter ((\t r (Reception k i n) -> t && r == RouteHead && k .&. 3 == 3 && i + 1 == n) <$> taken' <*> route <*> receiver) :: Signal dom (Unsigned 4)
@@ -532,7 +535,7 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
         let r = (resize l `shiftL` 2) + truncateB (b `shiftR` 2) :: Unsigned 4
         in replace r (replace (truncateB b :: Unsigned 2) (Converter.mantissa x, Converter.power x) (old !! r)) old
       _ -> old) <$> stepNow <*> scales <*> scalePlace <*> queryScales) :: Signal dom (Vec 16 (Vec 4 QueryScale))
-  attended = attention (pure Scores.Elements256) ((!!) <$> queryScales <*> roundNow) headBeat (Engine.sums <$> engineResults)
+  attended = Blocks.attended <$> outputs
 
   -- ---------------------------------------------------------------------------------------------------------------------
   -- Vector unit: words from the memories, one group per cycle, lane after lane
@@ -678,7 +681,7 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
       in Just (Convolution.Window (transpose taps) ownWeights)) <$> issue1 <*> sequence1 <*> convolutionWords
   convolved = (fmap (\v -> Vector.Group (Curve Silu) v (repeat 0) (repeat 0) 0 False)) <$> convolution window1
   -- A register in front: the words come straight out of block RAMs, and the vector unit uses them as addresses of its tables.
-  vectorOut = vectorUnit (register Nothing ((<|>) <$> groups <*> convolved))
+  vectorOut = Blocks.vectorOut <$> outputs
 
   -- The new history: the last three positions of that list, written to DRAM while the first position is convolved.
   historyBuffer = register (repeat (repeat (repeat 0))) ((\is ws Start{count} old -> case is of
@@ -733,7 +736,14 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
       _ | s == FirstNorm || s == SecondNorm || s == LastNorm || s == Gating || s == Attended || s == Weighting -> Just (Converter.Group v False (q .&. 31 == 31) (q + 1 == n))
         | otherwise -> Nothing)
     <$> stepNow <*> results <*> resultPlace <*> period
-  (small, scales, squares) = converter converterInput
+  small = Blocks.small <$> outputs
+  scales = Blocks.scales <$> outputs
+  squares = Blocks.squares <$> outputs
+
+  -- The inputs of the calculating blocks.
+  inputs = Blocks.Inputs <$> engineRow <*> engineBeats <*> engineAddress <*> convertedVector <*> attendingHalf <*> bundle mantissaWords
+             <*> amounts <*> pure Scores.Elements256
+             <*> ((!!) <$> queryScales <*> roundNow) <*> headBeat <*> converterInput <*> register Nothing ((<|>) <$> groups <*> convolved)
   smallPlace = placeCounter period (isJust <$> small)
   scalePlace = placeCounter blocksPer (isJust <$> scales)
   squarePlace = placeCounter (pure 64) (isJust <$> squares)
@@ -852,7 +862,7 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
       0 -> 16 + resize (h `shiftR` 1)
       1 -> resize (h `shiftR` 1)
       _ -> 32 + resize h) <$> prepared <*> inputState :: Signal dom (Unsigned 7)
-  blockOf = (\(p, _) vs -> vs !! p) <$> inputState1 <*> bundle wholeVectors
+  blockOf = (\(p, _) vs -> vs !! p) <$> inputState1 <*> wholeVectors
   inputState1 = pipe (0, 0) inputState
   keyBlock = register (repeat 0) ((\on (_, c) v old -> if on && c == 0 then v else old) <$> inputting1 <*> inputState1 <*> blockOf <*> keyBlock)
   queryBlock = register (repeat 0) ((\on (_, c) v old -> if on && c == 1 then v else old) <$> inputting1 <*> inputState1 <*> blockOf <*> queryBlock)
@@ -950,6 +960,24 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
     <$> stepNow <*> allReceived <*> splitterFree <*> rowCounter <*> scaleCount <*> smallCount <*> resultCount <*> writesDone
         <*> written memory <*> squareCount <*> factorCount <*> bundle (issued, fetchedCount, unitReady) <*> lanes
         <*> bundle (wordRow, setting)
+
+-- | The language part alone, to measure its size and speed with Vivado: a register on every port, as in the encoder.
+{-# ANN languageTop
+  (Synthesize
+    { t_name   = "language"
+    , t_inputs = [ PortName "clk", PortName "rst", PortName "en", PortName "start"
+                 , PortName "burst_accepted", PortName "incoming", PortName "write_accepted", PortName "written" ]
+    , t_output = PortProduct "" [ PortName "progress", PortName "burst", PortName "taken", PortName "write_request", PortName "best" ]
+    }) #-}
+{-# OPAQUE languageTop #-}
+languageTop
+  :: Clock System -> Reset System -> Enable System
+  -> Signal System (Maybe Start)
+  -> Signal System Bool -> Signal System (Maybe Beat) -> Signal System Bool -> Signal System Bool
+  -> (Signal System Progress, Signal System (Maybe Burst), Signal System Bool, Signal System (Maybe Write), Signal System Best)
+languageTop = exposeClockResetEnable $ \s a i w v ->
+  let (progress, Requests b t r, words') = layers (register Nothing s) (Memory (register False a) (register Nothing i) (register False w) (register False v))
+  in (register (Progress Idle 0) progress, register Nothing b, register False t, register Nothing r, register (repeat (repeat Nothing)) words')
 
 -- | The language part for Verilator, with the memory of tools/language-simulator.cpp: no registers on the ports, so that the memory
 -- sees the same signals as in the test in Haskell. The step is 0 when idle. The best words of the four positions come one after the

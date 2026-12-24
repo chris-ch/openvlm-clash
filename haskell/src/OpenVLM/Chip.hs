@@ -1,0 +1,85 @@
+-- | Both halves on one set of calculating blocks: the encoder sequencer and the language sequencer take turns on the matrix
+-- engine, the attention unit, the conversion to INT8 and the vector unit, and on the memory. The language part has them while it
+-- works; otherwise the encoder. The software starts one half at a time: a start that comes while the other half works is ignored.
+--
+-- > encoder sequencer  --\                  /-> engine, attention, converter, vector unit
+-- >                       >- multiplexers -<
+-- > language sequencer --/                  \-> DRAM
+--
+-- The encoder writes its image vectors straight into x of the language part, at the positions of the picture: the software puts
+-- that place in its setting.
+module OpenVLM.Chip
+  ( chip, chipTop, chipSimulationTop
+  ) where
+
+import Clash.Prelude
+import qualified OpenVLM.Blocks as Blocks
+import qualified OpenVLM.Encoder.Layers as Encoder
+import OpenVLM.Engine (Beat)
+import qualified OpenVLM.Language.Layers as Language
+import OpenVLM.Memory (Burst, Memory(..), Requests(..), Write)
+
+chip
+  :: forall dom. HiddenClockResetEnable dom
+  => Signal dom (Maybe Encoder.Start)
+  -> Signal dom (Maybe Language.Start)
+  -> Memory dom
+  -> (Signal dom Encoder.Progress, Signal dom Language.Progress, Requests dom, Signal dom Language.Best)
+chip encoderStart languageStart memory = (vision, speech, requests, best)
+ where
+  -- Which sequencer has the blocks and the memory: from registers of the sequencers, so it changes only between two steps.
+  encoderTurn = (/= Encoder.Idle) . Encoder.step <$> vision
+  languageTurn = (/= Language.Idle) . Language.step <$> speech
+  (vision, Requests eb et ew, encoderInputs) =
+    Encoder.sequencer (mux languageTurn (pure Nothing) encoderStart) (share (not <$> languageTurn)) outputs
+  (speech, Requests lb lt lw, best, languageInputs) =
+    Language.sequencer (mux encoderTurn (pure Nothing) languageStart) (share languageTurn) outputs
+  outputs = Blocks.blocks (mux languageTurn languageInputs encoderInputs)
+  requests = Requests (mux languageTurn lb eb) (mux languageTurn lt et) (mux languageTurn lw ew)
+  -- The memory as one sequencer sees it: nothing arrives for the other one.
+  share turn = Memory ((&&) <$> turn <*> burstAccepted memory) (mux turn (incoming memory) (pure Nothing))
+                      ((&&) <$> turn <*> writeAccepted memory) (written memory)
+
+-- | Both halves, to measure their size and speed with Vivado: a register on every port.
+{-# ANN chipTop
+  (Synthesize
+    { t_name   = "chip"
+    , t_inputs = [ PortName "clk", PortName "rst", PortName "en", PortName "encoder_start", PortName "language_start"
+                 , PortName "burst_accepted", PortName "incoming", PortName "write_accepted", PortName "written" ]
+    , t_output = PortProduct "" [ PortName "encoder_progress", PortName "language_progress", PortName "burst", PortName "taken"
+                                , PortName "write_request", PortName "best" ]
+    }) #-}
+{-# OPAQUE chipTop #-}
+chipTop
+  :: Clock System -> Reset System -> Enable System
+  -> Signal System (Maybe Encoder.Start) -> Signal System (Maybe Language.Start)
+  -> Signal System Bool -> Signal System (Maybe Beat) -> Signal System Bool -> Signal System Bool
+  -> ( Signal System Encoder.Progress, Signal System Language.Progress, Signal System (Maybe Burst), Signal System Bool
+     , Signal System (Maybe Write), Signal System Language.Best )
+chipTop = exposeClockResetEnable $ \e l a i w v ->
+  let (vision, speech, Requests b t r, words') =
+        chip (register Nothing e) (register Nothing l) (Memory (register False a) (register Nothing i) (register False w) (register False v))
+  in ( register (Encoder.Progress Encoder.Idle 0 0) vision, register (Language.Progress Language.Idle 0) speech, register Nothing b
+     , register False t, register Nothing r, register (repeat (repeat Nothing)) words' )
+
+-- | Both halves for Verilator, with the memory of tools/language-simulator.cpp: no registers on the ports. The step of the
+-- language part is 0 when idle.
+{-# ANN chipSimulationTop
+  (Synthesize
+    { t_name   = "chip_simulation"
+    , t_inputs = [ PortName "clk", PortName "rst", PortName "en", PortName "encoder_start", PortName "start"
+                 , PortName "burst_accepted", PortName "incoming", PortName "write_accepted", PortName "written" ]
+    , t_output = PortProduct "" [ PortName "encoder_busy", PortName "step", PortName "layer", PortName "burst", PortName "taken"
+                                , PortName "write_request", PortName "best" ]
+    }) #-}
+{-# OPAQUE chipSimulationTop #-}
+chipSimulationTop
+  :: Clock System -> Reset System -> Enable System
+  -> Signal System (Maybe Encoder.Start) -> Signal System (Maybe Language.Start)
+  -> Signal System Bool -> Signal System (Maybe Beat) -> Signal System Bool -> Signal System Bool
+  -> ( Signal System Bool, Signal System Language.Step, Signal System (Unsigned 6), Signal System (Maybe Burst), Signal System Bool
+     , Signal System (Maybe Write), Signal System (Vec 80 (Maybe Language.Candidate)) )
+chipSimulationTop = exposeClockResetEnable $ \e l a i w v ->
+  let (vision, speech, Requests b t r, words') = chip e l (Memory a i w v)
+  in ( (/= Encoder.Idle) . Encoder.step <$> vision, Language.step <$> speech, Language.layer <$> speech, b, t, r
+     , concat <$> words' )

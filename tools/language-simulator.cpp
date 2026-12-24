@@ -12,6 +12,10 @@
 // Without it: two passes, positions 0 to first - 1, then up to positions - 1, each with after-first.bin or after-second.bin, and
 // best-first.txt or best-second.txt. The memory found is written to found.bin in the folder if it differs. The exit code is 0
 // if memory and words are the same everywhere.
+//
+// Compiled with CHIP, for chip_simulation (both halves): if layout.txt has the fields of an encoder (encoder_patches and the rest,
+// from python/language_memory.py --picture), the encoder runs first, on the picture in memory; the image vectors it writes into x
+// must be those of vectors.bin. Then the passes of the language part, on the same memory.
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -26,6 +30,7 @@
 #include "verilated.h"
 
 static const uint64_t DELAY = 100, SETTLE = 60, LIMIT = 200000000ULL;  // a pass of the whole language part is about 36 million
+static const uint64_t ENCODER_LIMIT = 2000000000ULL;  // a whole picture in the encoder is about 1,019 million
 using Beat = uint8_t[64];
 
 static std::vector<uint8_t> load(const std::string& path) {
@@ -113,7 +118,12 @@ int main(int argc, char** argv) {
 
   std::vector<uint8_t> memory = load(folder + "before.bin");
   const uint64_t beats = memory.size() / 64;
-  if (beats != layout["size"]) { std::cerr << "before.bin has " << beats << " beats, the layout " << layout["size"] << "\n"; return 2; }
+  const bool picture = layout.count("encoder_patches") > 0;
+  if (!picture) layout["total"] = layout["size"];
+  if (beats != layout["total"]) { std::cerr << "before.bin has " << beats << " beats, the layout " << layout["total"] << "\n"; return 2; }
+#ifndef CHIP
+  if (picture) { std::cerr << "a memory with the encoder: compile for the chip\n"; return 2; }
+#endif
 
   VerilatedContext context;
   Vdesign top(&context);
@@ -125,51 +135,45 @@ int main(int argc, char** argv) {
   auto started = std::chrono::steady_clock::now();
   uint64_t total = 0;
   bool same = true;
-  const char* parts[] = {"weights", "hidden", "angles", "keys", "states", "history", "words", "size"};
-  const char* names[] = {"weights", "x", "cos and sin", "K and V with their scales", "state", "history", "word table"};
+  const char* parts[] = {"weights", "hidden", "angles", "keys", "states", "history", "words", "size", "total"};
+  const char* names[] = {"weights", "x", "cos and sin", "K and V with their scales", "state", "history", "word table", "encoder"};
+  uint64_t last = 0, since = 0;
 
-  for (size_t p = 0; p < passes.size(); p++) {
-    const Pass& pass = passes[p];
-    // The setting, as Clash packs `Just Start`: a 1 for Just above the fields, the first field highest.
-    VlWide<10> setting;
-    for (int i = 0; i < 10; i++) setting[i] = 0;
-    put(setting, 319, 1, 1);
-    put(setting, 306, 13, pass.first);
-    put(setting, 303, 3, pass.count);
-    put(setting, 297, 6, layout["first_layer"]);
-    put(setting, 291, 6, layout["layers"]);
-    put(setting, 278, 13, layout["context"]);
-    const char* fields[] = {"weights", "hidden", "angles", "keys", "values", "key_scales", "value_scales", "states", "history", "words"};
-    for (int i = 0; i < 10; i++) put(setting, 252 - 26 * i, 26, layout[fields[i]]);
-    put(setting, 0, 18, pass.words ? layout["word_count"] : 0);
-
-    uint64_t cycle = 0, finished = 0, since = 0;
-    unsigned last = 0;
-    for (; cycle < LIMIT; cycle++) {
+  // One run of a sequencer until it is idle again: the encoder, or a pass of the language part. Returns its cycles, or 0.
+  auto run = [&](bool encoder, const std::vector<uint32_t>& setting, size_t p, bool reset) -> uint64_t {
+    uint64_t cycle = 0;
+    for (; cycle < (encoder ? ENCODER_LIMIT : LIMIT); cycle++) {
       const bool accepting = coming.size() < 512 && !(pausing && cycle % 11 == 5);
       const bool accepting_write = !(pausing && cycle % 5 != 0);
       const bool offered = !coming.empty() && coming.front().from <= cycle && !(pausing && cycle % 7 == 3);
-      top.rst = p == 0 && cycle == 0;
+      top.rst = reset && cycle == 0;
       top.en = 1;
-      for (int i = 0; i < 10; i++) top.start[i] = cycle == 2 ? setting[i] : 0;
+#ifdef CHIP
+      for (int i = 0; i < 11; i++) top.encoder_start[i] = cycle == 2 && encoder ? setting[i] : 0;
+#endif
+      for (int i = 0; i < 10; i++) top.start[i] = cycle == 2 && !encoder ? setting[i] : 0;
       top.burst_accepted = accepting;
       top.write_accepted = accepting_write;
       top.written = landing.empty();
       for (int i = 0; i < 17; i++) top.incoming[i] = 0;
       if (offered) {
         uint64_t a = coming.front().address;
-        if (a >= beats) { std::cerr << "read outside the memory at beat " << a << "\n"; return 2; }
+        if (a >= beats) { std::cerr << "read outside the memory at beat " << a << "\n"; std::exit(2); }
         std::memcpy(&top.incoming[0], &memory[64 * a], 64);   // element 0 in the lowest bits, as in Haskell
         put(top.incoming, 512, 1, 1);
       }
       top.clk = 0;
       top.eval();
-      if (steps && top.step != last) {
+      if (steps && !encoder && top.step != last) {
         if (last) std::cout << "        layer " << int(top.layer) << " " << stepName(last) << ": " << cycle - since << "\n";
         last = top.step;
         since = cycle;
       }
-      if (cycle > 4 && !top.step) { finished = cycle; break; }
+#ifdef CHIP
+      if (cycle > 4 && (encoder ? !top.encoder_busy : !top.step)) return cycle;
+#else
+      if (cycle > 4 && !top.step) return cycle;
+#endif
       const uint64_t burst = top.burst;
       const bool taken = top.taken;
       const bool writing = get(top.write_request, 602, 1);
@@ -185,7 +189,7 @@ int main(int argc, char** argv) {
 
       // The memory, one cycle on.
       if (taken) {
-        if (!offered) { std::cerr << "a beat taken that was not there, cycle " << cycle << "\n"; return 2; }
+        if (!offered) { std::cerr << "a beat taken that was not there, cycle " << cycle << "\n"; std::exit(2); }
         coming.pop_front();
       }
       if ((burst >> 33) & 1 && accepting) {
@@ -195,16 +199,55 @@ int main(int argc, char** argv) {
       if (writing && accepting_write) landing.push_back(write);
       while (!landing.empty() && landing.front().at <= cycle) {
         const Landing& w = landing.front();
-        if (w.place >= beats) { std::cerr << "write outside the memory at beat " << w.place << "\n"; return 2; }
+        if (w.place >= beats) { std::cerr << "write outside the memory at beat " << w.place << "\n"; std::exit(2); }
         for (int i = 0; i < 64; i++) if ((w.bytes >> i) & 1) memory[64 * w.place + i] = w.data[i];
         landing.pop_front();
       }
       if ((total + cycle) % 20000000 == 0 && total + cycle) {
         double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-        std::cout << "      cycle " << total + cycle << ": pass " << p + 1 << " of " << passes.size() << ", layer " << int(top.layer)
-                  << ", " << uint64_t((total + cycle) / seconds) << " cycles per second" << std::endl;
+        std::cout << "      cycle " << total + cycle << ": " << (encoder ? "encoder" : "pass " + std::to_string(p + 1) + " of " + std::to_string(passes.size()))
+                  << (encoder ? "" : ", layer " + std::to_string(int(top.layer))) << ", " << uint64_t((total + cycle) / seconds) << " cycles per second" << std::endl;
       }
     }
+    return 0;
+  };
+
+  if (picture) {
+    // The encoder's setting, as Clash packs `Just Start` of the encoder.
+    std::vector<uint32_t> setting(11, 0);
+    const char* fields[] = {"weights", "ends", "colours", "positions", "hidden", "angles", "queries", "keys", "values", "key_scales",
+                            "value_scales", "vectors"};
+    put(setting, 328, 1, 1);
+    put(setting, 317, 11, layout["encoder_patches"]);
+    put(setting, 312, 5, layout["encoder_layers"]);
+    for (int i = 0; i < 12; i++) put(setting, 286 - 26 * i, 26, layout[std::string("encoder_") + fields[i]]);
+    uint64_t finished = run(true, setting, 0, true);
+    if (!finished) { std::cerr << "the encoder is not done after " << ENCODER_LIMIT << " cycles\n"; return 1; }
+    std::cout << "      encoder, " << layout["encoder_patches"] << " patches and " << layout["encoder_layers"] << " layers: " << finished
+              << " cycles" << std::endl;
+    total += finished;
+    std::vector<uint8_t> vectors = load(folder + "vectors.bin");
+    uint64_t wrong = 0, at = layout["encoder_vectors"];
+    for (uint64_t b = 0; b < vectors.size() / 64; b++) if (std::memcmp(&memory[64 * (at + b)], &vectors[64 * b], 64)) wrong++;
+    if (wrong) same = false;
+    std::cout << "      image vectors in x: " << (wrong ? std::to_string(wrong) + " beats differ from Python's" : "the same as Python's") << std::endl;
+  }
+
+  for (size_t p = 0; p < passes.size(); p++) {
+    const Pass& pass = passes[p];
+    // The setting, as Clash packs `Just Start`: a 1 for Just above the fields, the first field highest.
+    std::vector<uint32_t> setting(10, 0);
+    put(setting, 319, 1, 1);
+    put(setting, 306, 13, pass.first);
+    put(setting, 303, 3, pass.count);
+    put(setting, 297, 6, layout["first_layer"]);
+    put(setting, 291, 6, layout["layers"]);
+    put(setting, 278, 13, layout["context"]);
+    const char* fields[] = {"weights", "hidden", "angles", "keys", "values", "key_scales", "value_scales", "states", "history", "words"};
+    for (int i = 0; i < 10; i++) put(setting, 252 - 26 * i, 26, layout[fields[i]]);
+    put(setting, 0, 18, pass.words ? layout["word_count"] : 0);
+
+    uint64_t finished = run(false, setting, p, p == 0 && !picture);
     if (!finished) { std::cerr << "pass " << p + 1 << " not done after " << LIMIT << " cycles\n"; return 1; }
     // The cycles of the pass as the test in Haskell counts them: from the first cycle, the setting in the third.
     std::cout << "      pass " << p + 1 << ", positions " << pass.first << " to " << pass.first + pass.count - 1 << ": " << finished
@@ -238,7 +281,7 @@ int main(int argc, char** argv) {
     if (!pass.after.empty()) {
       std::vector<uint8_t> expected = load(folder + pass.after);
       bool here = true;
-      for (int k = 0; k + 1 < 8; k++) {
+      for (int k = 0; k + 1 < 9; k++) {
         uint64_t wrong = 0, first = 0;
         for (uint64_t b = layout[parts[k]]; b < layout[parts[k + 1]]; b++)
           if (std::memcmp(&memory[64 * b], &expected[64 * b], 64)) { if (!wrong) first = b; wrong++; }

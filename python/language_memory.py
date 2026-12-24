@@ -10,12 +10,13 @@ Memory is counted in beats of 64 bytes, numbers are little-endian, element 0 fir
 """
 
 import argparse
+import gc
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import torch
-from transformers import AutoTokenizer
+from transformers import AutoModelForImageTextToText, AutoProcessor, AutoTokenizer
 
 from encoder import Encoder, Matrix
 from encoder_memory import beats, matrix_beats, words
@@ -209,11 +210,16 @@ def written(language: Language, folder: Path, tokens: torch.Tensor, chosen: list
           f"{layout.size * 64 / 1e6:.0f} MB of memory; overflows: {[k for k, v in language.saturated.items() if v] or 'none'}")
 
 
-def scene(language: Language, folder: Path, index: int, answer: int, positions: int | None = None, layers: int | None = None) -> None:
+def scene(language: Language, folder: Path, index: int, answer: int, positions: int | None = None, layers: int | None = None,
+          picture: tuple | None = None) -> None:
     """All 32 layers and the whole word table on one of the 50 scenes, as the board would run it: the prompt in passes of four
     positions, with the word table only in the last; then one pass for each of the first `answer` words of the answer, each with the
     word table. The words of the answer are those of the scene, not chosen, so that a difference cannot carry on. To look for a
-    difference: only the first `positions` of the prompt, with no answer, and only the first `layers` layers."""
+    difference: only the first `positions` of the prompt, with no answer, and only the first `layers` layers.
+
+    `picture`: the image vectors of the integer encoder (S16.16), and the layout and the memory before and after of that encoder, from
+    encoder_memory.memories. The vectors go into x as they are, in place of the saved ones; the encoder's memory follows the language
+    part's, without its own place for the vectors: it writes them straight into x, where they are 0 before."""
     saved = SAVED.format(2) if index < 2 and Path(SAVED.format(2)).exists() else SAVED.format("all")
     chosen_scene = torch.load(saved)["scenes"][index]
     tokens, predicted = chosen_scene["words"], chosen_scene["predicted"]
@@ -224,28 +230,68 @@ def scene(language: Language, folder: Path, index: int, answer: int, positions: 
     end = prompt + answer
     x = language.embed(tokens[:end])
     image = tokens[:end].cuda() == chosen_scene["image word"]
-    x[image] = rounded(chosen_scene["vectors"][:int(image.sum())].cuda().double() * 2**16)
+    if picture:
+        x[image] = picture[0].to(x)
+    else:
+        x[image] = rounded(chosen_scene["vectors"][:int(image.sum())].cuda().double() * 2**16)
     cos, sin = language.rotation(chosen_scene["places"][:, :end])
     chosen = list(range(layers or language.layers))
     layout = Layout(language, chosen, -(-end // 32) * 32, len(language.words))
     memory = initial(language, layout, chosen, x, cos, sin)
+    extra = f"positions: {end}\n"
+    if picture:
+        _, places, encoder_before, encoder_after = picture
+        where = image.nonzero().flatten().tolist()
+        assert where == list(range(where[0], where[0] + len(where))), "the image vectors follow each other"
+        memory[layout.hidden + 160 * where[0] : layout.hidden + 160 * (where[-1] + 1)] = 0
+        memory = np.concatenate((memory, encoder_before[:places.vectors]))
+        fields = {**places.fields(), "vectors": layout.hidden + 160 * where[0], "size": places.vectors}
+        extra += "".join(f"encoder_{key}: {value + (layout.size if key not in ('patches', 'layers', 'vectors') else 0)}\n"
+                         for key, value in fields.items())
+        extra += f"total: {len(memory)}\n"
+        folder.mkdir(parents=True, exist_ok=True)
+        beats(words(picture[0])).tofile(folder / "vectors.bin")   # x of the picture, after the encoder
     folder.mkdir(parents=True, exist_ok=True)
     memory.tofile(folder / "before.bin")
+    if picture:
+        memory = memory[:layout.size]
     passes = [(first, min(4, prompt - first), first + 4 >= prompt) for first in range(0, prompt, 4)]
     passes += [(p, 1, True) for p in range(prompt, end)]
     h = run(language, chosen, x, cos, sin, False)
     memory[layout.hidden : layout.hidden + 160 * end] = beats(words(h))
     remembered(memory, layout, language, chosen, end)
+    if picture:
+        memory = np.concatenate((memory, encoder_after[:places.vectors]))
     memory.tofile(folder / "after.bin")
     wanted = torch.tensor([p for first, count, w in passes if w for p in range(first, first + count)])
     lists = best(language, h[wanted], layout.word_count)
     (folder / "best.txt").write_text("".join(f"{word} {value}\n" for words_ in lists for word, value in words_))
     (folder / "passes.txt").write_text("".join(f"{first} {count} {int(w)}\n" for first, count, w in passes))
-    (folder / "layout.txt").write_text(layout_text(layout, f"positions: {end}\n"))
+    (folder / "layout.txt").write_text(layout_text(layout, extra))
     chosen_words = [lst[0][0] for lst in lists[-answer - 1:]]  # after the last position of the prompt, and after each word
     print(f"{folder}: scene {index}, {prompt} positions of prompt in {len(passes) - answer} passes, then {answer} words in a pass each; "
           f"{layout.size * 64 / 1e9:.2f} GB of memory; first choices {chosen_words}, the words of the scene {tokens[prompt:end + 1].tolist()}; "
           f"overflows: {[k for k, v in language.saturated.items() if v] or 'none'}")
+
+
+def encoded(model: Path, weights: Path, index: int, layers: int | None = None) -> tuple:
+    """The integer encoder of encoder.py on the picture of scene `index`, with all its layers or only the first `layers`: its image
+    vectors in S16.16, and its layout and memory before and after, for `scene`."""
+    from causes import examples
+    from encoder_memory import memories
+
+    processor = AutoProcessor.from_pretrained(model, local_files_only=True)
+    source = AutoModelForImageTextToText.from_pretrained(model, local_files_only=True, dtype=torch.float32, device_map="cpu").eval()
+    encoder = Encoder(source, weights)
+    encoder.source = source.model.visual.cuda()
+    inputs = examples(processor, "scenes-qwen3.5-4b-chip", enable_thinking=False)[index][0]
+    encoder(inputs["pixel_values"], inputs["image_grid_thw"])
+    layout, before, after = memories(encoder, len(encoder.inputs[0]), encoder.layers if layers is None else layers)
+    vectors = torch.from_numpy(after[layout.vectors : layout.size].copy().view("<i4").reshape(-1, 2560))
+    del source, encoder
+    gc.collect()
+    torch.cuda.empty_cache()
+    return vectors, layout, before, after
 
 
 def main() -> None:
@@ -261,11 +307,19 @@ def main() -> None:
     parser.add_argument("--answer", type=int, default=4, help="with --scene: words of the answer after the prompt, one pass each (78 for the whole of scene 0)")
     parser.add_argument("--positions", type=int, help="with --scene: only so many positions of the prompt, and no answer; to OUTPUT-scene-LAYERS-POSITIONS")
     parser.add_argument("--layers", type=int, help="with --scene: only so many layers")
+    parser.add_argument("--picture", action="store_true", help="with --scene: the image vectors of the integer encoder, and its memory "
+                        "too, for the test of both halves; to OUTPUT-picture")
+    parser.add_argument("--encoder-layers", type=int, help="with --picture: only so many layers of the encoder (24), for a quick test")
+    parser.add_argument("--encoder", type=Path, default=Path("data/qwen3.5-4b-chip/encoder.safetensors"), help="4-bit weights of the encoder")
     arguments = parser.parse_args()
     if arguments.scene is not None:
         part = f"-{arguments.layers or 32}-{arguments.positions}" if arguments.positions or arguments.layers else ""
-        scene(Language(arguments.weights, arguments.model), arguments.output.with_name(arguments.output.name + "-scene" + part), arguments.scene,
-              arguments.answer, arguments.positions, arguments.layers)
+        picture = encoded(arguments.model, arguments.encoder, arguments.scene, arguments.encoder_layers) if arguments.picture else None
+        if arguments.encoder_layers is not None:
+            part += f"-{arguments.encoder_layers}"
+        name = arguments.output.name + ("-picture" if picture else "-scene") + part
+        scene(Language(arguments.weights, arguments.model), arguments.output.with_name(name), arguments.scene,
+              arguments.answer, arguments.positions, arguments.layers, picture)
         return
     tokens = torch.tensor(AutoTokenizer.from_pretrained(arguments.model)(TEXT)["input_ids"][:POSITIONS])
     assert len(tokens) == POSITIONS, tokens

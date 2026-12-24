@@ -35,7 +35,7 @@ unexport VIRTUAL_ENV
 
 .DEFAULT_GOAL := help
 .PHONY: help setup setup-tests setup-4b setup-qwen35 describe compare scenes rows chip-model chip-describe chip-scenes chip-causes chip-compare \
-        chip35-model chip35-language chip35-language-memory chip35-scenes chip35-state chip35-inputs chip35-encoder chip35-encoder-scenes chip35-encoder-integers hardware-test hardware-test-language hardware-simulator hardware-simulate hardware-picture hardware-size hardware-parts hardware-vectors
+        chip35-model chip35-language chip35-language-memory chip35-scenes chip35-state chip35-inputs chip35-encoder chip35-encoder-scenes chip35-encoder-integers hardware-test hardware-test-language hardware-simulator hardware-simulate hardware-picture hardware-chip-simulator hardware-chip-picture hardware-size hardware-paths hardware-parts hardware-vectors
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' Makefile
@@ -158,11 +158,25 @@ hardware-language-simulate: ## The cases of hardware-test-language on the Verilo
 hardware-language-scene: ## All 32 layers and the word table on scene 0 with Verilator: the prompt and 4 words (hours; after hardware-language-simulator and make chip35-language-memory ARGS="--scene 0")
 	tools/simulator.sh language run language-memory-scene $(ARGS)
 
+hardware-chip-simulator: ## Compile both halves on one set of blocks with Verilator, from the Verilog of Clash
+	tools/container.sh ./synth.sh chip_simulation
+	tools/simulator.sh chip build
+
+hardware-chip-picture: ## A picture to its words on both halves with Verilator (after hardware-chip-simulator and make chip35-language-memory ARGS="--scene 0 --picture"; NAME= for a smaller case)
+	tools/simulator.sh chip run $(or $(NAME),language-memory-picture) $(ARGS)
+
 UNIT := state_unit
 
-hardware-size: ## Size and speed of one block on the KR260, needs Vivado (UNIT=state_unit|encoder_vector_unit|matrix_engine|attention|converter|convolution|gates|encoder MHZ="300 250")
+hardware-size: ## Size and speed of one block on the KR260, needs Vivado (UNIT=state_unit|encoder_vector_unit|matrix_engine|attention|converter|convolution|gates|encoder|language|chip MHZ="300 250")
 	tools/container.sh ./synth.sh $(UNIT)
 	tools/synth-unit.sh $(UNIT) $(MHZ)
+
+hardware-paths: ## Size of one block, and all its paths that are too slow, grouped by signal (UNIT as for hardware-size, MHZ=250; one or two hours for the chip)
+	tools/container.sh ./synth.sh $(UNIT)
+	mkdir -p temp/reports/$(UNIT)-$(or $(MHZ),250)-paths
+	cd temp/reports/$(UNIT)-$(or $(MHZ),250)-paths && vivado -mode batch -nojournal -log vivado.log -source ../../../tools/synth-paths.tcl \
+	  -tclargs "$$(realpath "$$(dirname "$$(find ../../verilog/$(UNIT) -name $(UNIT).v | head -1)")")" $(UNIT) "$$PWD" $(or $(MHZ),250) > /dev/null
+	grep -E '^(RESULT|PATHS)' temp/reports/$(UNIT)-$(or $(MHZ),250)-paths/vivado.log | head -60
 
 hardware-parts: ## Where the LUTs of one block go, by signal, after synthesis only (about 5 minutes; UNIT as for hardware-size)
 	tools/container.sh ./synth.sh $(UNIT)

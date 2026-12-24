@@ -87,6 +87,16 @@ def heads(memory: np.ndarray, layout: Layout, q, k, v) -> None:
 
 def written(encoder: Encoder, name: Path, patches: int = PATCHES, layers: int = LAYERS) -> None:
     """name.bin: the memory before; name-after.bin: after the encoder; name.txt: the layout. `patches` a multiple of 4."""
+    layout, before, memory = memories(encoder, patches, layers)
+    name.parent.mkdir(parents=True, exist_ok=True)
+    before.tofile(name.with_suffix(".bin"))
+    memory.tofile(name.parent / (name.name + "-after.bin"))
+    name.with_suffix(".txt").write_text("name layout: 0\n" + "".join(f"{key}: {value}\n" for key, value in layout.fields().items()))
+    print(f"{name}: {patches} patches, {layers} layers, {layout.size * 64 / 1e6:.1f} MB of memory")
+
+
+def memories(encoder: Encoder, patches: int, layers: int) -> tuple[Layout, np.ndarray, np.ndarray]:
+    """The layout, the memory before and the memory after the encoder, from the picture it last saw."""
     layout = Layout(patches, layers)
     memory = np.zeros((layout.size, 64), np.uint8)
     for i in range(layers):
@@ -120,9 +130,5 @@ def written(encoder: Encoder, name: Path, patches: int = PATCHES, layers: int = 
     if layers:
         heads(memory, layout, *encoder.last)
     memory[layout.vectors : layout.size] = beats(words(encoder.merger(x)))
-    name.parent.mkdir(parents=True, exist_ok=True)
-    before.tofile(name.with_suffix(".bin"))
-    memory.tofile(name.parent / (name.name + "-after.bin"))
-    name.with_suffix(".txt").write_text("name layout: 0\n" + "".join(f"{key}: {value}\n" for key, value in layout.fields().items()))
-    print(f"{name}: {patches} patches, {layers} layers, {layout.size * 64 / 1e6:.1f} MB of memory")
     assert HEAD == 64
+    return layout, before, memory

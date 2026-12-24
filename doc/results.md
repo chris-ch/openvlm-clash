@@ -41,6 +41,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-22 | Norms of 2,560 values told 2,048; SiLU in steps of 1/32, sigmoid and softplus in steps of 1/16 (proposed) | Passes the same limit: +0.0020. Needs no change to openllm-clash, and 1.5 block RAMs more than steps of 1/16 everywhere, see [the vector unit for both halves](#the-vector-unit-for-both-halves-built-and-measured) |
 | 2026-12-22 | **The answer goes one word per pass, without guessing, at first** | Agreed with the user. A wrong guess would change the state of the linear layers, which could only be taken back by saving it after every position. About 27 s per picture (estimate), see [the order of work](#the-order-of-work-in-the-language-part-designed) |
 | 2026-12-22 | **A wide memory of 10 UltraRAMs** for the language part | Agreed with the user. Gate and up of four positions wait side by side; about 44 of 64 UltraRAMs in the shared design (estimate) |
+| 2026-12-24 | **Vivado 2025.2 (build 1114_2157), the free Standard edition,** for every measurement on the FPGA | The free edition supports the XCK26 of the KR260. The user keeps the offline installer as a backup, so later runs can use the same version |
 
 ## Choice of model
 
@@ -1363,6 +1364,89 @@ compares the 20 best words of each position; at the end, the memory.
   the answer, a pass of one position with the word table, takes 38.05 million cycles (**152 ms**). With the encoder (4.08 s) and an
   answer of about 78 words, a picture takes **about 26 s** (estimate from the measured cycles; on paper 27 s). Not measured on a board:
   there, the memory may be slower than one beat per cycle.
+
+## Both halves on one set of blocks
+
+2026-12-24. Step 5 of the plan. How the two sequencers share the calculating blocks, decided while building it:
+
+- **The four large blocks are shared:** the matrix engine, the attention unit, the conversion to INT8 and the vector unit, in
+  [`Blocks.hs`](../haskell/src/OpenVLM/Blocks.hs). Each sequencer gives one record of their inputs per cycle and takes one record of
+  their outputs; with its own blocks it is as before (`layers`), and the tests do not change.
+- **Each sequencer keeps its own reader and write queue:** they are small. A multiplexer chooses whose bursts and writes go to the
+  memory, and the other sequencer sees no beats and no accepted bursts.
+- **The choice is the language sequencer's step:** while it is not idle, it has the blocks and the memory; otherwise the encoder. It
+  comes from a register and changes only between two steps, when no beat is on its way. A start of one half while the other works is
+  ignored. ([`Chip.hs`](../haskell/src/OpenVLM/Chip.hs))
+- **The image vectors go straight into x:** an encoder image vector and one position of x of the language part are both 160 beats of
+  S16.16. The software gives the encoder, as the place of its vectors, x at the first position of the picture (position 4 in the
+  scenes). Nothing is copied.
+- **The reference in Python:** `make chip35-language-memory ARGS="--scene 0 --picture"` runs the integer encoder of `encoder.py` on the
+  picture of scene 0 and gives its image vectors, as they are, to the integer language part. Before, the language part's tests took
+  the vectors of the simulated 8-bit encoder, rounded to S16.16.
+
+**The language part alone through Vivado** (part a, `make hardware-size UNIT=language MHZ=250`, 70 minutes). Measured, placed and
+routed alone for the KR260, with a register on every port:
+
+| | Measured | On the device | Estimated on 2026-12-22 |
+| --- | --- | --- | --- |
+| LUTs | 67,450 | 58% | 56,300 |
+| Registers | 97,933 | 42% | |
+| DSPs | 811 | 65% | 771 |
+| Block RAM tiles | 108.5 | 75% | 93 |
+| UltraRAMs | 44 | 69% | 33 |
+| Fastest clock | **180 MHz** (slack −1.568 ns at 250 MHz, 13,440 endpoints too slow) | | 250 MHz wanted |
+
+- **Larger than estimated,** by a fifth in LUTs and block RAM, and a third in UltraRAM. Adding the encoder's sequencer and buffers as
+  estimated (8,000 LUTs, 28 block RAM tiles), the chip would need about 64% of the LUTs and **about 95% of the block RAM**: too
+  much. Part e measures it.
+- **Too slow:** the worst path goes from the history of the short convolution, read from UltraRAM, through the sum of the convolution and
+  its saturation, into the register in front of the vector unit: 13 logic levels in one cycle. Alone, the convolution reached 346 MHz,
+  with registers around it. The report of openllm-clash's script lists only the 5 worst paths, so a script of our own
+  ([`tools/synth-paths.tcl`](../tools/synth-paths.tcl), `make hardware-paths`) groups all the failing paths by signal.
+
+**The whole chip through Vivado** (part e, `make hardware-paths UNIT=chip MHZ=250`, 2 h 30 min: 9 minutes of Clash, the rest
+Vivado). Measured, no board. **It is placed, but it cannot be routed:** after 2 h 12 min of routing, 7,933 signals still had no
+wire of their own ("5,948 node overlaps"), so there is no timing report and no list of slow paths. What the log shows:
+
+| | After synthesis | On the device | Language part alone |
+| --- | --- | --- | --- |
+| LUTs for logic (LUT1 to LUT6, before packing) | 88,828 | | |
+| Registers | 111,812 | 48% | 97,933 |
+| DSPs | 823 | 66% | 811 |
+| Block RAM tiles | 135.5 | **94%** | 108.5 |
+| UltraRAMs | 44 | 69% | 44 |
+
+- **Block RAM is short:** synthesis asked for 291 halves of tiles where 288 exist, and moved the rest into LUTs ("Resources of type
+  BRAM have been overutilized"). This matches the estimate of about 95%.
+- **The wires are full in one area** (tiles X5 to X36, Y191 to Y235): routing used 62% of the vertical and 66% of the horizontal
+  wires of the device, and the router measured congestion level 6 of 8 there; above 5, Vivado warns that routing may fail. The
+  signals that fought for the same wires are registers of the attention unit (`valueBlock`, `attending`, a register Vivado had
+  copied 44 times to drive its many loads), the sums of the tile products of the engine, and a wide multiplexer of 768 bits.
+  Which of these matters most is not known yet: an estimate from a few names, not a measurement.
+- **Before routing, the timing was the same as for the language part alone:** −1.568 ns after placement, so the same slow path
+  through the short convolution (180 MHz).
+- **The script lost the placement:** it saves the design only after routing. It now saves it after placement too, so a failed
+  routing still leaves a design to study.
+
+**Where the wires are full** (the same run, the placement kept by the new script; measured by Vivado after placement):
+
+- **The full area is the engine's,** a column on the left of the device where the block RAMs are all used. Half of the logic
+  there is the engine's, a third to a half belongs to no block (the sequencers and the multiplexer between them), a tenth is the
+  sum of the values of the attention unit.
+- **Each half had its own store of the engine's INT8 inputs,** with the same layout: 8 memories of 512 bits, 32 blocks deep for
+  the encoder (in LUTs, about 6,300 of them) and 72 for the language part (56 block RAM tiles). Both fed the engine through a
+  multiplexer of 4,096 bits next to it.
+- **After placement,** 86,628 LUTs (74%), of which 9,784 as memory; 111,775 registers (48%); 135.5 block RAM tiles (94%).
+  The attention's sum of values holds 43,901 registers, as designed (four sums of 48 bits for 4 × 64 multipliers). The
+  converter takes 10,226 LUTs here against 2,559 alone: not explained yet.
+
+**The store of the engine's inputs is shared** (2026-12-24): one store in the shared blocks
+([`Blocks.hs`](../haskell/src/OpenVLM/Blocks.hs)), 72 blocks deep; the encoder uses the first 32. The sequencers give the place to
+read, the vector to write and, for Q times K, which half of a block, one cycle earlier as before, so the timing is the same. The
+language part reads the store also for the inputs of the state unit. Checked: `make hardware-test` (80 of 80, no warnings), and
+on the Verilog with Verilator the encoder cases (317,930 and 937,413 cycles) and the language cases normal, linear and four layers
+(1,561,275 and 1,528,528; 1,329,258 and 1,255,248; 5,119,548 and 4,868,763 cycles): the same memory and words as Python's,
+in the same number of cycles. Expected (estimate): about 6,000 LUTs and the multiplexer of 4,096 bits fewer; block RAM the same.
 
 ## Which device could analyse any image?
 

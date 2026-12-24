@@ -2,6 +2,20 @@
 
 From an image to a structured answer in text, on a small FPGA board, without a cloud.
 
+## What it is for
+
+A small box with a camera. You put it somewhere: a workshop, a field, a warehouse, a shop window. Every minute or two it looks, and
+tells you in plain words what it sees. You can also ask it a question about the scene: "Is the gate open?", "How many boxes are on
+the shelf?", "Is anything blocking the path?", and it answers in a form other software can use directly.
+
+The pictures never leave the box. No internet, no subscription, nobody else sees what it sees. It does not recognise or identify
+people.
+
+It suits watching things that change slowly. It is not an alarm or a video camera: it takes about half a minute to think about
+each picture.
+
+## Where the work stands
+
 > **Status:** board work waits until the language chip of openllm-clash runs on a real board (expected in February 2027). The goal is a photo describer
 > with **Qwen3.5-4B**: it takes a picture, describes it without a cloud, and takes the next one. One picture every 2 minutes is good enough for some uses;
 > the processing time is about 30 s per picture (estimate). It is not meant for alarms or video. **The image encoder is built** for the FPGA: bit-exact for a

@@ -9,20 +9,19 @@
 -- end, the four patches of a group make one image vector of the merger, and four image vectors go through its matrices at once. Values of
 -- all patches stay in DRAM; on the chip are only those of four patches.
 module OpenVLM.Encoder.Layers
-  ( Address, Burst(..), Write(..), Start(..), Memory(..), Requests(..), Step(..), Matrix(..), Progress(..), layerBeats, endBeats, layers, encoderTop, encoderSimulationTop
+  ( Address, Burst(..), Write(..), Start(..), Memory(..), Requests(..), Step(..), Matrix(..), Progress(..), layerBeats, endBeats, layers, sequencer, encoderTop, encoderSimulationTop
   ) where
 
-import Clash.Annotations.SynthesisAttributes (Attr(StringAttr), annotate)
 import Clash.Prelude
 import Data.Maybe (fromMaybe, isJust)
 import OpenVLM.Attention.Scores (HeadSize(..), KeyScale(KeyScale), QueryScale)
-import OpenVLM.Attention.Unit (HeadBeat(..), attention)
+import OpenVLM.Attention.Unit (HeadBeat(..))
 import qualified OpenVLM.Attention.Unit as Attention
-import OpenVLM.Converter (converter)
 import qualified OpenVLM.Converter as Converter
-import OpenVLM.Encoder.VectorUnit (Function(..), Operation(..), Size(..), vectorUnit)
+import qualified OpenVLM.Blocks as Blocks
+import OpenVLM.Encoder.VectorUnit (Function(..), Operation(..), Size(..))
 import qualified OpenVLM.Encoder.VectorUnit as Vector
-import OpenVLM.Engine (Beat, Mode(..), Row(..), engine)
+import OpenVLM.Engine (Beat, Mode(..), Row(..))
 import qualified OpenVLM.Engine as Engine
 import OpenVLM.Memory (Address, Burst(..), Memory(..), Reception(..), Requests(..), Write(..), reader, writeQueue)
 
@@ -120,12 +119,24 @@ type Group = Vec 4 (Signed 32)
 data Destination = ToHidden | ToAngles | ToWeights | ToBiases
   deriving (Generic, NFDataX, Show, Eq)
 
+-- | The encoder with its own calculating blocks.
 layers
   :: forall dom. HiddenClockResetEnable dom
   => Signal dom (Maybe Start)   -- ^ ignored while busy
   -> Memory dom
   -> (Signal dom Progress, Requests dom)
-layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts taken' writes)
+layers start memory = (progress, requests)
+ where
+  (progress, requests, inputs) = sequencer start memory (Blocks.blocks inputs)
+
+-- | The encoder sequencer: it gives the inputs of the shared calculating blocks and takes their outputs.
+sequencer
+  :: forall dom. HiddenClockResetEnable dom
+  => Signal dom (Maybe Start)   -- ^ ignored while busy
+  -> Memory dom
+  -> Signal dom Blocks.Outputs
+  -> (Signal dom Progress, Requests dom, Signal dom Blocks.Inputs)
+sequencer start memory outputs = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts taken' writes, inputs)
  where
   pipe :: NFDataX a => a -> Signal dom a -> Signal dom a
   pipe = delay
@@ -346,15 +357,13 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
               <$> rowResults <*> rowCounter <*> rowBuffer
   wideWords = map (\n -> blockRam (replicate d1024 (repeat 0)) readWide (fmap (\(w, ws) -> (w, ws !! n)) <$> wideWrite)) (indicesI :: Vec 4 (Index 4))
 
-  -- INT8 inputs of the engine: for each patch two halves of 64 values per block of 128, and a mantissa per block.
+  -- INT8 inputs of the engine, in the store of the shared blocks: for each patch two halves of 64 values per block of 128; here
+  -- a mantissa per block.
   vectorWrite :: Signal dom (Maybe (Unsigned 2, Bit, Unsigned 5, Vec 64 (Signed 8)))
   vectorWrite = (\a o i l cb c -> case (a, o) of
       (Just b, _) -> Just (l, lsb i, truncateB (i `shiftR` 1), bytesOf b)
       (_, Just b) -> Just (l, lsb i, cb, map (`complementBit` 7) (bytesOf b))   -- c - 128
       _ -> c) <$> arrivedAt RouteQuery <*> arrivedAt RouteColours <*> beatNumber <*> lanePiece <*> colourBlock <*> convertedVector
-  halves = map (\n -> map (\h -> blockRam (replicate d32 (repeat 0)) engineAddress
-                   ((\w -> w >>= \(l, h', a, v) -> if l == fromIntegral n && h' == h then Just (a, v) else Nothing) <$> vectorLanding))
-                   (0 :> 1 :> Nil)) (indicesI :: Vec 4 (Index 4))
   mantissaWords = map (\n -> pipe 0 (asyncRam d32 (truncateB <$> engineRequest)
                      ((\w -> w >>= \(l, b, m) -> if l == fromIntegral n then Just (b, m) else Nothing) <$> mantissaLanding))) (indicesI :: Vec 4 (Index 4))
   vectorLanding = register Nothing vectorWrite
@@ -378,18 +387,12 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
   amounts = (\m es ps -> map (\p -> fromIntegral (extend p - (es !! exponentOf m) :: Signed 8)) ps)
             <$> matrixNow <*> exponents <*> vectorPowers
   engineBeats = (\s a k -> case s of { Attending -> k; Product _ -> a; _ -> Nothing }) <$> stepNow <*> arrivedAt RouteEngine <*> (Attention.keys <$> attended)
-  (engineRequest, engineResults) = engine engineRow engineBeats engineVectors (bundle mantissaWords) amounts
+  engineRequest = Blocks.request <$> outputs
+  engineResults = Blocks.results <$> outputs
   -- Q times K reads the block of the head that enters, and uses one half of it.
   engineAddress = (\s r h -> if s == Attending then resize (h `shiftR` 1) else truncateB r :: Unsigned 5) <$> stepNow <*> engineRequest <*> headIn
-  wholeVectors = map (\hs -> (++) <$> head hs <*> last hs) halves
-  half1 = pipe 0 (lsb <$> headIn)
-  -- One bit in a register, decided a cycle ahead, and copied by Vivado: it chooses between 5,120 bits.
-  attendingLate = annotate (StringAttr "max_fanout" "64" :> Nil) (register False ((== Attending) <$> stepNow))
-  engineVectors = (\attending h vs -> if not attending then unconcat d2 vs else
-                     let part v = if h == 0 then takeI v else dropI v :: Vec 64 (Signed 8)
-                         pair a b = part (vs !! (a :: Index 4)) ++ part (vs !! (b :: Index 4))
-                     in (pair 0 1 :> repeat 0 :> Nil) :> (pair 2 3 :> repeat 0 :> Nil) :> Nil)
-                  <$> attendingLate <*> half1 <*> bundle wholeVectors
+  -- Q times K uses one half of the block, chosen a cycle before the read.
+  attendingHalf = (\s h -> if s == Attending then Just (lsb h) else Nothing) <$> stepNow <*> headIn
 
   -- K and V of the current head, with their scales from a small memory.
   scaleMemory r = asyncRam d32 (truncateB . (`shiftR` 5) <$> beatNumber) ((\a i -> (\b -> (truncateB i :: Unsigned 5, b)) <$> a) <$> arrivedAt r <*> beatNumber)
@@ -403,7 +406,7 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
             s = (reverse (bitCoerce e) :: Vec 32 (BitVector 16)) !! (truncateB i :: Unsigned 5)
         in Just (HeadBeat (KeyScale (unpack (slice d10 d0 s)) (signExtend (unpack (slice d15 d11 s) :: Signed 5)) (i == 0) (i + 1 == resize patches)) b)
       _ -> Nothing) <$> arriving <*> route <*> pieceNumber <*> beatNumber <*> keyScaleWords <*> valueScaleWords <*> setting
-  attended = attention (pure Elements64) ((\qs h -> map (!! h) qs) <$> queryScales <*> headIn) headBeat (Engine.sums <$> engineResults)
+  attended = Blocks.attended <$> outputs
 
   -- ---------------------------------------------------------------------------------------------------------------------
   -- Vector unit: words from the memories, one group per cycle
@@ -496,7 +499,7 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
         Emitting -> Nothing)
     <$> stepNow <*> issue1 <*> wide1 <*> hidden1 <*> pairA <*> pairB <*> weightWords <*> biasWords <*> angleWords <*> means
   -- A register in front: the words come straight out of block RAMs, and the vector unit uses them as addresses of its tables.
-  vectorOut = vectorUnit (register Nothing groups)
+  vectorOut = Blocks.vectorOut <$> outputs
 
   -- Results of the vector unit, in the order of the groups.
   resultCount = counter (isJust <$> (Vector.results <$> vectorOut)) :: Signal dom (Unsigned 13)
@@ -521,7 +524,13 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
       _ | s `elem` (FirstNorm :> SecondNorm :> Attended :> Nil) -> Just (Converter.Group v False (n .&. 31 == 31) (n .&. 255 == 255))
         | s == Activation || s == MergerNorm -> Just (Converter.Group v False (n .&. 31 == 31) (n .&. 1023 == 1023))
         | otherwise -> Nothing) <$> stepNow <*> (Vector.results <$> vectorOut) <*> resultCount <*> resultPlace
-  (small, scales, _) = converter converterInput
+  small = Blocks.small <$> outputs
+  scales = Blocks.scales <$> outputs
+
+  -- The inputs of the calculating blocks.
+  inputs = Blocks.Inputs <$> engineRow <*> engineBeats <*> (resize <$> engineAddress) <*> (fmap (\(l, h, a, v) -> (l, h, resize a, v)) <$> vectorWrite)
+             <*> attendingHalf <*> bundle mantissaWords <*> amounts <*> pure Elements64
+             <*> ((\qs h -> map (!! h) qs) <$> queryScales <*> headIn) <*> headBeat <*> converterInput <*> register Nothing groups
   smallCount = counter (isJust <$> small) :: Signal dom (Unsigned 13)
   scaleCount = counter (isJust <$> scales) :: Signal dom (Unsigned 8)
 
