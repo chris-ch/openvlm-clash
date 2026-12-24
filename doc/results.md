@@ -1465,6 +1465,30 @@ on the Verilog with Verilator the encoder cases (317,930 and 937,413 cycles) and
 (1,561,275 and 1,528,528; 1,329,258 and 1,255,248; 5,119,548 and 4,868,763 cycles): the same memory and words as Python's,
 in the same number of cycles. Expected (estimate): about 6,000 LUTs and the multiplexer of 4,096 bits fewer; block RAM the same.
 
+**The whole chip through Vivado, second try: placed and routed** (part e, `make hardware-paths UNIT=chip MHZ=250`, 1 h 45 min,
+with the shared store). Measured, no board; out of context, with a register on every port:
+
+| | Measured | On the device | First try, after placement |
+| --- | --- | --- | --- |
+| LUTs | 80,319 | 69% | 86,628 |
+| of which as memory | 7,416 | | 9,784 |
+| Registers | 107,148 | 46% | 111,775 |
+| DSPs | 823 | 66% | 823 |
+| Block RAM tiles | 135.5 | **94%** | 135.5 |
+| UltraRAMs | 44 | 69% | 44 |
+| Fastest clock | **165 MHz** (slack −2.045 ns at 250 MHz, 54,855 endpoints too slow) | | |
+
+- **It fits and it routes:** sharing the store took 6,300 LUTs away, as expected, and that was enough. Block RAM is unchanged and
+  nearly full.
+- **165 MHz gives about 23 s for the picture of scene 0** (3,752 million cycles; an estimate, the board's memory is not
+  simulated). Still within the 2-minute target, and within the half minute of the README.
+- **Where the slow paths start** (failing endpoints grouped by the register they start from): the step registers of the two
+  sequencers, `state`, 20,860; the write queue, 4,077; the control of the attention's sum of values, 6,558; the inputs of the
+  state unit, 2,502. The step register is decoded in the same cycle by many blocks, among them the inputs of 6,044 DSPs of the
+  engine: decoding it a cycle ahead, as the engine's row already is, is the usual remedy.
+- **The worst path** (−2.045 ns, 14 logic levels) starts at an UltraRAM read with no register after it, as in the language part
+  alone: the read takes a large part of the cycle, and the logic after it the rest.
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**

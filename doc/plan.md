@@ -113,7 +113,7 @@ Still to do, rewritten on 2026-12-22 for Qwen3.5-4B with the image encoder on th
   - [x] f. The whole language part on one scene in Verilator: all 32 layers, the whole word table, 287 positions of prompt and 4 words of
         answer: bit-exact, 152 ms per word and 10.3 s for the prompt (cycles at 250 MHz), see
         [results](results.md#the-whole-language-part-in-verilator-on-one-scene)
-- [ ] Both halves on the shared blocks, in Verilator, then the size with Vivado. In parts:
+- [x] Both halves on the shared blocks, in Verilator, then the size with Vivado. In parts:
   - [x] a. The language part alone through Vivado at 250 MHz: its measured size and speed, in place of the estimate (`make hardware-size UNIT=language`).
         58% of the LUTs, 75% of the block RAM, 180 MHz, see [results](results.md#both-halves-on-one-set-of-blocks)
   - [x] b. The shared blocks out of both sequencers: each sequencer gives the inputs of the engine, attention, converter, vector unit and memory
@@ -123,8 +123,9 @@ Still to do, rewritten on 2026-12-22 for Qwen3.5-4B with the image encoder on th
   - [x] d. One chip with both sequencers and one set of blocks, multiplexers chosen by the sequencer that works; the encoder writes its
         image vectors straight into the x of the language part. In Verilator: a picture to its words, bit-exact against c.
         3,752 million cycles, 15.0 s at 250 MHz, see [results](results.md#both-halves-on-one-set-of-blocks)
-  - [ ] e. That chip through Vivado at 250 MHz. First try: placed, but the wires are too full to route; the store of the
-        engine's inputs is now shared, second try running
+  - [x] e. That chip through Vivado at 250 MHz. First try: placed, but the wires too full to route. With the store of the
+        engine's inputs shared: placed and routed, 69% of the LUTs, 94% of the block RAM, **165 MHz** (about 23 s for a picture),
+        see [results](results.md#both-halves-on-one-set-of-blocks)
 - [x] Design on paper how the image vectors reach the language part: their format in memory, and the order of the steps. Done in step 5: the
       encoder writes them straight into x, in S16.16; openllm-clash did not need to change
 - [x] Build the remaining blocks of the language part of Qwen3.5-4B (the state unit is built and measured alone): the short convolution, the gates, the wider vectors.
