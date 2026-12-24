@@ -1308,8 +1308,8 @@ its MLP, in the order of [language-order.md](language-order.md):
   memories: the blocks of k, q and v were taken one cycle late, counting the delay of the block RAM twice. The rest of the path
   (gates, factors, loading and writing back the state) was right already.
 - **After part d,** the normal layer alone again gives the same results and cycles, and the 80 fast tests pass. The four layers whole
-  (`make chip35-language-memory`, 249 MB; `MATCH="four layers"`) were stopped after 4 million cycles of the first pass, in layer 3, to
-  be run again: not yet known.
+  (`make chip35-language-memory`, 249 MB; `MATCH="four layers"`), run again on 2026-12-23: x, K and V, the state and the history the
+  same as Python's after both passes; 5,119,548 and 4,868,763 cycles; 7.5 hours in Clash.
 
 ### The word table and the 20 best words in the language sequencer, bit-exact
 
@@ -1329,6 +1329,40 @@ its MLP, in the order of [language-order.md](language-order.md):
 - **Cycles in that test:** 1,561,275 for four positions and 1,528,528 for two, pauses of the memory included. The word table adds 429,487
   and 425,515 of them, for 360,448 beats: about 1.2 cycles per beat.
 - **Estimated:** the whole table (5.46 million beats) would take about 6.5 million cycles per pass, or 26 ms at 250 MHz.
+
+### The whole language part in Verilator, on one scene
+
+2026-12-23. Part f of step 4. Clash writes the language part as Verilog (`language_simulation`, 9 minutes), Verilator compiles it
+(`make hardware-language-simulator`), and [`tools/language-simulator.cpp`](../tools/language-simulator.cpp) runs it with the memory
+of the tests in Haskell. Passes follow each other without a reset, as on the board. After each pass with the word table, the test bench
+compares the 20 best words of each position; at the end, the memory.
+
+- **The small cases** (`make hardware-language-simulate`): the normal layer with 16,384 rows of the word table, the linear layer, and the
+  four layers, two passes each, with a memory that pauses: memory and words the same as Python's, and the **same cycles as the tests in
+  Clash, to the cycle** (1,561,275 and 1,528,528; 1,329,258 and 1,255,248). Verilator runs about 270,000 cycles per second: the four
+  layers take 36 s, against 3 to 4 hours in Clash.
+- **A whole scene** (`make chip35-language-memory ARGS="--scene 0"`, then `make hardware-language-scene`): scene 0 of the 50, all 32
+  layers, the whole word table, 2.34 GB of memory. The prompt has 287 positions (4 words, the 256 image vectors, the question); it goes in
+  72 passes of up to four positions, the word table only in the last. Then 4 words of the answer, one pass each, with the word table. The
+  words of the answer are those of the scene, so that a difference cannot carry on. The memory does not pause: one beat per cycle.
+- **Measured:** one pass of four positions through the 32 layers takes **35.7 to 35.9 million cycles** (143 ms at 250 MHz), as estimated
+  on paper (36 million). A pass with the word table takes about 4.4 million cycles more for four positions.
+- **One mistake found:** in the first run, the first pass was right and everything after it differed. The write queue shared by both
+  sequencers lost writes: of two writes in one cycle the second waited in a register, which emptied only in a cycle without a first write,
+  and a second write that came before then was dropped. Writing back a state table makes a first write in every cycle and a second (the
+  exponents and lengths of 32 rows) every 32 rows, so three of its four beats of exponents were lost. In the tests the memory pauses, the
+  queue fills, writing back stops now and then, and the register emptied. Found with a small case that showed it in 28 s (`ARGS="--scene 0
+  --positions 8 --layers 1"`: layer 0 alone, the first 8 positions of the scene). Now both writes go into the queue in the same cycle, into
+  two memories that take turns. The small cases give the same results and cycles as before. The encoder, which shares the queue, stays
+  bit-exact in Verilator (`make hardware-simulate`), with 317,930 and 937,413 cycles in its two cases, against 317,913 and 937,347.
+- **The scene passes** (2026-12-24, after the fix): after each of the 73 passes with the word table, the 20 best words are those of
+  Python, and after the last pass the whole memory (x, K and V, states, histories) is the same, to the bit. 2,733 million cycles in all,
+  9,540 s in Verilator (286,000 cycles per second). The first words chosen at the last 7 positions (284 to 290) are 248069, 271, 32,
+  48776, 4088, 4088, 3017.
+- **Measured time in cycles at 250 MHz:** the prompt of this scene, 287 positions, takes 2,581 million cycles (**10.3 s**); each word of
+  the answer, a pass of one position with the word table, takes 38.05 million cycles (**152 ms**). With the encoder (4.08 s) and an
+  answer of about 78 words, a picture takes **about 26 s** (estimate from the measured cycles; on paper 27 s). Not measured on a board:
+  there, the memory may be slower than one beat per cycle.
 
 ## Which device could analyse any image?
 

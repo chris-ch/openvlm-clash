@@ -15,7 +15,7 @@
 -- After the last layer, if the setting asks for words: the norm of x, the word table through the engine, and the 20 largest values
 -- for each position of the pass, in the block of openllm-clash.
 module OpenVLM.Language.Layers
-  ( Start(..), Step(..), Matrix(..), Progress(..), Best, Candidate(..), linearBeats, normalBeats, layers
+  ( Start(..), Step(..), Matrix(..), Progress(..), Best, Candidate(..), linearBeats, normalBeats, layers, languageSimulationTop
   ) where
 
 import Clash.Annotations.SynthesisAttributes (Attr(StringAttr), annotate)
@@ -37,7 +37,7 @@ import OpenVLM.Language.Convolution (convolution)
 import qualified OpenVLM.Language.Convolution as Convolution
 import OpenVLM.Language.Gates (gates)
 import qualified OpenVLM.Language.Gates as Gates
-import OpenVLM.Memory (Address, Memory(..), Reception(..), Requests(..), Write(..), reader, writeQueue)
+import OpenVLM.Memory (Address, Burst, Memory(..), Reception(..), Requests(..), Write(..), reader, writeQueue)
 import OpenVLM.State.Format (RowScale(..), Slot)
 import OpenVLM.State.Unit (stateUnit)
 import qualified OpenVLM.State.Unit as State
@@ -916,20 +916,20 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
 
   firstWrite = register Nothing ((\a b c d -> a <|> b <|> c <|> d) <$> keyWrite <*> hiddenWrite <*> historyWrite <*> stateBeatWrite)
   secondWrite = register Nothing ((<|>) <$> scaleWrite <*> rowBeatWrite)
-  (writes, queued, noSecond, writesDone) = writeQueue firstWrite secondWrite (writeAccepted memory)
+  (writes, queued, writesDone) = writeQueue firstWrite secondWrite (writeAccepted memory)
 
   -- ---------------------------------------------------------------------------------------------------------------------
   -- When a step is finished
 
   lanes = lanesOf <$> setting
-  finishedNow = (\s received spare rows sc vc rc ns wd vis sq fac (i, fc, r) n (wr, st) -> case s of
+  finishedNow = (\s received spare rows sc vc rc wd vis sq fac (i, fc, r) n (wr, st) -> case s of
       Idle -> False
       Constants -> received && spare
       Reading -> received && spare
       FirstNorm -> sc == resize (20 * n) && vc == resize narrow * n
       SecondNorm -> sc == resize (20 * n) && vc == resize narrow * n
       HeadNorm -> rc == 1280 * n
-      Rotating -> sc == resize (24 * n) && vc == 1536 * n && ns
+      Rotating -> sc == resize (24 * n) && vc == 1536 * n
       Waiting -> wd && vis
       Attending -> rows == 1024 * n
       Attended -> sc == resize (32 * n) && vc == 1024 * n
@@ -947,6 +947,27 @@ layers start memory = (uncurry Progress <$> state, Requests bursts taken' writes
       Settling -> wd && vis
       WordReading -> received && spare
       LastNorm -> sc == resize (20 * n) && vc == resize narrow * n)
-    <$> stepNow <*> allReceived <*> splitterFree <*> rowCounter <*> scaleCount <*> smallCount <*> resultCount <*> noSecond <*> writesDone
+    <$> stepNow <*> allReceived <*> splitterFree <*> rowCounter <*> scaleCount <*> smallCount <*> resultCount <*> writesDone
         <*> written memory <*> squareCount <*> factorCount <*> bundle (issued, fetchedCount, unitReady) <*> lanes
         <*> bundle (wordRow, setting)
+
+-- | The language part for Verilator, with the memory of tools/language-simulator.cpp: no registers on the ports, so that the memory
+-- sees the same signals as in the test in Haskell. The step is 0 when idle. The best words of the four positions come one after the
+-- other.
+{-# ANN languageSimulationTop
+  (Synthesize
+    { t_name   = "language_simulation"
+    , t_inputs = [ PortName "clk", PortName "rst", PortName "en", PortName "start"
+                 , PortName "burst_accepted", PortName "incoming", PortName "write_accepted", PortName "written" ]
+    , t_output = PortProduct "" [ PortName "step", PortName "layer", PortName "burst", PortName "taken", PortName "write_request", PortName "best" ]
+    }) #-}
+{-# OPAQUE languageSimulationTop #-}
+languageSimulationTop
+  :: Clock System -> Reset System -> Enable System
+  -> Signal System (Maybe Start)
+  -> Signal System Bool -> Signal System (Maybe Beat) -> Signal System Bool -> Signal System Bool
+  -> ( Signal System Step, Signal System (Unsigned 6), Signal System (Maybe Burst), Signal System Bool, Signal System (Maybe Write)
+     , Signal System (Vec 80 (Maybe Candidate)) )
+languageSimulationTop = exposeClockResetEnable $ \s a i w v ->
+  let (progress, Requests b t r, words') = layers s (Memory a i w v)
+  in (step <$> progress, layer <$> progress, b, t, r, concat <$> words')

@@ -19,7 +19,8 @@ from transformers import AutoTokenizer
 
 from encoder import Encoder, Matrix
 from encoder_memory import beats, matrix_beats, words
-from language import KV_HEADS, LINEAR_HEADS, WIDTH, Language
+from integer import rounded
+from language import KV_HEADS, LINEAR_HEADS, SAVED, WIDTH, Language
 from state import EXPONENT_MAX
 
 LAYERS, POSITIONS, FIRST_PASS = 4, 6, 4
@@ -29,6 +30,7 @@ LINEAR = ("in_proj_qkv", "in_proj_z", "in_proj_a", "in_proj_b", "out_proj")
 NORMAL = ("q_proj", "k_proj", "v_proj", "o_proj")
 MLP = ("gate_proj", "up_proj", "down_proj")
 WORDS = 16384  # rows of the word table in the test memory, of 248,320: enough to check the order of work, quick to simulate
+PART = 16384  # rows of the word table at a time, in Python
 BEST = 20
 LOGIT_BITS = 24  # the best words of openllm-clash: S16.8
 
@@ -57,29 +59,30 @@ def layer_parts(language: Language, i: int) -> list[np.ndarray]:
 
 
 class Layout:
-    def __init__(self, language: Language, chosen: list[int]) -> None:
+    def __init__(self, language: Language, chosen: list[int], context: int = CONTEXT, word_count: int = WORDS) -> None:
         self.layer_sizes = []
         for i in chosen:
             language.load(i)
             self.layer_sizes.append(sum(len(part) for part in layer_parts(language, i)))
         layers = len(chosen)
         self.first_layer, self.layers, self.linear = chosen[0], layers, sum(is_linear(i) for i in chosen)
+        self.context = context
         self.weights = 0
         self.hidden = sum(self.layer_sizes)                       # x: 160 beats per position
-        self.angles = self.hidden + 160 * CONTEXT                  # cos and sin: 4 beats per position
-        self.keys = self.angles + 4 * CONTEXT                      # [normal layer][K and V head][position]: 4 beats each
-        self.values = self.keys + 4 * KV_HEADS * CONTEXT * (layers - self.linear)
-        self.key_scales = self.values + 4 * KV_HEADS * CONTEXT * (layers - self.linear)   # 32 to a beat
-        self.value_scales = self.key_scales + KV_HEADS * CONTEXT // 32 * (layers - self.linear)
-        self.states = self.value_scales + KV_HEADS * CONTEXT // 32 * (layers - self.linear)  # [linear layer][table]: 516 beats
+        self.angles = self.hidden + 160 * context                  # cos and sin: 4 beats per position
+        self.keys = self.angles + 4 * context                      # [normal layer][K and V head][position]: 4 beats each
+        self.values = self.keys + 4 * KV_HEADS * context * (layers - self.linear)
+        self.key_scales = self.values + 4 * KV_HEADS * context * (layers - self.linear)   # 32 to a beat
+        self.value_scales = self.key_scales + KV_HEADS * context // 32 * (layers - self.linear)
+        self.states = self.value_scales + KV_HEADS * context // 32 * (layers - self.linear)  # [linear layer][table]: 516 beats
         self.history = self.states + 516 * LINEAR_HEADS * self.linear                       # [linear layer]: 3 x 512 beats
         self.words = self.history + 3 * 512 * self.linear                               # exponent, final norm, then the rows
-        self.word_count = WORDS
-        self.size = self.words + 1 + 160 + 22 * WORDS
+        self.word_count = word_count
+        self.size = self.words + 1 + 160 + 22 * word_count
 
     def fields(self) -> dict[str, int]:
         names = ("first_layer", "layers", "weights", "hidden", "angles", "keys", "values", "key_scales", "value_scales", "states", "history", "words", "word_count", "size")
-        return {"context": CONTEXT, **{name: getattr(self, name) for name in names}, "layer_sizes": self.layer_sizes}
+        return {"context": self.context, **{name: getattr(self, name) for name in names}, "layer_sizes": self.layer_sizes}
 
 
 def run(language: Language, chosen: list[int], x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor, only_mlp: bool) -> torch.Tensor:
@@ -94,27 +97,33 @@ def run(language: Language, chosen: list[int], x: torch.Tensor, cos: torch.Tenso
     return h
 
 
-def word_beats(language: Language) -> np.ndarray:
-    """The exponent of the word table, the norm after the last layer, and the first WORDS rows as the engine reads any matrix."""
-    table = SimpleNamespace(integers=language.words[:WORDS], coded=language.words_coded[:WORDS], bias=torch.zeros(WORDS, dtype=torch.long))
-    return np.concatenate((beats(np.array([language.words_exponent], np.int8)), beats(words(language.norms["norm.weight"])), matrix_beats(table)))
+def word_beats(language: Language, rows: int) -> np.ndarray:
+    """The exponent of the word table, the norm after the last layer, and its first rows as the engine reads any matrix."""
+    parts = [beats(np.array([language.words_exponent], np.int8)), beats(words(language.norms["norm.weight"]))]
+    for first in range(0, rows, PART):
+        last = min(rows, first + PART)
+        parts.append(matrix_beats(SimpleNamespace(integers=language.words[first:last], coded=language.words_coded[first:last],
+                                                  bias=torch.zeros(last - first, dtype=torch.long))))
+    return np.concatenate(parts)
 
 
-def best(language: Language, x: torch.Tensor) -> list[list[tuple[int, int]]]:
-    """For each position of x (after the last layer): the BEST largest values of the first WORDS rows, S16.8, as (word, value); the
-    largest first, and of equal values the word that comes first."""
-    h = language.rmsnorm(x.cuda(), "norm.weight")
-    table = Matrix.__new__(Matrix)
-    scaled = language.words[:WORDS].cuda().long() * language.words_coded[:WORDS].cuda().long().repeat_interleave(32, -1)
-    low = ((scaled + 16) & 31) - 16
-    table.low, table.high = (y.float().unflatten(1, (-1, 128)).permute(1, 2, 0) for y in (low, (scaled - low) >> 5))
-    table.exponent, table.bias = language.words_exponent - 8, torch.zeros(WORDS, device="cuda", dtype=torch.long)  # 8 fraction bits
-    language.matrices["words"] = table
-    values = Encoder.times(language, "words", language.blocks(h)).clamp(-2 ** (LOGIT_BITS - 1), 2 ** (LOGIT_BITS - 1) - 1).cpu().numpy()
+def best(language: Language, x: torch.Tensor, rows: int) -> list[list[tuple[int, int]]]:
+    """For each position of x (after the last layer): the BEST largest values of the first rows of the word table, S16.8, as (word,
+    value); the largest first, and of equal values the word that comes first."""
+    a, values = language.blocks(language.rmsnorm(x.cuda(), "norm.weight")), []
+    for first in range(0, rows, PART):
+        last = min(rows, first + PART)
+        table = Matrix.__new__(Matrix)
+        scaled = language.words[first:last].cuda().long() * language.words_coded[first:last].cuda().long().repeat_interleave(32, -1)
+        low = ((scaled + 16) & 31) - 16
+        table.low, table.high = (y.float().unflatten(1, (-1, 128)).permute(1, 2, 0) for y in (low, (scaled - low) >> 5))
+        table.exponent, table.bias = language.words_exponent - 8, torch.zeros(last - first, device="cuda", dtype=torch.long)  # 8 fraction bits
+        language.matrices["words"] = table
+        values.append(Encoder.times(language, "words", a).clamp(-2 ** (LOGIT_BITS - 1), 2 ** (LOGIT_BITS - 1) - 1).cpu().numpy())
     del language.matrices["words"]
     result = []
-    for row in values:
-        order = np.lexsort((np.arange(WORDS), -row))[:BEST]
+    for row in np.concatenate(values, -1):
+        order = np.lexsort((np.arange(rows), -row))[:BEST]
         result.append([(int(i), int(row[i])) for i in order])
     return result
 
@@ -140,15 +149,16 @@ def remembered(memory: np.ndarray, layout: Layout, language: Language, chosen: l
                 assert mantissa.max() < 2**11 and -16 <= exponent.min() and exponent.max() < 16
                 for h in range(KV_HEADS):
                     head = KV_HEADS * normal + h
-                    memory[place + 4 * (head * CONTEXT) : place + 4 * (head * CONTEXT + positions)] = beats(integers[:, h].cpu().numpy().astype(np.int8))
-                    entries = np.zeros(CONTEXT, "<u2")
+                    c = layout.context
+                    memory[place + 4 * (head * c) : place + 4 * (head * c + positions)] = beats(integers[:, h].cpu().numpy().astype(np.int8))
+                    entries = np.zeros(c, "<u2")
                     entries[:positions] = (mantissa[:, h, 0] | (exponent[:, h, 0] & 31) << 11).cpu().numpy()
-                    memory[scales + head * CONTEXT // 32 : scales + (head + 1) * CONTEXT // 32] = beats(entries)
+                    memory[scales + head * c // 32 : scales + (head + 1) * c // 32] = beats(entries)
             normal += 1
 
 
-def written(language: Language, folder: Path, tokens: torch.Tensor, chosen: list[int], only_mlp: bool) -> None:
-    layout = Layout(language, chosen)
+def initial(language: Language, layout: Layout, chosen: list[int], x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> np.ndarray:
+    """The memory before the first pass: weights, word table, x, cos and sin of every position, and an empty state."""
     memory = np.zeros((layout.size, 64), np.uint8)
     start = layout.weights
     for n, i in enumerate(chosen):
@@ -157,17 +167,28 @@ def written(language: Language, folder: Path, tokens: torch.Tensor, chosen: list
         assert len(parts) == layout.layer_sizes[n]
         memory[start : start + len(parts)] = parts
         start += len(parts)
-    table = word_beats(language)
+    table = word_beats(language, layout.word_count)
     memory[layout.words : layout.words + len(table)] = table
-    x = language.embed(tokens)
-    places = torch.arange(POSITIONS).expand(3, -1)  # words only: time, row and column are the position
-    cos, sin = language.rotation(places)
     angles = torch.stack((cos[:, 0, 0::2], sin[:, 0, 0::2], cos[:, 0, 1::2], sin[:, 0, 1::2]), -1)  # cos, sin of 2j and of 2j + 1
-    memory[layout.angles : layout.angles + 4 * POSITIONS] = beats(words(angles))
-    memory[layout.hidden : layout.hidden + 160 * POSITIONS] = beats(words(x))
+    memory[layout.angles : layout.angles + 4 * len(x)] = beats(words(angles))
+    memory[layout.hidden : layout.hidden + 160 * len(x)] = beats(words(x))
     empty = np.zeros(128, "<u2") | EXPONENT_MAX
     for t in range(LINEAR_HEADS * layout.linear):
         memory[layout.states + 516 * t + 512 : layout.states + 516 * t + 516] = beats(empty)
+    return memory
+
+
+def layout_text(layout: Layout, extra: str) -> str:
+    return "name layout: 0\n" + "".join(f"{key}: {' '.join(map(str, value)) if isinstance(value, list) else value}\n"
+                                         for key, value in layout.fields().items()) + extra
+
+
+def written(language: Language, folder: Path, tokens: torch.Tensor, chosen: list[int], only_mlp: bool) -> None:
+    layout = Layout(language, chosen)
+    x = language.embed(tokens)
+    places = torch.arange(POSITIONS).expand(3, -1)  # words only: time, row and column are the position
+    cos, sin = language.rotation(places)
+    memory = initial(language, layout, chosen, x, cos, sin)
     folder.mkdir(parents=True, exist_ok=True)
     memory.tofile(folder / "before.bin")
     before, done = None, 0
@@ -180,14 +201,51 @@ def written(language: Language, folder: Path, tokens: torch.Tensor, chosen: list
         if not only_mlp:
             remembered(memory, layout, language, chosen, count)
         memory.tofile(folder / f"after-{name}.bin")
-        lists = best(language, h[done:count])
+        lists = best(language, h[done:count], WORDS)
         (folder / f"best-{name}.txt").write_text("".join(f"{word} {value}\n" for words_ in lists for word, value in words_))
         done = count
-    (folder / "layout.txt").write_text("name layout: 0\n" + "".join(f"{key}: {' '.join(map(str, value)) if isinstance(value, list) else value}\n"
-                                                                    for key, value in layout.fields().items())
-                                       + f"positions: {POSITIONS}\nfirst: {FIRST_PASS}\n")
+    (folder / "layout.txt").write_text(layout_text(layout, f"positions: {POSITIONS}\nfirst: {FIRST_PASS}\n"))
     print(f"{folder}: layers {chosen[0]} to {chosen[-1]}, {POSITIONS} positions in passes of {FIRST_PASS} and {POSITIONS - FIRST_PASS}, "
           f"{layout.size * 64 / 1e6:.0f} MB of memory; overflows: {[k for k, v in language.saturated.items() if v] or 'none'}")
+
+
+def scene(language: Language, folder: Path, index: int, answer: int, positions: int | None = None, layers: int | None = None) -> None:
+    """All 32 layers and the whole word table on one of the 50 scenes, as the board would run it: the prompt in passes of four
+    positions, with the word table only in the last; then one pass for each of the first `answer` words of the answer, each with the
+    word table. The words of the answer are those of the scene, not chosen, so that a difference cannot carry on. To look for a
+    difference: only the first `positions` of the prompt, with no answer, and only the first `layers` layers."""
+    saved = SAVED.format(2) if index < 2 and Path(SAVED.format(2)).exists() else SAVED.format("all")
+    chosen_scene = torch.load(saved)["scenes"][index]
+    tokens, predicted = chosen_scene["words"], chosen_scene["predicted"]
+    prompt = predicted[0] + 1                      # the last position of the prompt gives the first word of the answer
+    answer = min(answer, predicted[1] - predicted[0])
+    if positions:
+        prompt, answer = positions, 0
+    end = prompt + answer
+    x = language.embed(tokens[:end])
+    image = tokens[:end].cuda() == chosen_scene["image word"]
+    x[image] = rounded(chosen_scene["vectors"][:int(image.sum())].cuda().double() * 2**16)
+    cos, sin = language.rotation(chosen_scene["places"][:, :end])
+    chosen = list(range(layers or language.layers))
+    layout = Layout(language, chosen, -(-end // 32) * 32, len(language.words))
+    memory = initial(language, layout, chosen, x, cos, sin)
+    folder.mkdir(parents=True, exist_ok=True)
+    memory.tofile(folder / "before.bin")
+    passes = [(first, min(4, prompt - first), first + 4 >= prompt) for first in range(0, prompt, 4)]
+    passes += [(p, 1, True) for p in range(prompt, end)]
+    h = run(language, chosen, x, cos, sin, False)
+    memory[layout.hidden : layout.hidden + 160 * end] = beats(words(h))
+    remembered(memory, layout, language, chosen, end)
+    memory.tofile(folder / "after.bin")
+    wanted = torch.tensor([p for first, count, w in passes if w for p in range(first, first + count)])
+    lists = best(language, h[wanted], layout.word_count)
+    (folder / "best.txt").write_text("".join(f"{word} {value}\n" for words_ in lists for word, value in words_))
+    (folder / "passes.txt").write_text("".join(f"{first} {count} {int(w)}\n" for first, count, w in passes))
+    (folder / "layout.txt").write_text(layout_text(layout, f"positions: {end}\n"))
+    chosen_words = [lst[0][0] for lst in lists[-answer - 1:]]  # after the last position of the prompt, and after each word
+    print(f"{folder}: scene {index}, {prompt} positions of prompt in {len(passes) - answer} passes, then {answer} words in a pass each; "
+          f"{layout.size * 64 / 1e9:.2f} GB of memory; first choices {chosen_words}, the words of the scene {tokens[prompt:end + 1].tolist()}; "
+          f"overflows: {[k for k, v in language.saturated.items() if v] or 'none'}")
 
 
 def main() -> None:
@@ -198,7 +256,17 @@ def main() -> None:
     parser.add_argument("--only-mlp", action="store_true", help="each layer only its MLP, for the first test of the sequencer; to OUTPUT-mlp")
     parser.add_argument("--normal", action="store_true", help="only layer 3, the first normal attention layer, whole; to OUTPUT-normal")
     parser.add_argument("--linear", action="store_true", help="only layer 0, a linear attention layer, whole; to OUTPUT-linear")
+    parser.add_argument("--scene", type=int, help="all layers and the whole word table on this one of the 50 scenes (after make chip35-language); "
+                        "to OUTPUT-scene")
+    parser.add_argument("--answer", type=int, default=4, help="with --scene: words of the answer after the prompt, one pass each (78 for the whole of scene 0)")
+    parser.add_argument("--positions", type=int, help="with --scene: only so many positions of the prompt, and no answer; to OUTPUT-scene-LAYERS-POSITIONS")
+    parser.add_argument("--layers", type=int, help="with --scene: only so many layers")
     arguments = parser.parse_args()
+    if arguments.scene is not None:
+        part = f"-{arguments.layers or 32}-{arguments.positions}" if arguments.positions or arguments.layers else ""
+        scene(Language(arguments.weights, arguments.model), arguments.output.with_name(arguments.output.name + "-scene" + part), arguments.scene,
+              arguments.answer, arguments.positions, arguments.layers)
+        return
     tokens = torch.tensor(AutoTokenizer.from_pretrained(arguments.model)(TEXT)["input_ids"][:POSITIONS])
     assert len(tokens) == POSITIONS, tokens
     suffix = "-mlp" if arguments.only_mlp else "-normal" if arguments.normal else "-linear" if arguments.linear else ""

@@ -82,26 +82,29 @@ reader beginning beginningLate pieceNow accepted taken' = (bursts, reception, re
                   <$> beginning <*> taken' <*> reception <*> pieceNow (pure 0) <*> pieceNow ((\r -> pieceAt r + 1) <$> reception)
   lengthOf = maybe 0 snd
 
--- | Writes wait in a queue of 64. Two can arise in one cycle: the second waits one cycle in a register. Both inputs come from
--- registers, so that their addresses are calculated in the cycle before.
+-- | Writes wait in a queue of 64. Two can arise in one cycle: both go in at once, into two memories that take turns, the even
+-- places in one and the odd in the other. Both inputs come from registers, so that their addresses are calculated in the cycle
+-- before. The queue must have room for two more in every cycle.
 writeQueue
   :: forall dom. HiddenClockResetEnable dom
   => Signal dom (Maybe Write)    -- ^ first
   -> Signal dom (Maybe Write)    -- ^ second
   -> Signal dom Bool             -- ^ the memory accepted the write
-  -> (Signal dom (Maybe Write), Signal dom (Unsigned 6), Signal dom Bool, Signal dom Bool)
-     -- ^ to the memory; how many wait in the queue; no second write waits in the register; nothing waits anywhere
-writeQueue firstWrite secondWrite accepted = (writes, queued, not . isJust <$> waitingWrite, idle)
+  -> (Signal dom (Maybe Write), Signal dom (Unsigned 6), Signal dom Bool)
+     -- ^ to the memory; how many wait in the queue; nothing waits anywhere
+writeQueue firstWrite secondWrite accepted = (writes, queued, idle)
  where
-  waitingWrite = register Nothing ((\f s w -> case (f, w) of
-      (Just _, Just _) -> w
-      (Just _, Nothing) -> s
-      (Nothing, Just _) -> s
-      _ -> Nothing) <$> firstWrite <*> secondWrite <*> waitingWrite)
-  pushed = (\f s w -> (f <|> w <|> s)) <$> firstWrite <*> secondWrite <*> waitingWrite
-  writeIn = register (0 :: Unsigned 6) ((\p n -> if isJust p then n + 1 else n) <$> pushed <*> writeIn)
+  -- The write for place writeIn, and the one for the place after it.
+  pair = (\f s -> case f of
+      Nothing -> (s, Nothing)
+      Just _ -> (f, s)) <$> firstWrite <*> secondWrite
+  writeIn = register (0 :: Unsigned 6) ((\(a, b) n -> n + one a + one b) <$> pair <*> writeIn)
+  one = maybe 0 (const 1)
   writeOut = register (0 :: Unsigned 6) ((\o a n -> if isJust o && a then n + 1 else n) <$> writes <*> accepted <*> writeOut)
-  queue = asyncRam d64 writeOut ((\p n -> (,) n <$> p) <$> pushed <*> writeIn)
-  writes = (\i o q -> if i == o then Nothing else Just q) <$> writeIn <*> writeOut <*> queue
+  half n = truncateB (n `shiftR` 1) :: Unsigned 5
+  bankWrite side = (\(a, b) n -> if lsb n == side then (,) (half n) <$> a else (,) (half (n + 1)) <$> b) <$> pair <*> writeIn
+  evens = asyncRam d32 (half <$> writeOut) (bankWrite 0)
+  odds = asyncRam d32 (half <$> writeOut) (bankWrite 1)
+  writes = (\i o e d -> if i == o then Nothing else Just (if lsb o == 0 then e else d)) <$> writeIn <*> writeOut <*> evens <*> odds
   queued = (-) <$> writeIn <*> writeOut
-  idle = (\q w f s -> q == 0 && not (isJust w) && not (isJust f) && not (isJust s)) <$> queued <*> waitingWrite <*> firstWrite <*> secondWrite
+  idle = (\q f s -> q == 0 && not (isJust f) && not (isJust s)) <$> queued <*> firstWrite <*> secondWrite

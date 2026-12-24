@@ -1,7 +1,8 @@
 # The order of work in the language part
 
 **Built in Clash for the layers** ([`Language/Layers.hs`](../haskell/src/OpenVLM/Language/Layers.hs)): a linear and a normal attention
-layer with their MLPs, each bit-exact on real weights in simulation, two passes. The word table at the end of a pass is not built yet.
+layer with their MLPs, and the word table with the 20 best words. The whole language part is bit-exact in Verilator on one scene
+(32 layers, 287 positions of prompt, 4 words of answer): 10.3 s for the prompt and 152 ms per word, in cycles at 250 MHz.
 Which block works when, where values wait between the blocks, and how long a picture takes, for the language part of
 Qwen3.5-4B. The arithmetic is in [language.md](language.md), the blocks in [design.md](design.md). The pattern is that of the encoder
 ([encoder-order.md](encoder-order.md)) and of openllm-clash: a sequencer runs a short list of steps, fixed in the hardware, with loops over

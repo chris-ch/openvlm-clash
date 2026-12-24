@@ -14,7 +14,8 @@ case ${1:-} in
   gates)               top=gatesTop;             source=src/OpenVLM/Language/Gates.hs ;;
   encoder)             top=encoderTop;           source=src/OpenVLM/Encoder/Layers.hs; limit=-fclash-spec-limit=100 ;;
   encoder_simulation)  top=encoderSimulationTop; source=src/OpenVLM/Encoder/Layers.hs; limit=-fclash-spec-limit=100 ;;
-  *) echo "usage: synth.sh state_unit|encoder_vector_unit|matrix_engine|attention|converter|convolution|gates|encoder|encoder_simulation" >&2; exit 1 ;;
+  language_simulation) top=languageSimulationTop; source=src/OpenVLM/Language/Layers.hs; limit=-fclash-spec-limit=100 ;;
+  *) echo "usage: synth.sh state_unit|encoder_vector_unit|matrix_engine|attention|converter|convolution|gates|encoder|encoder_simulation|language_simulation" >&2; exit 1 ;;
 esac
 OUT=../temp/verilog/$1
 limit=${limit:--fclash-spec-limit=20}  # the default of Clash; the whole encoder needs more

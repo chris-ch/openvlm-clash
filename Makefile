@@ -98,7 +98,7 @@ chip35-inputs: ## Matrix inputs of Qwen3.5-4B with a scale per vector or for eve
 chip35-language: ## The language part of Qwen3.5-4B in the integers of the planned hardware, on the 50 scenes (after chip35-model; ARGS="--scenes 2" for a quick check)
 	PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True $(OFFLINE) $(PYTHON) python/language.py --model data/qwen3.5-4b --weights $(CHIP35) $(ARGS)
 
-chip35-language-memory: ## The memory of a small language part before and after two passes, for the hardware test (after chip35-model; needs the GPU; ARGS=--only-mlp for the MLPs alone)
+chip35-language-memory: ## The memory of a small language part before and after two passes, for the hardware test (after chip35-model; needs the GPU; ARGS=--only-mlp for the MLPs alone, ARGS="--scene 0" for a whole scene)
 	$(OFFLINE) $(PYTHON) python/language_memory.py $(ARGS)
 
 chip35-scenes: ## Describe the 50 general scenes with Qwen3.5-4B in small numbers (ARGS=--check|--batch)
@@ -136,15 +136,27 @@ hardware-test-layers: ## The whole encoder on real weights, two runs at once (ab
 
 hardware-simulator: ## Compile the whole encoder with Verilator, from the Verilog of Clash (about a minute)
 	tools/container.sh ./synth.sh encoder_simulation
-	tools/encoder-simulator.sh build
+	tools/simulator.sh encoder build
 
 hardware-simulate: ## The two cases of hardware-test-layers on the Verilog, with Verilator (seconds; after hardware-simulator)
-	tools/encoder-simulator.sh run encoder-ends
-	tools/encoder-simulator.sh run encoder-whole pausing
+	tools/simulator.sh encoder run encoder-ends
+	tools/simulator.sh encoder run encoder-whole pausing
 
 hardware-picture: ## A whole picture, 1,024 patches and 24 layers, with Verilator (about 45 minutes; after hardware-simulator)
 	$(OFFLINE) $(PYTHON) python/encoder.py --model data/qwen3.5-4b --encoder $(ENCODER35) --weights $(CHIP35) --picture
-	tools/encoder-simulator.sh run encoder-picture $(ARGS)
+	tools/simulator.sh encoder run encoder-picture $(ARGS)
+
+hardware-language-simulator: ## Compile the whole language part with Verilator, from the Verilog of Clash
+	tools/container.sh ./synth.sh language_simulation
+	tools/simulator.sh language build
+
+hardware-language-simulate: ## The cases of hardware-test-language on the Verilog, with Verilator (a minute; after hardware-language-simulator)
+	tools/simulator.sh language run language-memory-normal pausing
+	tools/simulator.sh language run language-memory-linear pausing
+	tools/simulator.sh language run language-memory pausing
+
+hardware-language-scene: ## All 32 layers and the word table on scene 0 with Verilator: the prompt and 4 words (hours; after hardware-language-simulator and make chip35-language-memory ARGS="--scene 0")
+	tools/simulator.sh language run language-memory-scene $(ARGS)
 
 UNIT := state_unit
 

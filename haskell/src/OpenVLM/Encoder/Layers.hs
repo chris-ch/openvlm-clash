@@ -622,13 +622,13 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
 
   firstWrite = register Nothing ((\a b c -> (a <|> b <|> c)) <$> headWrite <*> hiddenWrite <*> emissionWrite)
   secondWrite = register Nothing ((\a b -> (a <|> b)) <$> scaleWrite <*> meanWrite)
-  (writes, queued, noSecond, queueEmpty) = writeQueue firstWrite secondWrite (writeAccepted memory)
+  (writes, queued, queueEmpty) = writeQueue firstWrite secondWrite (writeAccepted memory)
   writesDone = (\e h -> e && not (isJust h)) <$> queueEmpty <*> headReady
 
   -- ---------------------------------------------------------------------------------------------------------------------
   -- When a step is finished
 
-  finishedNow = (\s received spare rows heads' sc vc rc mc wd vis em g -> case s of
+  finishedNow = (\s received spare rows sc vc rc mc wd vis em g -> case s of
       Idle -> False
       StemConstants -> received && spare
       StemRead -> received && spare
@@ -647,11 +647,11 @@ layers start memory = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts
       Activation -> sc == 128 && vc == 4096
       Product m -> resize rows == rowCount m
       Attending -> rows == 1024
-      Rotating -> sc == 192 && vc == 3072 && heads'
+      Rotating -> sc == 192 && vc == 3072
       Residual -> rc == 1024 && mc == 4
       Final -> rc == 1024 && mc == 4 && wd
       Settling -> wd && vis)
-    <$> stepNow <*> allReceived <*> splitterFree <*> rowCounter <*> noSecond <*> scaleCount <*> smallCount
+    <$> stepNow <*> allReceived <*> splitterFree <*> rowCounter <*> scaleCount <*> smallCount
         <*> resultCount <*> meanCount <*> writesDone <*> written memory <*> emissionCount <*> groupNow
 
 -- | Where the values of one patch of the group go in DRAM.

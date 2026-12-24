@@ -343,7 +343,7 @@ def main() -> None:
     parser.add_argument("--encoder", type=Path, required=True, help="4-bit weights of the encoder, from encoder35.py")
     parser.add_argument("--weights", type=Path, required=True, help="4-bit weights of the language part, from chip35.py")
     parser.add_argument("--steps", action="store_true", help="only the errors of the single steps")
-    parser.add_argument("--picture", action="store_true", help="only the memory of a whole picture, for tools/encoder-simulator.sh")
+    parser.add_argument("--picture", action="store_true", help="only the memory of a whole picture, for tools/simulator.sh")
     arguments = parser.parse_args()
     logging.set_verbosity_error()
     logging.disable_progress_bar()

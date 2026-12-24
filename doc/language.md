@@ -6,7 +6,8 @@ Integer arithmetic for the language part of Qwen3.5-4B, as the planned hardware 
 
 The calculating blocks are built and bit-exact against `language.py`: the [state unit](state-unit.md), the short convolution and the
 gates (`haskell/src/OpenVLM/Language/`), and the blocks of the image encoder ([encoder.md](encoder.md)), which were made for both halves from
-the start. The sequencer that drives them through a layer is built: both kinds of layer, and the word table with the 20 best words, are bit-exact on real weights in Clash simulation.
+the start. The sequencer that drives them through a layer is built: both kinds of layer, and the word table with the 20 best words, are bit-exact on real weights in Clash simulation, and the whole
+language part is bit-exact in Verilator on one scene (10.3 s for the prompt, 152 ms per word, in cycles at 250 MHz).
 
 ## What it calculates
 

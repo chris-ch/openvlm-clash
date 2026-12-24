@@ -6,8 +6,8 @@ From an image to a structured answer in text, on a small FPGA board, without a c
 > with **Qwen3.5-4B**: it takes a picture, describes it without a cloud, and takes the next one. One picture every 2 minutes is good enough for some uses;
 > the processing time is about 30 s per picture (estimate). It is not meant for alarms or video. **The image encoder is built** for the FPGA: bit-exact for a
 > whole picture in simulation, 4.08 s per picture in simulated cycles, and placed by Vivado at 250 MHz. The language part's arithmetic is checked in integers
-> on 50 scenes, and **its calculating blocks are built**, bit-exact against Python. Its sequencer runs a linear and a normal attention layer with
-> their MLPs, and the word table with the 20 best words at the end of a pass, each bit-exact on real weights in Clash simulation.
+> on 50 scenes, and **its calculating blocks are built**, bit-exact against Python. **Its sequencer is built:** the whole language part is bit-exact
+> in simulation (Verilator) on one scene, 152 ms per word in simulated cycles. About 26 s per picture, from those cycles.
 
 ## What remains before the board
 
@@ -15,8 +15,8 @@ Without a board, in this order ([details](doc/plan.md#what-remains-before-the-re
 
 1. ~~Small changes to three blocks built for the encoder: the vector unit, attention, and the conversion to INT8.~~ Done; attention needed none.
 2. ~~Two small new blocks for the language part: the short convolution and the gates.~~ Done.
-3. **The language sequencer:** the frame of a pass, the MLP, the normal and the linear attention layers, the word table and the 20 best
-   words are done, bit-exact on real layers in Clash simulation. Next: the four layers together, then the whole part in Verilator.
+3. **The language sequencer:** done. The whole language part (32 layers, the word table, the 20 best words) is bit-exact in Verilator
+   on one scene: 10.3 s for the prompt and 152 ms per word of the answer, in simulated cycles at 250 MHz.
 4. Both halves together in simulation (Verilator), from a picture to its description; then size and speed with Vivado.
 5. The chip for the board, with the memory ports of openllm-clash, and the software on the ARM processor.
 

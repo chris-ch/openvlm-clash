@@ -64,6 +64,6 @@ openllm-clash gives the chip the upper 2 GB of the 4 GB and leaves the lower hal
 2. Attention: nothing, K and V go only up to the position of the round. Conversion: the sums of the squares. Done 2026-12-22.
 3. The two new blocks: short convolution and gates. Done 2026-12-22.
 4. The language sequencer: one layer of each kind, then the whole language part, bit-exact against `language.py`, in Clash and in Verilator.
-   One layer of each kind is done (2026-12-23); the four layers together, the word table and Verilator remain.
+   Done (2026-12-24): bit-exact in Verilator on one whole scene, 152 ms per word.
 5. Both sequencers on the shared blocks: a picture and its description in Verilator; then the size with Vivado.
 6. The memory ports and registers of openllm-clash; then the board, once openllm-clash runs on it.
