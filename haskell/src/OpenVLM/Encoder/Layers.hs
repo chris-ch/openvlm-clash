@@ -491,12 +491,15 @@ sequencer start memory outputs = ((\(s, l, g) -> Progress s l g) <$> state, work
          else Issue lane' First (base + m + 8) (truncateB (c - 1)) False
 
   issue1 = pipe Nothing issue
+  -- One more register after each read, which Vivado can place in the memory's own output register. The vector unit receives
+  -- each group a cycle later; what is read does not change.
+  issue2 = pipe Nothing issue1
   readWide = maybe 0 word <$> issue
   readWord = truncateB <$> readWide :: Signal dom (Unsigned 8)
-  wide1 = (\is ws -> maybe (repeat 0) (\x -> ws !! lane x) is) <$> issue1 <*> bundle wideWords
-  hidden1 = (\is hs -> maybe (repeat 0) (\x -> hs !! lane x) is) <$> issue1 <*> bundle hiddenWords
-  pairA = register (repeat 0) ((\is w old -> case tag <$> is of { Just Capturing -> w; Just CapturingSecond -> w; _ -> old }) <$> issue1 <*> wide1 <*> pairA)
-  pairB = register (repeat 0) ((\is w old -> case tag <$> is of { Just First -> w; _ -> old }) <$> issue1 <*> wide1 <*> pairB)
+  wide2 = (\is ws -> maybe (repeat 0) (\x -> ws !! lane x) is) <$> issue2 <*> bundle (map (pipe (repeat 0)) wideWords)
+  hidden2 = (\is hs -> maybe (repeat 0) (\x -> hs !! lane x) is) <$> issue2 <*> bundle (map (pipe (repeat 0)) hiddenWords)
+  pairA = register (repeat 0) ((\is w old -> case tag <$> is of { Just Capturing -> w; Just CapturingSecond -> w; _ -> old }) <$> issue2 <*> wide2 <*> pairA)
+  pairB = register (repeat 0) ((\is w old -> case tag <$> is of { Just First -> w; _ -> old }) <$> issue2 <*> wide2 <*> pairB)
   groups = (\s is w h a b wt bs angles ms -> is >>= \x ->
       let l = lane x
           other = if s == Residual || s == Final || s == Embedded then h else repeat 0
@@ -512,7 +515,8 @@ sequencer start memory outputs = ((\(s, l, g) -> Progress s l g) <$> state, work
         CapturingSecond -> rotated (seconds a b)
         Second -> rotated (seconds a b)
         Emitting -> Nothing)
-    <$> stepNow <*> issue1 <*> wide1 <*> hidden1 <*> pairA <*> pairB <*> weightWords <*> biasWords <*> angleWords <*> means
+    <$> pipe Idle stepNow <*> issue2 <*> wide2 <*> hidden2 <*> pairA <*> pairB <*> pipe (repeat 0) weightWords <*> pipe (repeat 0) biasWords
+       <*> pipe (repeat 0) angleWords <*> pipe (repeat 0) means
   -- A register in front: the words come straight out of block RAMs, and the vector unit uses them as addresses of its tables.
   vectorOut = Blocks.vectorOut <$> outputs
 
@@ -633,12 +637,12 @@ sequencer start memory outputs = ((\(s, l, g) -> Progress s l g) <$> state, work
     <$> stepNow <*> (Vector.mean <$> vectorOut) <*> meanCount <*> places
 
   -- Image vectors: four words of the wide memory make a beat. Lane n of the last group of four holds image vector n of the four.
-  emission = (\is -> is >>= \x -> if tag x == Emitting then Just x else Nothing) <$> issue1
-  emissionBuffer = register (repeat (repeat 0)) ((\e w old -> maybe old (\x -> replace (truncateB (word x) :: Unsigned 2) w old) e) <$> emission <*> wide1 <*> emissionBuffer)
+  emission = (\is -> is >>= \x -> if tag x == Emitting then Just x else Nothing) <$> issue2
+  emissionBuffer = register (repeat (repeat 0)) ((\e w old -> maybe old (\x -> replace (truncateB (word x) :: Unsigned 2) w old) e) <$> emission <*> wide2 <*> emissionBuffer)
                :: Signal dom (Vec 4 Group)
   emissionWrite = (\e w b ps -> e >>= \x -> if truncateB (word x) /= (3 :: Unsigned 2) then Nothing else
       Just (Write (vector (ps !! lane x) + resize (word x `shiftR` 2)) maxBound (pack (reverse (concat (init b :< w))))))
-    <$> emission <*> wide1 <*> emissionBuffer <*> places
+    <$> emission <*> wide2 <*> emissionBuffer <*> places
   emissionCount = counter (isJust <$> emissionWrite) :: Signal dom (Unsigned 10)
 
   -- ---------------------------------------------------------------------------------------------------------------------

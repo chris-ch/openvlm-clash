@@ -1,5 +1,5 @@
-# tools/synth-paths.tcl -- place and route one generated block for the KR260, as tools/synth.tcl of openllm-clash does, and group all
-# the paths that are too slow by where they start and end. The names come from the Verilog of Clash, so they point at the signals
+# tools/synth-paths.tcl -- place and route one generated block for the KR260, as tools/synth.tcl of openllm-clash does but with
+# more effort on timing, and group all the paths that are too slow by where they start and end. The names come from the Verilog of Clash, so they point at the signals
 # of the Haskell code. The placed design is kept in placed.dcp, to ask more questions later without placing again.
 #
 #   vivado -mode batch -source tools/synth-paths.tcl -tclargs <verilog dir> <top module> <report dir> <MHz>
@@ -13,13 +13,14 @@ read_verilog [glob -directory $RTL_DIR *.v]
 synth_design -top $TOP -part $PART -mode out_of_context
 create_clock -name clk -period [expr {1000.0 / $MHZ}] [get_ports clk]
 opt_design
-place_design
-phys_opt_design
+place_design -directive ExtraTimingOpt
+phys_opt_design -directive AggressiveExplore
 write_checkpoint -force $OUT_DIR/placed.dcp
 report_utilization -file $OUT_DIR/placed_utilization.rpt
 report_utilization -hierarchical -file $OUT_DIR/placed_utilization_by_block.rpt
 report_design_analysis -congestion -file $OUT_DIR/placed_congestion.rpt
-route_design
+route_design -directive AggressiveExplore
+if {[get_property SLACK [get_timing_paths]] < 0} { phys_opt_design -directive AggressiveExplore }
 write_checkpoint -force $OUT_DIR/routed.dcp
 
 report_utilization -file $OUT_DIR/utilization.rpt

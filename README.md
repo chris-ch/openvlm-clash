@@ -35,7 +35,7 @@ Without a board, in this order ([details](doc/plan.md#what-remains-before-the-re
 5. The chip for the board, with the memory ports of openllm-clash, and the software on the ARM processor.
 
 Needed from elsewhere: openllm-clash running on the real board, and Linux kept to about 1.5 GB of the 4 GB (both halves need about 2.4 GB, estimate).
-The largest risk: both halves together at 250 MHz in one design.
+Both halves together, placed and routed by Vivado: 67% of the LUTs, 94% of the block RAM, **200 MHz**, about 19 s per picture (estimate).
 
 ## What we found
 

@@ -42,6 +42,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-22 | **The answer goes one word per pass, without guessing, at first** | Agreed with the user. A wrong guess would change the state of the linear layers, which could only be taken back by saving it after every position. About 27 s per picture (estimate), see [the order of work](#the-order-of-work-in-the-language-part-designed) |
 | 2026-12-22 | **A wide memory of 10 UltraRAMs** for the language part | Agreed with the user. Gate and up of four positions wait side by side; about 44 of 64 UltraRAMs in the shared design (estimate) |
 | 2026-12-24 | **Vivado 2025.2 (build 1114_2157), the free Standard edition,** for every measurement on the FPGA | The free edition supports the XCK26 of the KR260. The user keeps the offline installer as a backup, so later runs can use the same version |
+| 2026-12-24 | **The chip runs at 200 MHz**, not 250 MHz: a picture in less than 20 s is good enough | Decided by the user. Both halves in one design reach 201 MHz in Vivado (about 18.8 s per picture, estimate); 250 MHz would need fewer and shorter wires across a full device, see [a faster clock](#both-halves-on-one-set-of-blocks) |
 
 ## Choice of model
 
@@ -1517,6 +1518,61 @@ Measured by Vivado (`make hardware-paths UNIT=chip MHZ=250`, placed and routed, 
   register in front of the vector unit, 12 logic levels.
 - **Many paths with 0 or 1 logic level miss by about 1.2 ns:** their time is wire, from one side of a full device to the other.
   250 MHz looks out of reach without fewer, shorter wires; 200 MHz may be within reach (an estimate).
+
+**Towards a faster clock, second round** (2026-12-24). Aim: a picture in less than 20 s, so at least 188 MHz; 200 MHz if possible.
+
+- **A register after each read of the feeders' memories** (the wide memory, x, the weights of the norms, the angles, the history
+  and weights of the convolution), in both halves. Vivado can place it in the UltraRAM's own output register. What is read does
+  not change; the vector unit receives each group one cycle later, so the inputs of the groups that are not memories (the step,
+  the means, the biases) are delayed by one register too.
+- Checked before: a norm waits at least 6 cycles before it looks at `ready`, and every measurement has at least 33 groups, so
+  the first group has long reached the unit; the write queue holds 64 and stops issuing at 24, with one write per 16 groups.
+
+Checked: `make hardware-test` (80 of 80, no warnings); in Verilator the same memory and words as Python's, a little later:
+
+| Case | Cycles before | After |
+| --- | --- | --- |
+| Encoder, ends | 317,930 | 317,956 |
+| Encoder, whole | 937,413 | 937,483 |
+| Language, normal | 3,089,803 | 3,089,960 |
+| Language, linear | 2,584,506 | 2,584,741 |
+| Language, four layers | 9,988,311 | 9,989,151 |
+| Small picture on the chip | 102,326,014 | 102,337,253 (+0.011%) |
+
+Measured by Vivado at 200 MHz (`make hardware-paths UNIT=chip MHZ=200`): **185 MHz** (slack −0.418 ns), 85,611 LUTs. The
+register went into the UltraRAM, as hoped, but the choices of bank and source, the saturating addition of the bias and the last
+choice still took the whole cycle: 10 logic levels behind the UltraRAM's 1.0 ns. Next came many paths with 0 or 1 level from
+the register of the beats that arrive from DRAM (`incoming`): one register, read by about 20 blocks all over the device, 5.2 ns
+of wire alone.
+
+Three more changes:
+
+- **The language part's groups in two cycles:** the choices in the first, the bias of the gates added in the second (a biased
+  group carries its bias in `other` meanwhile). One more cycle for each group, the same reasoning as above.
+- **The register of the arriving beat may be copied** (`max_fanout` 4), in the wrapper that measures the chip (`chipTop`) and
+  not in the chip itself. A first try put one more register into the chip: wrong, because a beat stays on offer until a
+  sequencer takes it, so the delayed copy was taken twice. The small picture stopped at cycle 616 ("a beat taken that was not
+  there"). On the board, the interface to the memory will have its own registers.
+- **More effort from Vivado** (`tools/synth-paths.tcl`): placement with `ExtraTimingOpt`, physical optimisation and routing
+  with `AggressiveExplore`, and one more physical optimisation after routing while a path fails.
+
+Checked: `make hardware-test` (80 of 80, no warnings); in Verilator the language cases (3,090,113, 2,584,956 and 9,989,931
+cycles) and the small picture on the chip (102,346,762 cycles, +0.020% on the first round): the same memory and words as Python's.
+
+Measured by Vivado, placed and routed (no board):
+
+| | First round | Second round |
+| --- | --- | --- |
+| Fastest clock | 179 MHz | **201 MHz** |
+| Slack at 200 MHz | (−1.602 ns at 250 MHz) | **+0.025 ns**, hold +0.021 ns, no path fails |
+| LUTs | 79,630 (68%) | 78,907 (67%) |
+| Registers | | 112,222 (48%) |
+| Block RAM, UltraRAM, DSPs | 94%, 69%, 66% | the same |
+
+- **A picture in about 18.8 s at 200 MHz** (estimate: the 3,752 million cycles of scene 0, plus 0.02%). The aim of less than
+  20 s is met; 250 MHz is not pursued further.
+- The margin is thin (25 ps): a different placement, or the ports of the board, may lose it. 200 MHz is the target of the board's
+  chip from now on.
 
 ## Which device could analyse any image?
 

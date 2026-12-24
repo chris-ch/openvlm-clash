@@ -13,6 +13,7 @@ module OpenVLM.Chip
   ) where
 
 import Clash.Prelude
+import Clash.Annotations.SynthesisAttributes (Attr(StringAttr), annotate)
 import qualified OpenVLM.Blocks as Blocks
 import qualified OpenVLM.Encoder.Layers as Encoder
 import OpenVLM.Engine (Beat)
@@ -39,7 +40,8 @@ chip encoderStart languageStart memory = (vision, speech, requests, best)
   share turn = Memory ((&&) <$> turn <*> burstAccepted memory) (mux turn (incoming memory) (pure Nothing))
                       ((&&) <$> turn <*> writeAccepted memory) (written memory)
 
--- | Both halves, to measure their size and speed with Vivado: a register on every port.
+-- | Both halves, to measure their size and speed with Vivado: a register on every port. A beat that arrives goes to blocks all
+-- over the device: Vivado may copy its register near each of them.
 {-# ANN chipTop
   (Synthesize
     { t_name   = "chip"
@@ -57,7 +59,8 @@ chipTop
      , Signal System (Maybe Write), Signal System Language.Best )
 chipTop = exposeClockResetEnable $ \e l a i w v ->
   let (vision, speech, Requests b t r, words') =
-        chip (register Nothing e) (register Nothing l) (Memory (register False a) (register Nothing i) (register False w) (register False v))
+        chip (register Nothing e) (register Nothing l)
+             (Memory (register False a) (annotate (StringAttr "max_fanout" "4" :> Nil) (register Nothing i)) (register False w) (register False v))
   in ( register (Encoder.Progress Encoder.Idle 0 0) vision, register (Language.Progress Language.Idle 0) speech, register Nothing b
      , register False t, register Nothing r, register (repeat (repeat Nothing)) words' )
 

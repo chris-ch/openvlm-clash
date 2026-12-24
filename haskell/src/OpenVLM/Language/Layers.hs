@@ -651,18 +651,24 @@ sequencer start memory outputs = (uncurry Progress <$> state, working, Requests 
   readConvolution = (\x -> truncateB (x `shiftR` 1) :: Unsigned 10) <$> readFirst
   readWeight = maybe 0 weight <$> issue
   readAngle = maybe 0 (\x -> resize (lane x) * 16 + resize (angle x)) <$> issue :: Signal dom (Unsigned 6)
-  firstAll = bundle firstWords
-  first1 = (\is vs -> maybe (repeat 0) (\x -> vs !! lane x) is) <$> issue1 <*> firstAll
-  second1 = (\is vs -> maybe (repeat 0) (\x -> vs !! bank x) is) <$> issue1 <*> bundle secondWords
-  hidden1 = (\is vs -> maybe (repeat 0) (\x -> vs !! lane x) is) <$> issue1 <*> bundle hiddenWords
-  data1 = (\is f s h -> case source <$> is of
+  -- One more register after each read, which Vivado can place in the memory's own output register: the words of the wide
+  -- memory have far to go. The vector unit receives each group a cycle later; what is read does not change.
+  issue2 = pipe Nothing issue1
+  firstAll = bundle (map (pipe (repeat 0)) firstWords)
+  first2 = (\is vs -> maybe (repeat 0) (\x -> vs !! lane x) is) <$> issue2 <*> firstAll
+  second2 = (\is vs -> maybe (repeat 0) (\x -> vs !! bank x) is) <$> issue2 <*> bundle (map (pipe (repeat 0)) secondWords)
+  hidden2 = (\is vs -> maybe (repeat 0) (\x -> vs !! lane x) is) <$> issue2 <*> bundle (map (pipe (repeat 0)) hiddenWords)
+  data2 = (\is f s h -> case source <$> is of
       Just FromFirst -> f
       Just FromSecond -> s
       Just FromConstant -> headConstant :> 0 :> 0 :> 0 :> Nil
-      _ -> h) <$> issue1 <*> first1 <*> second1 <*> hidden1
-  pairA = register (repeat 0) ((\is w old -> case tag <$> is of { Just Capturing -> w; Just CapturingSecond -> w; _ -> old }) <$> issue1 <*> data1 <*> pairA)
-  pairB = register (repeat 0) ((\is w old -> case tag <$> is of { Just First -> w; _ -> old }) <$> issue1 <*> data1 <*> pairB)
-  groups = (\is d f s h a b wt turns bs -> is >>= \x ->
+      _ -> h) <$> issue2 <*> first2 <*> second2 <*> hidden2
+  pairA = register (repeat 0) ((\is w old -> case tag <$> is of { Just Capturing -> w; Just CapturingSecond -> w; _ -> old }) <$> issue2 <*> data2 <*> pairA)
+  pairB = register (repeat 0) ((\is w old -> case tag <$> is of { Just First -> w; _ -> old }) <$> issue2 <*> data2 <*> pairB)
+  -- In two cycles: the choices first, then the bias of the gates added. A biased group carries its bias in 'other' meanwhile.
+  groups = fmap finish <$> register Nothing chosen
+  finish (biased, g) = if biased then g { Vector.values = zipWith saturatingAdd (Vector.values g) (Vector.other g), Vector.other = repeat 0 } else g
+  chosen = (\is d f s h a b wt turns bs -> is >>= \x -> fmap (\g -> (isBiased (tag x), g)) $
       let zero = repeat 0
           firsts p q = p !! (0 :: Index 4) :> q !! (0 :: Index 4) :> p !! (1 :: Index 4) :> q !! (1 :: Index 4) :> Nil
           seconds p q = p !! (2 :: Index 4) :> q !! (2 :: Index 4) :> p !! (3 :: Index 4) :> q !! (3 :: Index 4) :> Nil
@@ -676,27 +682,28 @@ sequencer start memory outputs = (uncurry Progress <$> state, working, Requests 
         Plain (Gated g)       -> Just (Vector.Group (Gated g) d otherHalf zero 0 (closing x))
         Plain (Curve g)       -> Just (Vector.Group (Curve g) d zero zero 0 False)
         Plain o               -> Just (Vector.Group o f h zero 0 (closing x))
-        Biased g              -> Just (Vector.Group (Curve g) (zipWith (\v c -> saturatingAdd v c) d bias) zero zero 0 False)
+        Biased g              -> Just (Vector.Group (Curve g) d bias zero 0 False)
         Copying               -> Just (Vector.Group Addition d zero zero 0 False)
         Capturing             -> Nothing
         First                 -> rotated (firsts a d)
         CapturingSecond       -> rotated (seconds a b)
         Second                -> rotated (seconds a b)
         Windowing             -> Nothing)
-    <$> issue1 <*> data1 <*> first1 <*> second1 <*> hidden1 <*> pairA <*> pairB <*> weightWords <*> angleWords <*> biases
+    <$> issue2 <*> data2 <*> first2 <*> second2 <*> hidden2 <*> pairA <*> pairB <*> pipe (repeat 0) weightWords <*> pipe (repeat 0) angleWords <*> pipe (repeat 0) biases
+  isBiased = \case { Biased _ -> True; _ -> False }
   saturatingAdd :: Signed 32 -> Signed 32 -> Signed 32
   saturatingAdd v c = let t = add v c :: Signed 33 in if t > fromIntegral (maxBound :: Signed 32) then maxBound
                                                       else if t < fromIntegral (minBound :: Signed 32) then minBound else truncateB t
 
   -- The convolution of a position: the three positions before the pass, then those of the pass, as one list; a window is the
   -- position and the three before it. Its results go on to SiLU.
-  sequence1 = (++) <$> bundle historyWords <*> firstAll :: Signal dom (Vec 7 Group)
-  window1 = (\is ws c -> is >>= \x -> if tag x /= Windowing then Nothing else
+  sequence2 = (++) <$> bundle (map (pipe (repeat 0)) historyWords) <*> firstAll :: Signal dom (Vec 7 Group)
+  window2 = (\is ws c -> is >>= \x -> if tag x /= Windowing then Nothing else
       let taps = map (\j -> ws !! (resize (lane x) + j :: Unsigned 3)) (0 :> 1 :> 2 :> 3 :> Nil) :: Vec 4 Group
           weights8 = unconcat d4 (reverse (bitCoerce c) :: Vec 32 (Signed 16)) :: Vec 8 (Vec 4 (Signed 16))
           ownWeights = if lsb (word x) == 0 then takeI weights8 else dropI weights8 :: Vec 4 (Vec 4 (Signed 16))
-      in Just (Convolution.Window (transpose taps) ownWeights)) <$> issue1 <*> sequence1 <*> convolutionWords
-  convolved = (fmap (\v -> Vector.Group (Curve Silu) v (repeat 0) (repeat 0) 0 False)) <$> convolution window1
+      in Just (Convolution.Window (transpose taps) ownWeights)) <$> issue2 <*> sequence2 <*> pipe 0 convolutionWords
+  convolved = (fmap (\v -> Vector.Group (Curve Silu) v (repeat 0) (repeat 0) 0 False)) <$> convolution window2
   -- A register in front: the words come straight out of block RAMs, and the vector unit uses them as addresses of its tables.
   vectorOut = Blocks.vectorOut <$> outputs
 
@@ -704,14 +711,14 @@ sequencer start memory outputs = (uncurry Progress <$> state, working, Requests 
   historyBuffer = register (repeat (repeat (repeat 0))) ((\is ws Start{count} old -> case is of
       Just x | tag x == Windowing && lane x == 0 ->
         map (\j -> replace (truncateB (word x) :: Unsigned 2) (ws !! (resize count + j :: Unsigned 3)) (old !! j)) (0 :> 1 :> 2 :> Nil)
-      _ -> old) <$> issue1 <*> sequence1 <*> setting <*> historyBuffer) :: Signal dom (Vec 3 (Vec 4 Group))
+      _ -> old) <$> issue2 <*> sequence2 <*> setting <*> historyBuffer) :: Signal dom (Vec 3 (Vec 4 Group))
   historyOut = register Nothing ((\is ws Start{count} old buffer -> case is of
       Just x | tag x == Windowing && lane x == 0 && truncateB (word x) == (3 :: Unsigned 2) ->
         let complete = map (\j -> init (buffer !! j) :< (ws !! (resize count + j :: Unsigned 3))) (0 :> 1 :> 2 :> Nil)
         in Just (word x `shiftR` 2, complete, 0 :: Unsigned 2)
       _ -> case old of
         Just (w, bs, j) | j /= 2 -> Just (w, bs, j + 1)
-        _ -> Nothing) <$> issue1 <*> sequence1 <*> setting <*> historyOut <*> historyBuffer)
+        _ -> Nothing) <$> issue2 <*> sequence2 <*> setting <*> historyOut <*> historyBuffer)
   historyWrite = (\h hb -> h >>= \(w, bs, j) -> Just (Write (hb + (resize j `shiftL` 9) + resize w) maxBound (pack (reverse (concat (bs !! j))))))
                  <$> historyOut <*> historyBase
 

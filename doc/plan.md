@@ -22,7 +22,7 @@ Status on 2026-12-22. The board stage begins once openllm-clash runs on the real
 | 3 | ~~Short convolution and gates~~ done 2026-12-22 | small, two new blocks | bit-exact tests, size with Vivado |
 | 4 | **The language sequencer** | **the largest step**, like the encoder's sequencer | one layer of each kind bit-exact in Clash, then the whole language part on one scene in Verilator |
 | 5 | Both halves on the shared blocks | medium | a picture to its first words bit-exact in Verilator (a whole description takes about 5 hours to simulate, estimate); Vivado: it fits, at 250 MHz |
-| 6 | The chip for the board: memory ports and registers of openllm-clash | medium | the bitstream builds and meets 250 MHz |
+| 6 | The chip for the board: memory ports and registers of openllm-clash | medium | the bitstream builds and meets 200 MHz |
 | 7 | Software on the ARM processor: picture to colours and positions, question to words, driving the chip, the next word from the 20 best, text or JSON out | medium; much from openllm-clash | from a JPEG file to a description, against the simulated chip |
 | 8 | Quality: the integer encoder and the integer language part together on the 50 scenes, and their descriptions read | small | the same limits as before |
 
@@ -126,6 +126,9 @@ Still to do, rewritten on 2026-12-22 for Qwen3.5-4B with the image encoder on th
   - [x] e. That chip through Vivado at 250 MHz. First try: placed, but the wires too full to route. With the store of the
         engine's inputs shared: placed and routed, 69% of the LUTs, 94% of the block RAM, **165 MHz** (about 23 s for a picture),
         see [results](results.md#both-halves-on-one-set-of-blocks)
+  - [x] f. A faster clock, bit-exact: registers after the reads of the feeders' memories, the language part's groups in two
+        cycles, more effort from Vivado. **201 MHz** (slack +0.025 ns at 200 MHz), 67% of the LUTs; about 18.8 s for a picture
+        (estimate), see [results](results.md#both-halves-on-one-set-of-blocks)
 - [x] Design on paper how the image vectors reach the language part: their format in memory, and the order of the steps. Done in step 5: the
       encoder writes them straight into x, in S16.16; openllm-clash did not need to change
 - [x] Build the remaining blocks of the language part of Qwen3.5-4B (the state unit is built and measured alone): the short convolution, the gates, the wider vectors.
