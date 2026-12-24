@@ -1489,6 +1489,35 @@ with the shared store). Measured, no board; out of context, with a register on e
 - **The worst path** (−2.045 ns, 14 logic levels) starts at an UltraRAM read with no register after it, as in the language part
   alone: the read takes a large part of the cycle, and the logic after it the rest.
 
+**Towards a faster clock, first round** (2026-12-24). Four changes, each exact: the same values in the same cycles.
+
+- **The step decoded ahead:** what many blocks need from the step (whether a sequencer works, which beats go to the engine,
+  whether the converter's vectors go to the engine) comes from a register of its own, loaded from the step's next value
+  (`stepRegister`). The chip's multiplexers take `working` from each sequencer, a register that Vivado copies.
+- **The engine's mode of the beat before** in a register that Vivado copies (it chooses between more than 4,096 bits): the row
+  does not change right after a beat.
+- **A beat for a route that takes every beat** no longer waits for `taken'`, which depends on many blocks.
+- **The control of the attention's rings of sums, and the loading of the state unit's inputs,** each in one register.
+
+Checked: `make hardware-test` (80 of 80, no warnings); in Verilator the encoder cases, the language cases normal, linear and four
+layers, and the small picture on the chip: the same memory and words as Python's, in the same cycles as before.
+
+Measured by Vivado (`make hardware-paths UNIT=chip MHZ=250`, placed and routed, no board):
+
+| | Before | After |
+| --- | --- | --- |
+| Fastest clock | 165 MHz | **179 MHz** |
+| Slack at 250 MHz | −2.045 ns | −1.602 ns |
+| Endpoints too slow | 54,855 | 30,520 |
+| Sum of their slack | −30,969 ns | −10,037 ns |
+| LUTs | 80,319 | 79,630 |
+
+- **About 21 s for the picture of scene 0** at 179 MHz (estimate, from the cycles in simulation).
+- **The worst path is still the read of the wide memory** (UltraRAM, no register after it) through the bias addition into the
+  register in front of the vector unit, 12 logic levels.
+- **Many paths with 0 or 1 logic level miss by about 1.2 ns:** their time is wire, from one side of a full device to the other.
+  250 MHz looks out of reach without fewer, shorter wires; 200 MHz may be within reach (an estimate).
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**

@@ -18,6 +18,7 @@ module OpenVLM.Language.Layers
   ( Start(..), Step(..), Matrix(..), Progress(..), Best, Candidate(..), linearBeats, normalBeats, layers, sequencer, languageTop, languageSimulationTop
   ) where
 
+import Clash.Annotations.SynthesisAttributes (Attr(StringAttr), annotate)
 import Clash.Prelude
 import Data.Maybe (fromMaybe, isJust)
 import OpenLLM.Arithmetic (delayLine, saturated)
@@ -191,7 +192,7 @@ layers
   -> (Signal dom Progress, Requests dom, Signal dom Best)
 layers start memory = (progress, requests, best)
  where
-  (progress, requests, best, inputs) = sequencer start memory (Blocks.blocks inputs)
+  (progress, _, requests, best, inputs) = sequencer start memory (Blocks.blocks inputs)
 
 -- | The language sequencer: it gives the inputs of the shared calculating blocks and takes their outputs.
 sequencer
@@ -199,8 +200,8 @@ sequencer
   => Signal dom (Maybe Start)   -- ^ ignored while busy
   -> Memory dom
   -> Signal dom Blocks.Outputs
-  -> (Signal dom Progress, Requests dom, Signal dom Best, Signal dom Blocks.Inputs)
-sequencer start memory outputs = (uncurry Progress <$> state, Requests bursts taken' writes, best, inputs)
+  -> (Signal dom Progress, Signal dom Bool, Requests dom, Signal dom Best, Signal dom Blocks.Inputs)   -- ^ working: not idle
+sequencer start memory outputs = (uncurry Progress <$> state, working, Requests bursts taken' writes, best, inputs)
  where
   pipe :: NFDataX a => a -> Signal dom a -> Signal dom a
   pipe = delay
@@ -215,6 +216,13 @@ sequencer start memory outputs = (uncurry Progress <$> state, Requests bursts ta
   nextState = transition <$> state <*> start <*> done <*> setting
   stepNow = fst <$> state
   layerNow = snd <$> state
+
+  -- A function of the step from a register of its own: the same value as from the step register, without the decoding in front
+  -- of its many loads.
+  stepRegister :: NFDataX a => (Step -> a) -> Signal dom a
+  stepRegister f = register (f Idle) (f . fst <$> nextState)
+  -- For the multiplexers of the chip, which choose more than 2,000 bits.
+  working = annotate (StringAttr "max_fanout" "64" :> Nil) (stepRegister (/= Idle))
 
   transition (s, l) starting finished Start{firstLayer, layerCount, wordCount} = case s of
     Idle -> case starting of
@@ -395,7 +403,15 @@ sequencer start memory outputs = (uncurry Progress <$> state, Requests bursts ta
       RouteNowhere -> False
       _ -> True) <$> arriving <*> route <*> splitterFree <*> (Attention.ready <$> attended) <*> loadAllowed <*> serialiserFree
   arrived = (\t a -> if t then a else Nothing) <$> taken' <*> arriving
-  arrivedAt r = (\a x -> if x == r then a else Nothing) <$> arrived <*> route
+  -- A route that takes every beat does not wait for taken', which depends on many blocks: the same beats, a shorter path.
+  arrivedAt r = (\a t x -> if x == r && (unconditional r || t) then a else Nothing) <$> arriving <*> taken' <*> route
+  unconditional r = case r of
+    RouteSplit _ _ -> False
+    RouteHead -> False
+    RouteState -> False
+    RouteRows -> False
+    RouteNowhere -> False
+    _ -> True
 
   -- A beat of 32-bit values goes into a memory one group per cycle.
   splitter :: Signal dom (Maybe (Destination, Unsigned 2, Unsigned 13, Vec 4 Group, Index 4))
@@ -501,7 +517,8 @@ sequencer start memory outputs = (uncurry Progress <$> state, Requests bursts ta
   -- The values of the word table with 8 fraction bits instead of 16.
   amounts = (\l m es ps -> map (\p -> fromIntegral (extend p - (es !! exponentOf l m) + (if m == Words then 8 else 0) :: Signed 8)) ps)
             <$> layerNow <*> matrixNow <*> exponents <*> vectorPowers
-  engineBeats = (\s a k -> case s of { Attending -> k; Product _ -> a; _ -> Nothing }) <$> stepNow <*> arrivedAt RouteEngine <*> (Attention.keys <$> attended)
+  engineBeats = (\s a k -> case s of { Just True -> k; Just False -> a; Nothing -> Nothing }) <$> engineSource <*> arrivedAt RouteEngine <*> (Attention.keys <$> attended)
+  engineSource = stepRegister (\case { Attending -> Just True; Product _ -> Just False; _ -> Nothing })
   engineRequest = Blocks.request <$> outputs
   engineResults = Blocks.results <$> outputs
   -- Q times K reads the two blocks of the round's heads, a half of a block for each beat of K. The state unit's inputs read
@@ -775,13 +792,13 @@ sequencer start memory outputs = (uncurry Progress <$> state, Requests bursts ta
         in (new, if j == 15 then Just (l, q, new) else Nothing))
     <$> stepNow <*> small <*> smallPlace <*> packer
   packed = snd <$> packing :: Signal dom (Maybe (Unsigned 2, Unsigned 12, Vec 64 (Signed 8)))
-  convertedVector = (\s pk -> pk >>= \(l, q, bytes) ->
+  convertedVector = (\rotating pk -> pk >>= \(l, q, bytes) ->
       let p = q `shiftR` 6
           bitOf n = lsb (q `shiftR` n)
-      in if s /= Rotating then Just (l, bitOf 4, truncateB (q `shiftR` 5) :: Unsigned 7, bytes)
+      in if not rotating then Just (l, bitOf 4, truncateB (q `shiftR` 5) :: Unsigned 7, bytes)
          else if p < 16 then Just (truncateB p, bitOf 4, (((resize l `shiftL` 2) + truncateB (p `shiftR` 2)) `shiftL` 1) + (if bitOf 5 == 1 then 1 else 0), bytes)
          else Nothing)
-    <$> stepNow <*> packed
+    <$> stepRegister (== Rotating) <*> packed
   scaleLane = fst <$> scalePlace
   mantissaWrite = (\o sc (l, b) -> if o then Nothing else (\x -> (l, truncateB b :: Unsigned 7, Converter.mantissa x)) <$> sc)
                   <$> ownScales <*> scales <*> scalePlace :: Signal dom (Maybe (Unsigned 2, Unsigned 7, Unsigned 16))
@@ -864,10 +881,11 @@ sequencer start memory outputs = (uncurry Progress <$> state, Requests bursts ta
       _ -> 32 + resize h) <$> prepared <*> inputState :: Signal dom (Unsigned 7)
   blockOf = (\(p, _) vs -> vs !! p) <$> inputState1 <*> wholeVectors
   inputState1 = pipe (0, 0) inputState
-  keyBlock = register (repeat 0) ((\on (_, c) v old -> if on && c == 0 then v else old) <$> inputting1 <*> inputState1 <*> blockOf <*> keyBlock)
-  queryBlock = register (repeat 0) ((\on (_, c) v old -> if on && c == 1 then v else old) <$> inputting1 <*> inputState1 <*> blockOf <*> queryBlock)
-  valueBlock = register (repeat 0) ((\on (_, c) v old -> if on && c == 2 then v else old) <$> inputting1 <*> inputState1 <*> blockOf <*> valueBlock)
-  inputting1 = pipe False inputting
+  keyBlock = register (repeat 0) ((\on v old -> if on then v else old) <$> loading 0 <*> blockOf <*> keyBlock)
+  queryBlock = register (repeat 0) ((\on v old -> if on then v else old) <$> loading 1 <*> blockOf <*> queryBlock)
+  valueBlock = register (repeat 0) ((\on v old -> if on then v else old) <$> loading 2 <*> blockOf <*> valueBlock)
+  -- Which block is loaded, decided a cycle ahead in a register that Vivado copies: each one enables 1,024 bits.
+  loading n = annotate (StringAttr "max_fanout" "64" :> Nil) (register False ((\on (_, c) -> on && c == n) <$> inputting <*> inputState))
   side = lsb <$> prepared
   vectorWriteNow = (\on h (p, c) ks qs -> if not on || c < 3 || c > 130 then Nothing else
       let r = truncateB (c - 3) :: Unsigned 7 in Just (State.VectorWrite (lsb h, p, r) (ks !! r) (qs !! r)))

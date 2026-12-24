@@ -13,6 +13,7 @@ module OpenVLM.Engine
   ( Mode(..), Row(..), Beat, Block, Vectors, Results(..), SumCycles, ResultCycles, engine, matrixEngineTop
   ) where
 
+import Clash.Annotations.SynthesisAttributes (Attr(StringAttr), annotate)
 import Clash.Prelude
 import Data.Maybe (fromMaybe, isJust)
 import OpenLLM.Arithmetic (delayLine, flagDelay, roundingShifter, saturated)
@@ -91,14 +92,17 @@ engine row beats vectors mantissas amounts = (block, Results <$> sums' <*> outpu
 
   -- 8-bit elements of K are split into halves of 4 bits, with scales that put them together again.
   operands2 :: Signal dom (Vec 128 (Signed 5))
-  operands2 = pipe (repeat 0) (arranged <$> isWeights <*> beat1)
+  operands2 = pipe (repeat 0) (arranged <$> weights1 <*> beat1)
   arranged weights b
     | weights   = map (\w -> extend (unpack w :: Signed 4)) (reverse (unpack b) :: Vec 128 (BitVector 4))
     | otherwise = map (\k -> extend (unpack (slice d7 d4 k) :: Signed 4)) keys ++ map (\k -> unpack (0 ++# slice d3 d0 k)) keys
    where keys = reverse (unpack b) :: Vec 64 (BitVector 8)
   scales2 :: Signal dom (Vec 4 (Unsigned 8))
-  scales2 = pipe (repeat 0) ((\weights w -> if weights then reverse (unpack w) else 16 :> 16 :> 1 :> 1 :> Nil) <$> isWeights <*> word1)
-  vectors2 = pipe (repeat (repeat (repeat 0))) ((\weights v -> if weights then v else map queries v) <$> isWeights <*> vectors)
+  scales2 = pipe (repeat 0) ((\weights w -> if weights then reverse (unpack w) else 16 :> 16 :> 1 :> 1 :> Nil) <$> weights1 <*> word1)
+  vectors2 = pipe (repeat (repeat (repeat 0))) ((\weights v -> if weights then v else map queries v) <$> weights1 <*> vectors)
+  -- The mode of the beat before, in a register of its own that Vivado copies: it chooses between more than 4,096 bits. The row
+  -- does not change right after a beat.
+  weights1 = annotate (StringAttr "max_fanout" "64" :> Nil) (register True isWeights)
   queries pair = let (a, b) = splitAt d64 (head pair) in (a ++ a) :> (b ++ b) :> Nil
 
   -- Every beat is a sum of its own for the lanes, ready 11 cycles later.

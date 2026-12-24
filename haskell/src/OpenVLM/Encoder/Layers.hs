@@ -12,6 +12,7 @@ module OpenVLM.Encoder.Layers
   ( Address, Burst(..), Write(..), Start(..), Memory(..), Requests(..), Step(..), Matrix(..), Progress(..), layerBeats, endBeats, layers, sequencer, encoderTop, encoderSimulationTop
   ) where
 
+import Clash.Annotations.SynthesisAttributes (Attr(StringAttr), annotate)
 import Clash.Prelude
 import Data.Maybe (fromMaybe, isJust)
 import OpenVLM.Attention.Scores (HeadSize(..), KeyScale(KeyScale), QueryScale)
@@ -127,7 +128,7 @@ layers
   -> (Signal dom Progress, Requests dom)
 layers start memory = (progress, requests)
  where
-  (progress, requests, inputs) = sequencer start memory (Blocks.blocks inputs)
+  (progress, _, requests, inputs) = sequencer start memory (Blocks.blocks inputs)
 
 -- | The encoder sequencer: it gives the inputs of the shared calculating blocks and takes their outputs.
 sequencer
@@ -135,8 +136,8 @@ sequencer
   => Signal dom (Maybe Start)   -- ^ ignored while busy
   -> Memory dom
   -> Signal dom Blocks.Outputs
-  -> (Signal dom Progress, Requests dom, Signal dom Blocks.Inputs)
-sequencer start memory outputs = ((\(s, l, g) -> Progress s l g) <$> state, Requests bursts taken' writes, inputs)
+  -> (Signal dom Progress, Signal dom Bool, Requests dom, Signal dom Blocks.Inputs)   -- ^ working: not idle
+sequencer start memory outputs = ((\(s, l, g) -> Progress s l g) <$> state, working, Requests bursts taken' writes, inputs)
  where
   pipe :: NFDataX a => a -> Signal dom a -> Signal dom a
   pipe = delay
@@ -152,6 +153,13 @@ sequencer start memory outputs = ((\(s, l, g) -> Progress s l g) <$> state, Requ
   stepNow = (\(s, _, _) -> s) <$> state
   layerNow = (\(_, l, _) -> l) <$> state
   groupNow = (\(_, _, g) -> g) <$> state
+
+  -- A function of the step from a register of its own: the same value as from the step register, without the decoding in front
+  -- of its many loads.
+  stepRegister :: NFDataX a => (Step -> a) -> Signal dom a
+  stepRegister f = register (f Idle) (f . (\(x, _, _) -> x) <$> nextState)
+  -- For the multiplexers of the chip, which choose more than 2,000 bits.
+  working = annotate (StringAttr "max_fanout" "64" :> Nil) (stepRegister (/= Idle))
 
   transition (s, l, g) starting finished Start{patches, layerCount} = case s of
     Idle -> if isJust starting then (StemConstants, 0, 0) else (s, l, g)
@@ -305,7 +313,13 @@ sequencer start memory outputs = ((\(s, l, g) -> Progress s l g) <$> state, Requ
       RouteNowhere -> False
       _ -> True) <$> arriving <*> route <*> splitterFree <*> (Attention.ready <$> attended)
   arrived = (\t a -> if t then a else Nothing) <$> taken' <*> arriving
-  arrivedAt r = (\a x -> if x == r then a else Nothing) <$> arrived <*> route
+  -- A route that takes every beat does not wait for taken', which depends on many blocks: the same beats, a shorter path.
+  arrivedAt r = (\a t x -> if x == r && (unconditional r || t) then a else Nothing) <$> arriving <*> taken' <*> route
+  unconditional r = case r of
+    RouteSplit _ _ -> False
+    RouteHead -> False
+    RouteNowhere -> False
+    _ -> True
 
   -- A beat of 32-bit values goes into a memory one group per cycle.
   splitter :: Signal dom (Maybe (Destination, Unsigned 2, Unsigned 10, Vec 4 Group, Index 4))
@@ -386,7 +400,8 @@ sequencer start memory outputs = ((\(s, l, g) -> Progress s l g) <$> state, Requ
   exponentOf m = case m of { Qkv -> 0; Output -> 1; Up -> 2; Down -> 3; Patch -> 0; MergerUp -> 1; MergerDown -> 2 } :: Index 4
   amounts = (\m es ps -> map (\p -> fromIntegral (extend p - (es !! exponentOf m) :: Signed 8)) ps)
             <$> matrixNow <*> exponents <*> vectorPowers
-  engineBeats = (\s a k -> case s of { Attending -> k; Product _ -> a; _ -> Nothing }) <$> stepNow <*> arrivedAt RouteEngine <*> (Attention.keys <$> attended)
+  engineBeats = (\s a k -> case s of { Just True -> k; Just False -> a; Nothing -> Nothing }) <$> engineSource <*> arrivedAt RouteEngine <*> (Attention.keys <$> attended)
+  engineSource = stepRegister (\case { Attending -> Just True; Product _ -> Just False; _ -> Nothing })
   engineRequest = Blocks.request <$> outputs
   engineResults = Blocks.results <$> outputs
   -- Q times K reads the block of the head that enters, and uses one half of it.
@@ -543,7 +558,7 @@ sequencer start memory outputs = ((\(s, l, g) -> Progress s l g) <$> state, Requ
   withinBlocks b n = n .&. (if b then 31 else 7) :: Unsigned 8
   laneOf :: Signal dom (Unsigned 13) -> Signal dom (Unsigned 2)
   laneOf n = (\s g x -> if s == MergerNorm then truncateB g else truncateB x) <$> stepNow <*> groupNow <*> n
-  toEngine = (/= Rotating) <$> stepNow
+  toEngine = stepRegister (/= Rotating)
   packer = register (repeat (repeat 0)) ((\v n old -> maybe old (\x -> replace (truncateB n :: Unsigned 4) x old) v) <$> small <*> smallCount <*> packer)
              :: Signal dom (Vec 16 (Vec 4 (Signed 8)))
   convertedVector = (\e v n b p l -> if not e then Nothing else v >>= \x ->

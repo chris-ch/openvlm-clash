@@ -69,7 +69,9 @@ valueSum size input = (ready, output)
   values8 :: Signal dom (Vec 64 (Signed 8))
   values8 = reverse . unpack <$> delayLine d7 0 (field 0 elements)
 
-  moves10 = (||) <$> flagDelay d10 valid0 <*> register False ((\case { Reading i -> truncateB i == (62 :: Unsigned 6); _ -> False }) <$> state)
+  -- One register, copied by Vivado: it moves the rings of 256 multipliers.
+  moves10 = annotate (StringAttr "max_fanout" "64" :> Nil)
+              (register False ((||) <$> flagDelay d9 valid0 <*> ((\case { Reading i -> truncateB i == (62 :: Unsigned 6); _ -> False }) <$> state)))
   starts10 = flagDelay d10 ((\v n -> v && n < 4) <$> valid0 <*> started)
   oldestSums :: Vec 4 (Vec 64 (Signal dom (Signed 48)))
   -- A weight goes to 64 multipliers: Vivado copies its register, one copy for every 16, so that no wire crosses the chip.

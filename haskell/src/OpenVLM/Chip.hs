@@ -27,12 +27,11 @@ chip
   -> (Signal dom Encoder.Progress, Signal dom Language.Progress, Requests dom, Signal dom Language.Best)
 chip encoderStart languageStart memory = (vision, speech, requests, best)
  where
-  -- Which sequencer has the blocks and the memory: from registers of the sequencers, so it changes only between two steps.
-  encoderTurn = (/= Encoder.Idle) . Encoder.step <$> vision
-  languageTurn = (/= Language.Idle) . Language.step <$> speech
-  (vision, Requests eb et ew, encoderInputs) =
+  -- Which sequencer has the blocks and the memory: registers of the sequencers, which say whether they work. It changes only
+  -- between two steps.
+  (vision, encoderTurn, Requests eb et ew, encoderInputs) =
     Encoder.sequencer (mux languageTurn (pure Nothing) encoderStart) (share (not <$> languageTurn)) outputs
-  (speech, Requests lb lt lw, best, languageInputs) =
+  (speech, languageTurn, Requests lb lt lw, best, languageInputs) =
     Language.sequencer (mux encoderTurn (pure Nothing) languageStart) (share languageTurn) outputs
   outputs = Blocks.blocks (mux languageTurn languageInputs encoderInputs)
   requests = Requests (mux languageTurn lb eb) (mux languageTurn lt et) (mux languageTurn lw ew)
