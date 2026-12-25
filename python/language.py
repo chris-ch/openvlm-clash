@@ -191,7 +191,8 @@ class Language(Encoder):
 
     # --- full attention --------------------------------------------------------------------------
 
-    def attention_layer(self, i: int, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor, scenes: list) -> torch.Tensor:
+    def attention_layer(self, i: int, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor, scenes: list, memories: list | None = None) -> torch.Tensor:
+        """`memories`: for each scene, what its layers keep from the positions before (see `forward`); None if there are none."""
         name, n = f"layers.{i}.self_attn.", len(x)
         h = self.rmsnorm(x, f"layers.{i}.input_layernorm.weight")
         q, gate = self.times(name + "q_proj", h).view(n, HEADS, 2, HEAD).unbind(2)
@@ -203,9 +204,14 @@ class Language(Encoder):
         if self.capture:
             self.sample[f"cache {i}"] = (k, v)
         out = []
-        for scene in scenes:  # each scene looks only at itself, and only backwards
-            pick = [part[scene] for part in q], [part[scene].repeat_interleave(HEADS // KV_HEADS, 1) for part in k], \
-                   [part[scene].repeat_interleave(HEADS // KV_HEADS, 1) for part in v]
+        for j, scene in enumerate(scenes):  # each scene looks only at itself, and only backwards
+            kept = [[part[scene] for part in y] for y in (k, v)]
+            if memories is not None:
+                before = memories[j].get(("k and v", i))
+                if before:
+                    kept = [[torch.cat((old.to(part), part)) for old, part in zip(olds, parts, strict=True)] for olds, parts in zip(before, kept, strict=True)]
+                memories[j][("k and v", i)] = [[part.cpu() for part in parts] for parts in kept]
+            pick = [part[scene] for part in q], *([part.repeat_interleave(HEADS // KV_HEADS, 1) for part in parts] for parts in kept)
             out.append(self.attend_all(*pick, causal=True))
         out = torch.cat(out)
         out = saturate(shift(out * self.function(gate, "sigmoid"), 16), 32, self.saturated, "gated attention")
@@ -213,7 +219,7 @@ class Language(Encoder):
 
     # --- linear attention ------------------------------------------------------------------------
 
-    def linear_layer(self, i: int, x: torch.Tensor, scenes: list) -> torch.Tensor:
+    def linear_layer(self, i: int, x: torch.Tensor, scenes: list, memories: list | None = None) -> torch.Tensor:
         name, n = f"layers.{i}.linear_attn.", len(x)
         h = self.rmsnorm(x, f"layers.{i}.input_layernorm.weight")
         mixed = self.times(name + "in_proj_qkv", h)  # positions, 8,192
@@ -223,7 +229,13 @@ class Language(Encoder):
         b = self.times(name + "in_proj_b", h, twice=True)
         a = self.times(name + "in_proj_a", h, twice=True)
         # Short convolution: each channel adds up its last four values, then SiLU.
-        convolved = [self.convolution(functional.pad(mixed[scene], (0, 0, 3, 0)), self.conv) for scene in scenes]
+        convolved = []
+        for j, scene in enumerate(scenes):
+            before = memories[j].get(("history", i)) if memories is not None else None
+            values = functional.pad(mixed[scene], (0, 0, 3, 0)) if before is None else torch.cat((before.to(mixed), mixed[scene]))
+            if memories is not None:
+                memories[j][("history", i)] = values[-3:].cpu()
+            convolved.append(self.convolution(values, self.conv))
         mixed = self.function(torch.cat(convolved), "silu")
         q, k, v = mixed.split((KEY_HEADS * LINEAR_HEAD, KEY_HEADS * LINEAR_HEAD, LINEAR_HEADS * LINEAR_HEAD), -1)
         q, k = (y.view(n, KEY_HEADS, LINEAR_HEAD).repeat_interleave(LINEAR_HEADS // KEY_HEADS, 1) for y in (q, k))
@@ -231,7 +243,7 @@ class Language(Encoder):
         beta, decay = self.gates(a, b, name)
         self.sample.setdefault("state input", []).append((q.abs().double().mean().item(), k.abs().double().mean().item(), v.abs().double().mean().item()))
         given = self.factors(q, k, v, beta, decay)
-        out, table = self.sweep(given, scenes)
+        out, table = self.sweep(given, scenes, memories, i)
         if self.capture:
             self.sample[f"state {i}"] = table
         self.sample.setdefault("state output", []).append(out.abs().double().mean().item())
@@ -285,10 +297,12 @@ class Language(Encoder):
         return {"q": q, "k": k, "v": v, "a0": a[0], "a1": a[1], "b0": b[0], "b1": b[1], "d": decay, "n0": n[0], "n1": n[1]}
 
     @staticmethod
-    def sweep(given: dict, scenes: list) -> torch.Tensor:
+    def sweep(given: dict, scenes: list, memories: list | None = None, i: int = 0) -> torch.Tensor:
         """The state unit, token after token, for the tables of all scenes at once. Results in S16.16: positions, 32, 128; and the
-        tables after the last token (exact only for the longest scene)."""
-        longest = max(len(range(*scene.indices(10**9))) for scene in scenes)
+        tables after the last token (exact only for the longest scene). With `memories`, the tables start from those kept for
+        layer i and are kept again, which needs scenes of the same length."""
+        lengths = [len(range(*scene.indices(10**9))) for scene in scenes]
+        longest = max(lengths)
 
         def padded(value: torch.Tensor, empty: int) -> torch.Tensor:  # scenes, longest, ... -> longest, scenes * 32, ...
             parts = [functional.pad(value[scene], (0, 0) * (value.dim() - 1) + (0, longest - len(value[scene])), value=empty) for scene in scenes]
@@ -296,10 +310,20 @@ class Language(Encoder):
 
         given = {key: padded(value, unit.FAR if key in ("a1", "b1", "n1") else 0) for key, value in given.items()}
         table, results = unit.Table(len(scenes) * LINEAR_HEADS, given["q"].device), []
+        if memories is not None:
+            assert len(set(lengths)) == 1, "the tables are exact only for scenes of the same length"
+            if ("state", i) in memories[0]:
+                for field in ("m", "e", "length"):
+                    setattr(table, field, torch.cat([memory[("state", i)][field] for memory in memories]).to(table.m.device, torch.long))
         for t in range(longest):
             g = {key: value[t] for key, value in given.items()}
             table.update(g["k"], g["v"], (g["a0"], g["a1"]), (g["b0"], g["b1"]), g["d"])
             results.append(table.read(g["q"], (g["n0"], g["n1"])))
+        if memories is not None:
+            assert table.m.abs().max() < 2**31
+            for j, memory in enumerate(memories):
+                tables = slice(j * LINEAR_HEADS, (j + 1) * LINEAR_HEADS)
+                memory[("state", i)] = {field: getattr(table, field)[tables].to("cpu", torch.int32) for field in ("m", "e", "length")}
         found = torch.stack(results).unflatten(1, (len(scenes), LINEAR_HEADS))  # longest, scenes, 32, 128
         return torch.cat([found[:len(range(*scene.indices(10**9))), index] for index, scene in enumerate(scenes)]), table
 
@@ -344,28 +368,40 @@ class Language(Encoder):
             h[scene["words"].cuda() == scene["image word"]] = rounded(scene["vectors"].cuda().double() * 2**16)
             c, s = self.rotation(scene["places"])
             x.append(h.cpu()), cos.append(c), sin.append(s)
-        groups = [range(first, min(first + TOGETHER, len(scenes))) for first in range(0, len(scenes), TOGETHER)]
+        x = self.forward(x, cos, sin)
+        result = []
+        for h, scene in zip(x, scenes, strict=True):
+            h = self.rmsnorm(h[slice(*scene["predicted"])].cuda(), "norm.weight")
+            result.append(self.logits(h).log_softmax(-1))
+        return result
+
+    def forward(self, x: list, cos: list, sin: list, memories: list | None = None, together: int = TOGETHER, quiet: bool = False) -> list:
+        """All layers, for each scene its x (S16.16, positions, 2,560) and the cos and sin of its places; returns x after the last
+        layer. `memories`: for each scene a dict that keeps, layer by layer, what the next positions need (K and V of the normal
+        layers; the history of the convolution and the tables of the state unit of the linear ones), and starts from what it holds,
+        so that a scene can go on one word at a time as on the board."""
+        x = list(x)
+        groups = [range(first, min(first + together, len(x))) for first in range(0, len(x), together)]
         for i in range(self.layers):
             self.load(i)
             for group in groups:
                 lengths = [len(x[j]) for j in group]
                 ranges = [slice(sum(lengths[:n]), sum(lengths[:n + 1])) for n in range(len(lengths))]
                 h = torch.cat([x[j] for j in group]).cuda()
+                kept = None if memories is None else [memories[j] for j in group]
                 if f"layers.{i}.linear_attn.A_log" in self.original:
-                    h = self.linear_layer(i, h, ranges)
+                    h = self.linear_layer(i, h, ranges, kept)
                 else:
-                    h = self.attention_layer(i, h, torch.cat([cos[j] for j in group]), torch.cat([sin[j] for j in group]), ranges)
+                    h = self.attention_layer(i, h, torch.cat([cos[j] for j in group]), torch.cat([sin[j] for j in group]), ranges, kept)
                 h = self.mlp(i, h).cpu()
                 for j, span in zip(group, ranges, strict=True):
                     x[j] = h[span]
-            print(f"layer {i}", end=" ", flush=True)
-        print()
+            if not quiet:
+                print(f"layer {i}", end=" ", flush=True)
+        if not quiet:
+            print()
         self.matrices.clear()
-        result = []
-        for h, scene in zip(x, scenes, strict=True):
-            h = self.rmsnorm(h[slice(*scene["predicted"])].cuda(), "norm.weight")
-            result.append(self.logits(h).log_softmax(-1))
-        return result
+        return x
 
     def mlp(self, i: int, x: torch.Tensor) -> torch.Tensor:
         name = f"layers.{i}."

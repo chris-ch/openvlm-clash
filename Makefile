@@ -36,7 +36,7 @@ SET := trial
 unexport VIRTUAL_ENV
 
 .DEFAULT_GOAL := help
-.PHONY: help setup setup-tests setup-4b setup-qwen35 describe compare scenes rows chip-model chip-describe chip-scenes chip-causes chip-compare \
+.PHONY: help setup setup-tests setup-4b setup-qwen35 describe compare scenes rows chip-model chip-describe chip-scenes chip-causes chip-compare chip35-together \
         chip35-model chip35-language chip35-language-memory chip35-scenes chip35-state chip35-inputs chip35-encoder chip35-encoder-scenes chip35-encoder-integers hardware-test hardware-test-language hardware-simulator hardware-simulate hardware-picture hardware-chip-simulator hardware-chip-picture hardware-board-simulator host-test board-check board-memory describe-board hardware-size hardware-paths bitstream bitstream-again hardware-parts hardware-vectors
 
 help: ## List the targets
@@ -117,6 +117,9 @@ chip35-encoder-scenes: ## Describe the 50 general scenes with that encoder (ARGS
 
 chip35-encoder-integers: ## Check the encoder in the integers of the planned hardware (after chip35-encoder; ARGS=--steps for the single steps)
 	$(OFFLINE) $(PYTHON) python/encoder.py --model data/qwen3.5-4b --encoder $(ENCODER35) --weights $(CHIP35) $(ARGS)
+
+chip35-together: ## Both halves in integers on the 50 scenes: the distance, then a description of each, word after word as on the board (after chip35-language; ARGS="--scenes 1" for a quick check, ARGS=--no-distance)
+	PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True $(OFFLINE) $(PYTHON) python/descriptions.py --model data/qwen3.5-4b --weights $(CHIP35) --encoder $(ENCODER35) $(ARGS)
 
 hardware-vectors: ## Write the test vectors for the hardware, from the integers in python/state.py, python/encoder.py and python/language.py
 	$(PYTHON) python/state_vectors.py

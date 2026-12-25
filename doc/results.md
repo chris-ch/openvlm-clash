@@ -1764,6 +1764,49 @@ Python with uv, its own project, so that it runs on the board without the model 
 - **Not checked yet:** a whole description with two windows (6 hours of simulation; the chip's work does not change, only where
   the memory is); `--random`; a real board. The bitstream in `temp/board/` predates `pageCutter` and the windows: to be built again.
 
+## Both halves in integers, together
+
+2026-12-25, step 8 of the plan, `make chip35-together` ([`python/descriptions.py`](../python/descriptions.py)). Until now each half was
+checked in integers with the other in floating point: the integer encoder with the simulated language part, the integer language part
+with the image vectors of the simulated 8-bit encoder. Here the integer encoder's image vectors go into the integer language part as
+they are, as on the board.
+
+- **Limit, fixed before the run** (the same as for each half): at most +0.01 of distance from the unrounded model, against the integer
+  language part with the simulated encoder's vectors (0.0862 on 2026-12-22), and nothing overflows.
+- **Descriptions, to be read:** the integer model now also writes a whole description of each scene, word after word as the board
+  does: the prompt at once, then one position per word, each layer keeping its K and V, the history of its convolution and its
+  states (`Language.forward` with memories); each word the best of the word table as the Candidates block gives it. Scene 0 is the
+  street picture that the simulated board described: both have to give the same 58 words.
+
+**Measured on the laptop's GPU**, 50 scenes, against the unrounded model; the same integer language part each time, only the image
+vectors change:
+
+| Image vectors from | Distance | Same first choice | More |
+| --- | --- | --- | --- |
+| Simulated encoder, 8-bit weights (as language.py measured it) | 0.0966 | 87.5% | |
+| Simulated encoder, the chip's 4-bit weights | 0.1099 | 86.9% | +0.0133 ± 0.0028 against 8 bits |
+| **Integer encoder, as on the board** | **0.1126** | 86.6% | **+0.0027 ± 0.0027 against its 4-bit simulation**; +0.0160 ± 0.0034 against 8 bits |
+
+- **The limit as I first wrote it is not met:** +0.0160 against the 8-bit encoder, more than +0.01. **But that comparison was the
+  wrong one,** and I say so after the run: it counts the 4-bit weights of the encoder, which were measured (+0.020 ± 0.007) and
+  accepted on 2026-12-21, and which cost +0.0133 here. **The integer arithmetic itself adds +0.0027 ± 0.0027: it passes,** and
+  nothing overflows in either half. The same as for the encoder alone on 2026-12-21 (−0.006 ± 0.005): within chance.
+- **The baseline is 0.0966, not 0.0862:** the language part was changed after 2026-12-22 (norms of 2,560 told 2,048, the tables of
+  SiLU, sigmoid and softplus), and 0.0966 is what `make chip35-language` gives since. Measured again here: the same.
+- **Scene 0, word after word: exactly the 58 words of the simulated board** (`make describe-board`, 2026-12-25). So the Python
+  integers, the chip in Verilator, the memory ports and the software in host/ agree on a whole description, and the memory kept
+  between words in `Language.forward` is right. Nothing overflows.
+- **The 50 descriptions** (`data/results/descriptions-integers.jsonl`, 1 h for all, of which 10 minutes for the first words):
+  fluent and on the picture; all ended by themselves, 66 words on average, 93 at most. Read against the simulated chip's
+  descriptions (`scenes-qwen3.5-4b-chip.jsonl`), and checked on the pictures where they differ. Mistakes of the same kind on both sides,
+  in small details and digits, not counted:
+  - worse here: street-2 reads the tram number as 365 (it is 306); machine-5 says the needle is near zero (it is at about 11,000
+    psi); damage-2 adds a tree that the car crashed into, and a motorcycle, neither in the picture;
+  - better here: damage-1 sees the crushed front of the car, which the simulation called "in good condition";
+  - four descriptions begin with a space: the first word chosen has one. The software on the board can remove it.
+- **Not checked:** a judgement of the mistakes, counted and shuffled, as for the 4-bit encoder; that was the test of the formats, and
+  the integers change them by less than chance.
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**

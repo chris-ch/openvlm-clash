@@ -131,7 +131,8 @@ class Encoder(Integer):
 
     def attend_all(self, q, k, v, causal: bool = False) -> torch.Tensor:
         """Every patch looks at every patch. Returns positions, heads, 64 in S16.16. Heads of 256 work too. `causal`: each position
-        looks only at itself and the ones before, as in the language part."""
+        looks only at itself and the ones before, as in the language part; there may then be more keys than queries, the
+        queries being the last positions."""
         root = {64: 3, 256: 4}[q[0].shape[-1]]
         (q, qm, qe), (k, km, ke), (v, vm, ve) = ([part.transpose(0, 1).double() for part in x] for x in (q, k, v))
         # Scales in integers and shifts: 2.0 ** tensor on the GPU is not always an exact power of two, and a half would then
@@ -139,7 +140,8 @@ class Encoder(Integer):
         dots = (q.float() @ k.float().mT).long()  # below 2^20
         scores = shift(dots * qm.long() * km.long().mT, (qe + 16 + root).long() + ke.long().mT)  # S16.16, product below 2^47
         scores = saturate(scores, 32, self.saturated, "score")
-        hidden = torch.ones(scores.shape[-2:], dtype=torch.bool, device=scores.device).triu(1) if causal else None
+        n, m = scores.shape[-2:]
+        hidden = torch.ones(n, m, dtype=torch.bool, device=scores.device).triu(1 + m - n) if causal else None
         distance = (scores.masked_fill(hidden, -2**40) if causal else scores).amax(-1, keepdim=True) - scores
         e = self.exp_table[distance.clamp(0, len(self.exp_table) - 1).int()]
         if causal:

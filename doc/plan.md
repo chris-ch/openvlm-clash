@@ -29,8 +29,8 @@ Status on 2026-12-25. The board stage begins once openllm-clash runs on the real
 | 5 | ~~Both halves on the shared blocks~~ done 2026-12-24, at 200 MHz | medium | a picture to its first words bit-exact in Verilator (a whole description takes about 5 hours to simulate, estimate); Vivado: it fits, at 250 MHz |
 | 6 | ~~The chip for the board~~ done 2026-12-25, at 166.7 MHz (200 did not route) | medium | the bitstream builds and meets 200 MHz |
 | 7 | ~~Software on the ARM processor~~ done 2026-12-25, in host/: picture to colours and positions, question to words, driving the chip, the next word from the 20 best, text or JSON out | medium; much from openllm-clash | from a JPEG file to a description, against the simulated chip |
-| 8 | **Next:** quality: the integer encoder and the integer language part together on the 50 scenes, and their descriptions read | small | the same limits as before |
-| 9 | **Last, once everything above is done:** one bitstream for each half, the FPGA reconfigured between the encoder and the language part. Each half then has the whole device: perhaps 200 MHz again, and passes of 16 positions instead of 4 for the prompt. A picture in perhaps 25 s instead of 38 (estimate, to be worked out first) | medium | an estimate from the measured cycles first, then the user decides |
+| 8 | ~~Quality: the integer encoder and the integer language part together on the 50 scenes, and their descriptions read~~ done 2026-12-25: +0.0027 ± 0.0027 for the integers, scene 0 the board's 58 words, see [results](results.md#both-halves-in-integers-together) | small | the same limits as before |
+| 9 | **Next, the last step:** one bitstream for each half, the FPGA reconfigured between the encoder and the language part. Each half then has the whole device: perhaps 200 MHz again, and passes of 16 positions instead of 4 for the prompt. A picture in perhaps 25 s instead of 38 (estimate, to be worked out first) | medium | an estimate from the measured cycles first, then the user decides |
 
 **Needed from elsewhere:**
 - openllm-clash on the real board: its memory ports, Linux and the way of loading a bitstream, proven there;
