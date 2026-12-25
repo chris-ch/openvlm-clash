@@ -45,6 +45,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-24 | **The chip runs at 200 MHz**, not 250 MHz: a picture in less than 20 s is good enough | Decided by the user. Both halves in one design reach 201 MHz in Vivado (about 18.8 s per picture, estimate); 250 MHz would need fewer and shorter wires across a full device, see [a faster clock](#both-halves-on-one-set-of-blocks) |
 | 2026-12-25 | **The board's chip runs at 166.7 MHz**, about 22.5 s per picture | Decided by the user: about 23 s is fine. With the memory ports the design did not route at 200 MHz with five strategies; using fewer wires (for example the beat from DRAM, which reaches about 20 blocks) would take a day or more, and waits for a real board, see [the chip for the board](#the-chip-for-the-board) |
 | 2026-12-25 | **Reconfiguring the FPGA between the two halves: a last step, after everything planned** | Decided by the user. One bitstream for each half would give each the whole device; loading one should take well under a second (estimate). A picture might go from about 38 s to about 25 s (estimate). The hardware can only do so much; that is fine for now |
+| 2026-12-25 | **Reconfiguring the FPGA: left at the estimate, decided after measuring on the board** | Decided by the user. The estimate gives 37.7 s, 32.4 s or 25.3 s instead of 38.5, depending on the work; the real memory speed of the board decides whether the faster cases gain anything. See [the estimate](#reconfiguring-the-fpga-between-the-two-halves-the-estimate) |
 
 ## Choice of model
 
@@ -1762,7 +1763,12 @@ Python with uv, its own project, so that it runs on the board without the model 
   Python's again, image vectors, words and memory. Encoder 21,486,335 cycles, all 113,549,462 (one window before: 21,502,847 and
   113,566,408; the pieces are cut a little differently), in 403 s.
 - **Not checked yet:** a whole description with two windows (6 hours of simulation; the chip's work does not change, only where
-  the memory is); `--random`; a real board. The bitstream in `temp/board/` predates `pageCutter` and the windows: to be built again.
+  the memory is); `--random`; a real board.
+- **The bitstream built again** (`make bitstream`, 1 h 40 min, of which 1 h 8 min routing against 38 min before), measured by
+  Vivado: 166.665 MHz met, slack +0.035 ns (before +0.041), hold +0.010 ns; 83,993 LUTs (72%, before 86,809: placement varies
+  from run to run, and the cutter and windows are small), 112,693 registers, block RAM, UltraRAM and DSPs unchanged (135.5, 44,
+  823); 4.4 W, Vivado's estimate. The address map reports both windows for all four ports, as the design needs:
+  DDR_LOW 0x0 (2 GB) and DDR_HIGH 0x8_0000_0000 (2 GB). `temp/board/openvlm.bit` is now the board's design with both windows.
 
 ## Both halves in integers, together
 
@@ -1806,6 +1812,52 @@ vectors change:
   - four descriptions begin with a space: the first word chosen has one. The software on the board can remove it.
 - **Not checked:** a judgement of the mistakes, counted and shuffled, as for the 4-bit encoder; that was the test of the formats, and
   the integers change them by less than chance.
+
+## Reconfiguring the FPGA between the two halves: the estimate
+
+2026-12-25, step 9 of the plan. **An estimate, nothing built:** from the cycles measured in simulation and the sizes measured by
+Vivado. The idea: one bitstream for the encoder, one for the language part, the FPGA loaded with the right one before each half,
+so that each half has the whole device.
+
+**Where the 38.5 s of the street picture go** (measured in total on the simulated board, 6,417 million cycles; split with the
+chip's picture run of 2026-12-24 and the memory ports' +6% and +11% of `make board-check`, so the parts are estimates):
+
+| Part | Passes | Cycles | At 166.7 MHz |
+| --- | --- | --- | --- |
+| Encoder | 1 | about 1,080 million | 6.5 s |
+| Prompt, 287 positions, 4 per pass | 72 | about 2,870 million (40 million per pass) | 17.2 s |
+| Answer, 58 words, 1 per pass | 58 | about 2,450 million (42 million per pass) | 14.7 s |
+
+- **The language part waits for its weights:** a pass reads all 1.955 GB (30.5 million beats of 64 bytes), and the four memory
+  ports bring one beat per cycle. So a pass costs the same for 1 or 4 positions, and only two things make it shorter: a faster
+  clock (more beats per second), or more positions per pass (fewer passes).
+- **What reconfiguring frees, and what it does not:** the four large blocks are already shared by both halves. A language-only
+  bitstream drops only the encoder's sequencer and its stores: measured alone, the language part takes 58% of the LUTs, 75% of the
+  block RAM and 65% of the DSPs, against 74%, 94% and 66% for the board. Room, but not a second chip.
+
+**Three cases** (estimates; times per picture of 58 words, like the street picture):
+
+| | Encoder | Prompt | Answer | Reconfiguring | **Total** |
+| --- | --- | --- | --- | --- | --- |
+| Today, one bitstream at 166.7 MHz | 6.5 s | 17.2 s | 14.7 s | | **38.5 s** (measured) |
+| A. Two bitstreams, the encoder at 200 MHz, the language part still 166.7 | 5.4 s | 17.2 s | 14.7 s | about 0.4 s | **about 37.7 s** |
+| B. As A, and the language part at 200 MHz too | 5.4 s | 14.3 s | 12.3 s | about 0.4 s | **about 32.4 s** |
+| C. As B, and 8 positions per pass of the prompt | 5.4 s | 7.2 s | 12.3 s | about 0.4 s | **about 25.3 s** |
+
+- **Only 166.7 and 200 MHz exist** between 143 and 250 (the processor's clock divided by a whole number). The encoder alone
+  placed at 253 MHz, so 200 is likely for it. The language part alone placed at only 180 MHz (its short convolution): **case B
+  needs that path made faster first**, then less full a device should help routing at 200 (not tried).
+- **Reconfiguring costs time twice per picture:** a bitstream is 7.8 MB (measured: `temp/board/openvlm.bit`), which Linux loads in
+  perhaps 0.1 to 0.2 s each time (estimate, to be measured on the board). With several pictures at once it
+  could be twice per group instead.
+- **The words of the answer barely change:** one pass per word, by decision, because guessing stays in software. Only the clock
+  helps them, and at 200 MHz the memory has to deliver 12.8 GB/s; the board's DDR4 gives 19.2 GB/s at most, shared with the ARM
+  processor, and nobody has measured what is really left.
+- **Case C is a large step of hardware:** twice the engine's multipliers (about +12,000 LUTs and +276 DSPs, to 87% of them) and
+  twice its memories for the positions of a pass, which do not fit into the block RAM (108.5 + 58 of 144 tiles) and would have to
+  move to UltraRAM (20 free); attention and the state unit for 8 positions too. Its 7.2 s assume a pass of 8 positions still costs 40 million cycles,
+  because the weights dominate. 16 positions do not fit at all.
+- **What decides:** the real memory speed on the board. If the memory cannot deliver 12.8 GB/s, B and C lose most of their gain.
 
 ## Which device could analyse any image?
 

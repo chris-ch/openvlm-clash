@@ -71,15 +71,16 @@ each word of the answer, and choose the next word in software.
 
 ## Built
 
-`make bitstream` (asking for 167 MHz) writes `temp/board/openvlm.bit` and `openvlm.xsa` (about 1 h 15 min). Measured by Vivado, 2026-12-25:
+`make bitstream` (asking for 167 MHz) writes `temp/board/openvlm.bit` and `openvlm.xsa` (about 1 h 40 min). Measured by Vivado,
+2026-12-25, with the two windows of memory (register version 2):
 
 | | |
 | --- | --- |
-| Clock | 166.665 MHz, slack +0.041 ns, hold +0.010 ns, no path fails |
-| LUTs | 86,809 (74%) |
-| Registers | 112,500 (48%) |
+| Clock | 166.665 MHz, slack +0.035 ns, hold +0.010 ns, no path fails |
+| LUTs | 83,993 (72%) |
+| Registers | 112,693 (48%) |
 | Block RAM, UltraRAM, DSPs | 135.5 (94%), 44 (69%), 823 (66%) |
-| Power | 4.6 W, Vivado's estimate without real activity |
+| Power | 4.4 W, Vivado's estimate without real activity |
 
 - **Not 200 MHz:** with the memory ports, the design did not route at 200 MHz with any of five strategies: too many wires
   for the device ([results](results.md#the-chip-for-the-board)).
