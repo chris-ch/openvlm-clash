@@ -26,6 +26,8 @@ TILES    := 1
 
 # For `make hardware-size`: clocks to try, at the same time.
 MHZ := 300 250
+# One clock for the targets that take one: MHZ when given on the command line, else the default given here.
+clock = $(if $(filter file,$(origin MHZ)),$(1),$(MHZ))
 
 # For `make compare`: trial (to tune the questions) or test (the images that count).
 SET := trial
@@ -35,7 +37,7 @@ unexport VIRTUAL_ENV
 
 .DEFAULT_GOAL := help
 .PHONY: help setup setup-tests setup-4b setup-qwen35 describe compare scenes rows chip-model chip-describe chip-scenes chip-causes chip-compare \
-        chip35-model chip35-language chip35-language-memory chip35-scenes chip35-state chip35-inputs chip35-encoder chip35-encoder-scenes chip35-encoder-integers hardware-test hardware-test-language hardware-simulator hardware-simulate hardware-picture hardware-chip-simulator hardware-chip-picture hardware-size hardware-paths hardware-parts hardware-vectors
+        chip35-model chip35-language chip35-language-memory chip35-scenes chip35-state chip35-inputs chip35-encoder chip35-encoder-scenes chip35-encoder-integers hardware-test hardware-test-language hardware-simulator hardware-simulate hardware-picture hardware-chip-simulator hardware-chip-picture hardware-size hardware-paths bitstream bitstream-again hardware-parts hardware-vectors
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' Makefile
@@ -173,10 +175,32 @@ hardware-size: ## Size and speed of one block on the KR260, needs Vivado (UNIT=s
 
 hardware-paths: ## Size of one block, and all its paths that are too slow, grouped by signal (UNIT as for hardware-size, MHZ=250; one or two hours for the chip)
 	tools/container.sh ./synth.sh $(UNIT)
-	mkdir -p temp/reports/$(UNIT)-$(or $(MHZ),250)-paths
-	cd temp/reports/$(UNIT)-$(or $(MHZ),250)-paths && vivado -mode batch -nojournal -log vivado.log -source ../../../tools/synth-paths.tcl \
-	  -tclargs "$$(realpath "$$(dirname "$$(find ../../verilog/$(UNIT) -name $(UNIT).v | head -1)")")" $(UNIT) "$$PWD" $(or $(MHZ),250) > /dev/null
-	grep -E '^(RESULT|PATHS)' temp/reports/$(UNIT)-$(or $(MHZ),250)-paths/vivado.log | head -60
+	mkdir -p temp/reports/$(UNIT)-$(call clock,250)-paths
+	cd temp/reports/$(UNIT)-$(call clock,250)-paths && vivado -mode batch -nojournal -log vivado.log -source ../../../tools/synth-paths.tcl \
+	  -tclargs "$$(realpath "$$(dirname "$$(find ../../verilog/$(UNIT) -name $(UNIT).v | head -1)")")" $(UNIT) "$$PWD" $(call clock,250) > /dev/null
+	grep -E '^(RESULT|PATHS)' temp/reports/$(UNIT)-$(call clock,250)-paths/vivado.log | head -60
+
+bitstream: ## The whole design for the KR260 with the processor, to temp/board/openvlm.bit, by tools/board.tcl of openllm-clash (needs Vivado and the KR260 board files; about 1 h 15 min; 166.7 MHz by default, asked as MHZ=167; 200 does not route)
+	tools/container.sh ./synth.sh board
+	mkdir -p temp/board
+	# That script reads one file: the top first, then the blocks that Clash writes beside it.
+	cd "$$(dirname "$$(find temp/verilog/board -name board.v | head -1)")" && cat board.v $$(ls *.v | grep -v '^board.v$$') > $(CURDIR)/temp/board/design.v
+	vivado -mode batch -nojournal -log temp/board/vivado.log -source ../Qwen3-1.7B.clash/tools/board.tcl \
+	  -tclargs board temp/board/design.v temp/board $(call clock,167) > /dev/null || { tail -5 temp/board/vivado.log; exit 1; }
+	cp temp/board/openllm.bit temp/board/openvlm.bit
+	cp temp/board/openllm.xsa temp/board/openvlm.xsa
+	grep '^RESULT' temp/board/vivado.log
+	grep -E '\| (CLB LUTs|CLB Registers|Block RAM Tile|URAM|DSPs) ' temp/board/utilization.rpt
+	! grep -qE '^RESULT complete chip: .*slack -' temp/board/vivado.log || { echo "too slow for this clock: do not use temp/board/openvlm.bit" >&2; exit 1; }
+
+bitstream-again: ## Placing and routing again for the last `make bitstream`, synthesis kept, with other Vivado strategies side by side, the best kept (STRATEGIES="Performance_ExploreWithRemap Congestion_SpreadLogic_low", or strategy:routing; hours)
+	vivado -mode batch -nojournal -log temp/board/vivado.log -source tools/board-again.tcl \
+	  -tclargs temp/board $(or $(STRATEGIES),Performance_ExploreWithRemap Congestion_SpreadLogic_low) > /dev/null || { tail -5 temp/board/vivado.log; exit 1; }
+	cp temp/board/openllm.bit temp/board/openvlm.bit
+	cp temp/board/openllm.xsa temp/board/openvlm.xsa
+	grep '^RESULT' temp/board/vivado.log
+	grep -E '\| (CLB LUTs|CLB Registers|Block RAM Tile|URAM|DSPs) ' temp/board/utilization.rpt
+	! grep -qE '^RESULT complete chip: .*slack -' temp/board/vivado.log || { echo "too slow for this clock: do not use temp/board/openvlm.bit" >&2; exit 1; }
 
 hardware-parts: ## Where the LUTs of one block go, by signal, after synthesis only (about 5 minutes; UNIT as for hardware-size)
 	tools/container.sh ./synth.sh $(UNIT)

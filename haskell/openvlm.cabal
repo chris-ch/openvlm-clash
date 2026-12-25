@@ -59,6 +59,9 @@ library
       OpenVLM.Attention.Unit
       OpenVLM.Attention.ValueSum
       OpenVLM.Blocks
+      OpenVLM.Board
+      OpenVLM.Board.RegisterMap
+      OpenVLM.Board.Registers
       OpenVLM.Chip
       OpenVLM.Converter
       OpenVLM.Encoder.Curves
@@ -91,6 +94,7 @@ test-suite openvlm-test
   main-is: Spec.hs
   other-modules:
       OpenVLM.AttentionSpec
+      OpenVLM.BoardSpec
       OpenVLM.ConverterSpec
       OpenVLM.EncoderSpec
       OpenVLM.EngineSpec
@@ -109,6 +113,7 @@ test-suite openvlm-test
     , containers
     , directory
     , hspec
+    , openllm
     , openvlm
   ghc-options:
     -threaded

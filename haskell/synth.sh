@@ -18,7 +18,8 @@ case ${1:-} in
   language_simulation) top=languageSimulationTop; source=src/OpenVLM/Language/Layers.hs; limit=-fclash-spec-limit=100 ;;
   chip)                top=chipTop;              source=src/OpenVLM/Chip.hs; limit=-fclash-spec-limit=100 ;;
   chip_simulation)     top=chipSimulationTop;    source=src/OpenVLM/Chip.hs; limit=-fclash-spec-limit=100 ;;
-  *) echo "usage: synth.sh state_unit|encoder_vector_unit|matrix_engine|attention|converter|convolution|gates|encoder|encoder_simulation|language|language_simulation|chip|chip_simulation" >&2; exit 1 ;;
+  board)               top=boardTop;             source=src/OpenVLM/Board.hs; limit=-fclash-spec-limit=100 ;;
+  *) echo "usage: synth.sh state_unit|encoder_vector_unit|matrix_engine|attention|converter|convolution|gates|encoder|encoder_simulation|language|language_simulation|chip|chip_simulation|board" >&2; exit 1 ;;
 esac
 OUT=../temp/verilog/$1
 limit=${limit:--fclash-spec-limit=20}  # the default of Clash; the whole encoder needs more

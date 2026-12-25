@@ -43,6 +43,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-22 | **A wide memory of 10 UltraRAMs** for the language part | Agreed with the user. Gate and up of four positions wait side by side; about 44 of 64 UltraRAMs in the shared design (estimate) |
 | 2026-12-24 | **Vivado 2025.2 (build 1114_2157), the free Standard edition,** for every measurement on the FPGA | The free edition supports the XCK26 of the KR260. The user keeps the offline installer as a backup, so later runs can use the same version |
 | 2026-12-24 | **The chip runs at 200 MHz**, not 250 MHz: a picture in less than 20 s is good enough | Decided by the user. Both halves in one design reach 201 MHz in Vivado (about 18.8 s per picture, estimate); 250 MHz would need fewer and shorter wires across a full device, see [a faster clock](#both-halves-on-one-set-of-blocks) |
+| 2026-12-25 | **The board's chip runs at 166.7 MHz**, about 22.5 s per picture | Decided by the user: about 23 s is fine. With the memory ports the design did not route at 200 MHz with five strategies; using fewer wires (for example the beat from DRAM, which reaches about 20 blocks) would take a day or more, and waits for a real board, see [the chip for the board](#the-chip-for-the-board) |
 
 ## Choice of model
 
@@ -1573,6 +1574,80 @@ Measured by Vivado, placed and routed (no board):
   20 s is met; 250 MHz is not pursued further.
 - The margin is thin (25 ps): a different placement, or the ports of the board, may lose it. 200 MHz is the target of the board's
   chip from now on.
+
+## The chip for the board
+
+2026-12-24 and 25, step 6 of the plan. The chip with the four memory ports and the register bus of openllm-clash, used as a
+library (`OpenLLM.Board.MemoryPorts`, `OpenLLM.Board.RegisterBus`), and our own registers (`OpenVLM.Board.Registers`, map in
+`OpenVLM.Board.RegisterMap`, described in [board.md](board.md)). `make bitstream` builds it with openllm-clash's
+`tools/board.tcl`, unchanged: the block design with the ARM processor, then Vivado up to the bitstream.
+
+- **Checked:** `make hardware-test`, 84 of 84 with four new tests of the registers (identification, settings read back, a start
+  taken once, the finished bit and its interrupt, the language part's own start, candidates read and an empty one), no warnings.
+  The registers drive a stand-in for the chip in these tests; the chip with the memory ports together is not simulated yet.
+- **One Verilog file:** that script reads a single file, Clash writes one per block. `make bitstream` now joins them, the top first.
+- **A mistake of mine, the wrong clock:** the first complete run was asked for 300 MHz, not 200, because the `MHZ` of
+  `make hardware-size` (`300 250`) reached `make bitstream`. Stopped after three hours in routing. The Makefile now gives
+  `bitstream` (200) and `hardware-paths` (250) their own default unless `MHZ` is given on the command line.
+
+Measured by Vivado at 200 MHz, `Performance_Explore` (openllm-clash's strategy):
+
+| | Chip alone (routed) | Board, after placing |
+| --- | --- | --- |
+| LUTs | 78,907 (67%) | 87,003 (74%) |
+| Registers | 112,222 (48%) | 113,351 (48%) |
+| Logic tiles (CLBs) used | | 14,541 of 14,640 (99.3%) |
+| Slack after placing | | +0.008 ns |
+
+- **Timing is met after placing, the wires are not:** routing failed after 1 h 54 min, with 2 signals not routed and 1 place used
+  twice. Vivado rated the congestion level 6, where from 5 on it "can reduce routability" ("CLB routing congestion").
+- **A strategy that spreads the logic made it worse** (`Congestion_SpreadLogic_high`, through the new `make bitstream-again`, which
+  keeps the synthesis): 1,323 signals not routed, 898 places used twice.
+- **Where the extra LUTs are** (`make hardware-parts`, after synthesis only): 87,019 for the board, 81,020 for the chip alone.
+  The 6,000 more are mostly in the memory ports (`splitter`, `packer`, `output`, `spare`, a few hundred LUTs each) and in
+  reading the candidates. For comparison, openllm-clash measured its own memory ports and registers at about 1,840 LUTs, with one
+  smaller model. Registers' controls are not the cause: 2,728 sets, 4,470 places for a register unused (2%).
+- **The placing of the first run, the router's mode for crowded logic** (`AlternateCLBRouting`): again 2 signals not routed,
+  1 place used twice, after 1 h 52 min. Three small signals in one crowded spot: a weight constant (`smallConstants`), one bit of
+  the hidden vector's beats (`hiddenBeats`), one register of the vector unit.
+- **Routing only those three again**, everything else kept: done in 7 seconds, but the slack is then −4.799 ns, with 17,058
+  endpoints failing. Under congestion the router had given up on timing everywhere. The worst paths start at the memory ports'
+  register of the arriving beat (`output`) and cross the device on up to 9.45 ns of wire, without logic: detours around the
+  crowded spot. After placing, the same paths met 200 MHz.
+- **No easy room in the small memories:** the chip keeps 7,678 LUTs of memory in logic, mostly buffers of 32 entries of 512 or
+  602 bits (the beats, and the writes with their mask and address). In block RAM or UltraRAM each would take 9 of them.
+- **Two more strategies side by side** (`make bitstream-again`, which now runs several and keeps the best one that routes):
+  `Performance_ExploreWithRemap` and `Congestion_SpreadLogic_low`.
+  - `Congestion_SpreadLogic_low`: slack +0.028 ns after placing, then 9 signals not routed.
+  - `Performance_ExploreWithRemap`: **routed completely**, the first time, but slack −2.489 ns at 200 MHz (about 134 MHz), 7,291
+    endpoints failing. In the worst paths 90 to 95% of the delay is wire (6.3 to 6.8 ns, against 0.4 to 0.7 ns of logic): from
+    a state register of the attention block to its buffers, and from the language sequencer to the addresses of its block RAM.
+    The device is too full for short wires at 200 MHz (99.6% of the logic tiles in use).
+- **Conclusion for now:** with the memory ports, the chip does not route at 200 MHz with any of five strategies.
+- **Decided by the user:** the board's chip at about 165 MHz, about 23 s per picture (estimate), rather than a day or more of
+  design work to use fewer wires (for example the 512-bit beat from DRAM, which reaches about 20 blocks). That work stays for
+  later, when a real board can be measured.
+- **Only some clocks exist:** the processor makes the chip's clock from its IOPLL, about 1,000 MHz, divided by a whole number.
+  Measured in Vivado: asking for 165 or 166 MHz gives 142.86 MHz (÷7), asking for 166.67, 167 or 170 gives 166.665 MHz (÷6), and
+  200 gives 199.998 (÷5). So `make bitstream MHZ=167`, for about 22.5 s per picture (estimate: 3,752 million cycles).
+
+Measured by Vivado, `make bitstream MHZ=167`, openllm-clash's `Performance_Explore`, 2026-12-25 (about 1 h for Vivado):
+
+| | Board, 166.665 MHz |
+| --- | --- |
+| Slack | **+0.041 ns**, hold +0.010 ns, 0 endpoints failing |
+| Slack after placing | +0.515 ns |
+| Routing | 38 min, no overlaps (against 1 h 54 min and a failure at 200 MHz) |
+| LUTs | 86,809 (74%) |
+| Registers | 112,500 (48%) |
+| Logic tiles used | 14,552 (99.4%) |
+| Block RAM, UltraRAM, DSPs | 135.5 (94%), 44 (69%), 823 (66%) |
+| Power | 4.6 W (Vivado's estimate, no real activity) |
+
+- **Step 6 is done at 166.7 MHz**, not 200: `temp/board/openvlm.bit` and `openvlm.xsa`. Worst path: from a state register of the
+  language sequencer through 6 levels into a DSP that computes places.
+- **About 22.5 s per picture** (estimate), within the user's limit of about 23 s.
+- **Not checked:** the chip and the memory ports simulated together; anything on a real board.
 
 ## Which device could analyse any image?
 

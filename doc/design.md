@@ -4,6 +4,11 @@ How the image encoder and the language part of Qwen3.5-4B share one FPGA. **A de
 ([results](results.md#do-the-image-encoder-and-the-language-part-fit-on-the-kr260-together)) and from the integer arithmetic of both halves
 ([encoder.md](encoder.md), [language.md](language.md)). Sizes marked "estimate" are not measured.
 
+> **Built, 2026-12-24:** both sequencers drive one set of blocks (`OpenVLM.Chip`). A picture goes to its first words bit-exact in Verilator,
+> and Vivado places and routes the whole design at 200 MHz with 67% of the LUTs, see [results](results.md#both-halves-on-one-set-of-blocks).
+> With the memory ports of the board it builds as a bitstream at 166.7 MHz, 74% of the LUTs, see [board.md](board.md).
+> The text below is the design as it was planned; the measured figures are in the results.
+
 ## The idea
 
 For each picture, the encoder works first (about 4 s, simulated), then the language part reads the image vectors and the question, and writes

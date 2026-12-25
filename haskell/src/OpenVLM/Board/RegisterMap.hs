@@ -1,0 +1,75 @@
+-- | The addresses and bits of the registers through which the processor drives the chip, for the hardware and for the software.
+-- Addresses are in words of 32 bits; the bus of openllm-clash reaches 1,024 of them (4 KiB). The meaning of each register is in
+-- doc/board.md.
+module OpenVLM.Board.RegisterMap
+  ( Register(..), wordAddress, byteAddress, identification, version
+  , encoderBit, languageBit, busyBit, finishedBit, readErrorBit, writeErrorBit, encoderBusyBit, languageBusyBit
+  , settingCount, candidateCount, candidateStride, validBit
+  ) where
+
+import Clash.Prelude
+import OpenLLM.Board.RegisterBus (WordAddress)
+
+data Register
+  = Identification
+  | Version
+  | Control
+  | Status
+  | Image          -- ^ start of the chip's area of memory, divided by 4,096
+  | Cycles         -- ^ since the last start, while a half works
+  | Beats          -- ^ taken from memory since the last start
+  | Progress       -- ^ the layer of each half, and the group of patches of the encoder
+  | EncoderStart   -- ^ the first of 16 registers: the setting of the encoder, field after field
+  | LanguageStart  -- ^ the first of 16 registers: the setting of the language part, field after field
+  | Candidates     -- ^ the first of two registers for each of the 20 best words: its row, then its value. Then the next position.
+  deriving (Show, Eq, Enum, Bounded)
+
+wordAddress :: Register -> WordAddress
+wordAddress register' = case register' of
+  Identification -> 0
+  Version        -> 1
+  Control        -> 2
+  Status         -> 3
+  Image          -> 4
+  Cycles         -> 5
+  Beats          -> 6
+  Progress       -> 7
+  EncoderStart   -> 16
+  LanguageStart  -> 32
+  Candidates     -> 64  -- 64 for each position, as in openllm-clash
+
+byteAddress :: Register -> Int
+byteAddress = (4 *) . fromIntegral . wordAddress
+
+-- | "OVLM"
+identification :: BitVector 32
+identification = 0x4F564C4D
+
+-- | To be raised whenever existing software would no longer work.
+version :: BitVector 32
+version = 1
+
+-- | Bits of 'Control' and 'Status'. A start sets one bit of 'Control': the encoder's, or the language part's. Writing a 1 to the
+-- finished bit of 'Status' clears it.
+encoderBit, languageBit, busyBit, finishedBit, readErrorBit, writeErrorBit, encoderBusyBit, languageBusyBit :: Int
+encoderBit      = 0
+languageBit     = 1
+busyBit         = 0
+finishedBit     = 1
+readErrorBit    = 2
+writeErrorBit   = 3
+encoderBusyBit  = 4
+languageBusyBit = 5
+
+-- | Registers of each setting.
+settingCount :: Int
+settingCount = 16
+
+-- | For each position, and the distance in bytes to those of the next one.
+candidateCount, candidateStride :: Int
+candidateCount = 20
+candidateStride = 256
+
+-- | Set in the row of a candidate if there is one.
+validBit :: Int
+validBit = 31

@@ -1,0 +1,64 @@
+# The chip for the board
+
+How the processor of the KR260 drives the chip, built 2026-12-24 in `OpenVLM.Board`. **Not run on a board yet.**
+
+```text
+processor --AXI-Lite--> registers --settings, starts--> chip (both halves) --bursts, writes--> memory ports --4 x AXI 128 bits--> DRAM
+    ^                                                                                                                      |
+    '------------------------------------------ interrupt: finished --------------------------------------------------------'
+```
+
+- **From openllm-clash, as a library:** the memory ports (`OpenLLM.Board.MemoryPorts`: a burst is cut into pieces of 16 beats,
+  which go to the four ports in turn; all writes go through port 0), the register bus (`OpenLLM.Board.RegisterBus`), the AXI types,
+  and the block design with the processor (`tools/board.tcl` there, run as it is by `make bitstream`).
+- **Here:** the registers (`OpenVLM.Board.Registers`), their addresses (`OpenVLM.Board.RegisterMap`), and the design that joins
+  them to the chip (`OpenVLM.Board`). The chip's memory types have the same fields as those of openllm-clash.
+
+## Registers
+
+At physical address 0xA000_0000, as in openllm-clash. Every access is 32 bits. Addresses below are in bytes.
+
+| Address | Register | Meaning |
+| --- | --- | --- |
+| 0x000 | Identification | "OVLM" (0x4F564C4D) |
+| 0x004 | Version | 1; raised whenever existing software would no longer work |
+| 0x008 | Control | write bit 0 to start the encoder, bit 1 to start the language part (bit 0 wins if both are set). Ignored while a half works |
+| 0x00C | Status | bit 0 busy, 1 finished (write 1 to clear it), 2 read error, 3 write error, 4 the encoder works, 5 the language part works |
+| 0x010 | Image | start of the chip's area of memory, divided by 4,096. All addresses of the settings count beats of 64 bytes from there |
+| 0x014 | Cycles | since the last start, while the half works |
+| 0x018 | Beats | taken from memory since the last start |
+| 0x01C | Progress | bits 0 to 4: the encoder's layer; 8 to 16: its group of four patches; 24 to 29: the language part's layer |
+| 0x040 | Setting of the encoder | 16 registers, one for each field of `Encoder.Start`, in order: patches, layers, then the 12 addresses |
+| 0x080 | Setting of the language part | 16 registers, one for each field of `Language.Start`, in order: first position, positions, first layer, layers, context, the 10 addresses, rows of the word table |
+| 0x100 | The 20 best words | as in openllm-clash: for position p of the pass and word i, at 0x100 + 256 p + 8 i: its row, with bit 31 set if there is one; then its value (S16.8) |
+
+A setting keeps what was written until it is written again, and can be read back. The interrupt is the finished bit: it rises
+once the half that was started is idle again, and falls at the next start or when software clears it.
+
+**For one picture** (estimate of the order, from the simulations): write both settings, start the encoder, wait for finished;
+start the language part for each pass of up to four positions, read the 20 best words after the last pass of the prompt and after
+each word of the answer, and choose the next word in software.
+
+## Checked
+
+- `make hardware-test`: the registers alone on the bus, with a stand-in for the chip: identification, a setting read back, a start of
+  each half with its setting, the busy and finished bits, a start ignored while a half works, one of the 20 best words.
+- Not checked yet: the whole design with the memory ports in simulation. The memory ports are those that openllm-clash tested.
+
+## Built
+
+`make bitstream` (asking for 167 MHz) writes `temp/board/openvlm.bit` and `openvlm.xsa` (about 1 h 15 min). Measured by Vivado, 2026-12-25:
+
+| | |
+| --- | --- |
+| Clock | 166.665 MHz, slack +0.041 ns, hold +0.010 ns, no path fails |
+| LUTs | 86,809 (74%) |
+| Registers | 112,500 (48%) |
+| Block RAM, UltraRAM, DSPs | 135.5 (94%), 44 (69%), 823 (66%) |
+| Power | 4.6 W, Vivado's estimate without real activity |
+
+- **Not 200 MHz:** with the memory ports, the design did not route at 200 MHz with any of five strategies: too many wires
+  for the device ([results](results.md#the-chip-for-the-board)).
+- **Only some clocks exist:** the processor's clock source, about 1,000 MHz, divided by a whole number: 200, 166.67, 142.86 MHz.
+  Asking for 165 gives 142.86, so ask for 167.
+- **About 22.5 s per picture** (estimate: the 3,752 million simulated cycles of one scene at 166.67 MHz).
