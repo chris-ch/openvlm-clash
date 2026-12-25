@@ -8,6 +8,7 @@ the first beat that is in the lower window.
 """
 import mmap
 import os
+import re
 import subprocess
 import time
 from dataclasses import dataclass
@@ -29,7 +30,7 @@ LANGUAGE = ("first", "count", "first_layer", "layers", "context", "weights", "hi
             "value_scales", "states", "history", "words", "word_count")
 REGISTER_ADDRESS = 0xA000_0000  # as in openllm-clash's block design
 UPPER = 0x8_0000_0000  # the board's upper window of 2 GB, all of it for the weights of the language layers
-LOWER = 0x5800_0000    # the last 640 MB of the lower window, for everything else: Linux has to stay below it
+LOWER = 0x5800_0000    # the last 640 MB of the lower window, for everything else: Linux stays below it (mem=1408M, host/setup.sh)
 WINDOW = 2**31
 PATIENCE = 120  # seconds for one run of a half on the board
 PART = 2**22  # bytes copied at once into the board's memory
@@ -84,6 +85,21 @@ class Places:
             found.append((physical, offset, length))
             offset += length
         return found
+
+
+def require_free_memory(places: Places, path: str = "/proc/iomem") -> None:
+    """Stops if Linux uses any of the memory that the chip will overwrite: then the kernel's option mem=1408M is missing
+    (host/setup.sh). /proc/iomem shows the addresses only to root."""
+    with open(path) as file:
+        found = re.findall(r"^\s*([0-9a-f]+)-([0-9a-f]+) : System RAM$", file.read(), re.MULTILINE)
+    used = [(int(first, 16), int(last, 16)) for first, last in found]
+    if not any(last for _, last in used):
+        raise ChipError("cannot see which memory Linux uses: run as root")
+    for start, bytes_ in places.windows():
+        for first, last in used:
+            if first < start + bytes_ and last >= start:
+                raise ChipError(f"Linux uses the memory from {first:#x} to {last:#x}, which the chip needs: run host/setup.sh "
+                                "(make board-setup) and restart the board")
 
 
 class SimulatedBoard:
@@ -148,8 +164,9 @@ class SimulatedBoard:
 class Board:
     """The registers and the memory of the real board, through /dev/mem. Needs root, and memory that Linux leaves alone."""
 
-    def __init__(self, places: Places, path: str = "/dev/mem", registers: int = REGISTER_ADDRESS) -> None:
+    def __init__(self, places: Places, path: str = "/dev/mem", registers: int = REGISTER_ADDRESS, iomem: str = "/proc/iomem") -> None:
         import ctypes
+        require_free_memory(places, iomem)
         self.places = places
         file = os.open(path, os.O_RDWR | os.O_SYNC)
         try:

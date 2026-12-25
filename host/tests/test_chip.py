@@ -3,7 +3,7 @@ import re
 import pytest
 
 from chip import (CANDIDATE_STRIDE, CANDIDATES, CONTROL, ENCODER, IDENTIFICATION, LANGUAGE, REGISTERS, ROOT, STATUS, VALID, VERSION,
-                  Candidate, Chip, ChipError, Places)
+                  Candidate, Chip, ChipError, LOWER, Places, require_free_memory)
 
 MAP = (ROOT / "haskell" / "src" / "OpenVLM" / "Board" / "RegisterMap.hs").read_text()
 NAMES = dict(identification="Identification", version="Version", control="Control", status="Status", image="Image", cycles="Cycles",
@@ -92,3 +92,17 @@ def test_the_weights_are_in_the_upper_window_and_the_rest_in_the_lower():
         places.pieces(2999, 128)
     with pytest.raises(ChipError):
         Places(1000, 2**26)  # 4 GB do not fit into the lower window
+
+
+def iomem(tmp_path, *regions):
+    path = tmp_path / "iomem"
+    path.write_text("".join(f"{first:08x}-{last:08x} : System RAM\n  00200000-01ffffff : Kernel code\n" for first, last in regions))
+    return str(path)
+
+
+def test_the_board_stops_if_linux_uses_the_chips_memory(tmp_path):
+    places = Places(30_542_912, 30_542_912 + 9_000_000)  # the weights, then about 0.58 GB
+    require_free_memory(places, iomem(tmp_path, (0, LOWER - 1)))  # mem=1408M
+    for regions in ([(0, 0x7FEF_FFFF)], [(0, LOWER - 1), (0x8_0000_0000, 0x8_7FFF_FFFF)], [(0, 0), (0, 0)]):
+        with pytest.raises(ChipError):
+            require_free_memory(places, iomem(tmp_path, *regions))

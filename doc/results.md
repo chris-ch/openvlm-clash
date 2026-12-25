@@ -1859,6 +1859,23 @@ chip's picture run of 2026-12-24 and the memory ports' +6% and +11% of `make boa
   because the weights dominate. 16 positions do not fit at all.
 - **What decides:** the real memory speed on the board. If the memory cannot deliver 12.8 GB/s, B and C lose most of their gain.
 
+## Keeping Linux out of the chip's memory
+
+2026-12-25. Asked by the user. **Not tried on a board.**
+
+- **The kernel option `mem=1408M`**, as openllm-clash does with `mem=2047M`: Linux uses the memory from the lowest address up to
+  1,408 MB, which is exactly 0x5800_0000, where the chip's lower part starts; everything above, in both windows, stays free.
+  One line in `/etc/default/flash-kernel` instead of a changed device tree. 1.4 GB is left to Linux: enough for Ubuntu Server and
+  host/ (estimate), not for a desktop.
+- **`make board-setup` / `make board-undo`** (`host/setup.sh`): adds or removes the option, runs `flash-kernel` and checks that the
+  option reached the boot script; refuses another `mem=` (for instance openllm-clash's) without changing anything.
+- **A safety check:** `Board` reads `/proc/iomem` and stops before touching memory that Linux uses.
+- **Checked:** `make host-test`, 21 of 21: the script on copies of the settings with a stand-in for `flash-kernel` (added once,
+  taken away, two refusals), and the check on made-up `/proc/iomem` files (the limit active; all of the lower window; the upper
+  window in use; addresses hidden without root).
+- **Unknown until the board:** whether Ubuntu for the Kria boards reserves memory above 1,408 MB for itself (for instance for its
+  graphics), which would make the board complain at start.
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**

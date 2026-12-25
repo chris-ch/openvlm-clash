@@ -36,7 +36,7 @@ SET := trial
 unexport VIRTUAL_ENV
 
 .DEFAULT_GOAL := help
-.PHONY: help setup setup-tests setup-4b setup-qwen35 describe compare scenes rows chip-model chip-describe chip-scenes chip-causes chip-compare chip35-together \
+.PHONY: help setup setup-tests setup-4b setup-qwen35 describe compare scenes rows chip-model chip-describe chip-scenes chip-causes chip-compare chip35-together board-setup board-undo \
         chip35-model chip35-language chip35-language-memory chip35-scenes chip35-state chip35-inputs chip35-encoder chip35-encoder-scenes chip35-encoder-integers hardware-test hardware-test-language hardware-simulator hardware-simulate hardware-picture hardware-chip-simulator hardware-chip-picture hardware-board-simulator host-test board-check board-memory describe-board hardware-size hardware-paths bitstream bitstream-again hardware-parts hardware-vectors
 
 help: ## List the targets
@@ -181,6 +181,12 @@ board-memory: ## The memory of the board before the first picture, for host/: th
 
 describe-board: ## A picture to its description by the software of host/, on the simulated board (after board-memory and hardware-board-simulator; IMAGE=, ARGS=--json; many hours)
 	$(HOST) python host/describe.py $(IMAGE) $(ARGS)
+
+board-setup: ## On the board, once: keep Linux below 0x5800_0000 with the kernel option mem=1408M, then restart the board (needs root; not tried on a board yet)
+	sudo host/setup.sh
+
+board-undo: ## On the board: give Linux all its memory back, then restart the board
+	sudo host/setup.sh --undo
 
 host-test: ## Tests of the software on the ARM processor (host/), without hardware
 	$(HOST) --group dev pytest -q host/tests
