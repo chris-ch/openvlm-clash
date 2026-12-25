@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from chip import BEAT, ENCODER, LANGUAGE, Board, Chip, ChipError, SimulatedBoard
+from chip import BEAT, ENCODER, LANGUAGE, Board, Chip, ChipError, Places, SimulatedBoard
 from memory import ANGLE_BEATS, X_BEATS, Words, angles, beats, empty_states, layout
 from picture import colours, loaded
 from prompt import Text
@@ -93,7 +93,8 @@ def main() -> None:
     parser.add_argument("--board", action="store_true", help="the real board instead of the simulation")
     arguments = parser.parse_args()
     fields = layout(arguments.memory / "layout.txt")
-    board = Board(BEAT * fields["total"]) if arguments.board else SimulatedBoard(BEAT * fields["total"])
+    places = Places.of(fields)
+    board = Board(places) if arguments.board else SimulatedBoard(places)
     began = time.monotonic()
     try:
         describer = Describer(board, arguments.memory, Text())

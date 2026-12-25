@@ -29,15 +29,17 @@ Status on 2026-12-25. The board stage begins once openllm-clash runs on the real
 | 5 | ~~Both halves on the shared blocks~~ done 2026-12-24, at 200 MHz | medium | a picture to its first words bit-exact in Verilator (a whole description takes about 5 hours to simulate, estimate); Vivado: it fits, at 250 MHz |
 | 6 | ~~The chip for the board~~ done 2026-12-25, at 166.7 MHz (200 did not route) | medium | the bitstream builds and meets 200 MHz |
 | 7 | ~~Software on the ARM processor~~ done 2026-12-25, in host/: picture to colours and positions, question to words, driving the chip, the next word from the 20 best, text or JSON out | medium; much from openllm-clash | from a JPEG file to a description, against the simulated chip |
-| 8 | **Next: quality:** the integer encoder and the integer language part together on the 50 scenes, and their descriptions read | small | the same limits as before |
+| 8 | **Next:** quality: the integer encoder and the integer language part together on the 50 scenes, and their descriptions read | small | the same limits as before |
+| 9 | **Last, once everything above is done:** one bitstream for each half, the FPGA reconfigured between the encoder and the language part. Each half then has the whole device: perhaps 200 MHz again, and passes of 16 positions instead of 4 for the prompt. A picture in perhaps 25 s instead of 38 (estimate, to be worked out first) | medium | an estimate from the measured cycles first, then the user decides |
 
 **Needed from elsewhere:**
 - openllm-clash on the real board: its memory ports, Linux and the way of loading a bitstream, proven there;
-- Linux kept to about 0.5 GB of the lower 2 GB, because both halves need about 2.5 GB (measured: the memory image of `make board-memory`).
+- Linux kept below 0x5800_0000 (about 1.4 GB), because the chip's memory takes the upper window and the last 640 MB of the lower one.
 
 **The largest risks before the board:**
-- **the memory is two windows of 2 GB, not one:** the language part alone needs about 2.3 GB, so the chip has to reach both, which
-  the memory ports of openllm-clash cannot today. To decide with the user, see [results](results.md#the-memory-of-the-board-is-two-windows-not-one);
+- ~~the memory is two windows of 2 GB, not one~~ solved 2026-12-25 in our board: the weights in the upper window, the rest in the
+  lower one from 0x5800_0000, checked bit-exact on the simulated board ([results](results.md#the-two-windows-of-memory-in-our-board));
+  the bitstream has to be built again;
 - the memory of the board, above: openllm-clash sends all writes through one of its four ports, and both halves write more than its model.
 
 **Then on the board:** measure the time per picture and the real delays of the memory; set the period (target to decide: 1 minute, or 2);

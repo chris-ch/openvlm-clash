@@ -44,6 +44,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-24 | **Vivado 2025.2 (build 1114_2157), the free Standard edition,** for every measurement on the FPGA | The free edition supports the XCK26 of the KR260. The user keeps the offline installer as a backup, so later runs can use the same version |
 | 2026-12-24 | **The chip runs at 200 MHz**, not 250 MHz: a picture in less than 20 s is good enough | Decided by the user. Both halves in one design reach 201 MHz in Vivado (about 18.8 s per picture, estimate); 250 MHz would need fewer and shorter wires across a full device, see [a faster clock](#both-halves-on-one-set-of-blocks) |
 | 2026-12-25 | **The board's chip runs at 166.7 MHz**, about 22.5 s per picture | Decided by the user: about 23 s is fine. With the memory ports the design did not route at 200 MHz with five strategies; using fewer wires (for example the beat from DRAM, which reaches about 20 blocks) would take a day or more, and waits for a real board, see [the chip for the board](#the-chip-for-the-board) |
+| 2026-12-25 | **Reconfiguring the FPGA between the two halves: a last step, after everything planned** | Decided by the user. One bitstream for each half would give each the whole device; loading one should take well under a second (estimate). A picture might go from about 38 s to about 25 s (estimate). The hardware can only do so much; that is fine for now |
 
 ## Choice of model
 
@@ -1736,6 +1737,32 @@ Python with uv, its own project, so that it runs on the board without the model 
 - **A mistake of mine:** Clash, Verilator and `board_memory.py` run side by side took more than the 30 GB of the PC and stopped
   VS Code. `board_memory.py` loaded the whole model in float32 (16 GB) and joined 2.5 GB in memory; it now loads only the image
   encoder and writes the file in two parts. Heavy jobs run one after the other from now on.
+
+## The two windows of memory, in our board
+
+2026-12-25, solved here and not in openllm-clash, whose memory ports are used as they are (see
+[the problem](#the-memory-of-the-board-is-two-windows-not-one)).
+
+- **The way out chosen:** the chip still counts beats from 0 to the end of the memory image. In front of openllm-clash's memory
+  ports, `windows` (in `OpenVLM.Board`) sends a piece of a burst below the Window register to the upper window (its page base
+  from the new Upper register) and the rest to the lower window, moved down by Window beats (page base from Image). The language
+  layers' weights, which come first in the image (1.955 GB, 30,542,912 beats, measured from `make board-memory`), fill the upper
+  window. Everything else (about 0.59 GB) goes to the lower window at 0x5800_0000 (640 MB of room). Linux has to stay below it.
+- **Bursts never cross the border:** `pageCutter` also cuts there. Writes go to the lower window only (the weights are never
+  written); a write offered while a weights read is offered waits one turn, because openllm-clash's ports take one page base at a time.
+- **Registers:** Window at 0x020, Upper at 0x024, Version 2. `host/chip.py` has `Places`, the same mapping in software, for loading,
+  saving and writing memory on the board (two `mmap`s of /dev/mem) and in the simulator (two windows, physical addresses).
+- **The simulator found a second mistake at cycle 78:** in the small case the border is beat 966,669, not a multiple of 64, so
+  the lower window's pages did not line up with the chip's: a piece crossed a physical page. Fixed in `pageCutter` (pages in the
+  lower window count from its start), with a test. The real memory image's border is a multiple of 64, but the chip no longer
+  depends on that.
+- **Checked:** `make hardware-test` 91 of 91, no warnings (new: a burst cut at the border, a page of the lower window, the three
+  cases of `windows`, the registers read back); `make host-test` 16 of 16 (new: `Places`).
+- **Measured, `make board-check`, two windows (upper at 0x8_0000_0000, lower at 0x5800_0000):** the small picture case is the same as
+  Python's again, image vectors, words and memory. Encoder 21,486,335 cycles, all 113,549,462 (one window before: 21,502,847 and
+  113,566,408; the pieces are cut a little differently), in 403 s.
+- **Not checked yet:** a whole description with two windows (6 hours of simulation; the chip's work does not change, only where
+  the memory is); `--random`; a real board. The bitstream in `temp/board/` predates `pageCutter` and the windows: to be built again.
 
 ## Which device could analyse any image?
 

@@ -3,11 +3,11 @@ import re
 import pytest
 
 from chip import (CANDIDATE_STRIDE, CANDIDATES, CONTROL, ENCODER, IDENTIFICATION, LANGUAGE, REGISTERS, ROOT, STATUS, VALID, VERSION,
-                  Candidate, Chip, ChipError)
+                  Candidate, Chip, ChipError, Places)
 
 MAP = (ROOT / "haskell" / "src" / "OpenVLM" / "Board" / "RegisterMap.hs").read_text()
 NAMES = dict(identification="Identification", version="Version", control="Control", status="Status", image="Image", cycles="Cycles",
-             beats="Beats", progress="Progress", encoder="EncoderStart", language="LanguageStart", candidates="Candidates")
+             beats="Beats", progress="Progress", window="Window", upper="Upper", encoder="EncoderStart", language="LanguageStart", candidates="Candidates")
 
 
 def haskell(name: str) -> int:
@@ -36,7 +36,7 @@ class FakeBoard:
     """Registers that answer like the hardware: a start ends at once, with these candidates."""
 
     def __init__(self, candidates=(), status=1 << STATUS["finished"]):
-        self.address, self.values, self.written = 0x8_0000_0000, {}, []
+        self.places, self.values, self.written = Places(1000, 3000), {}, []
         self.values[REGISTERS["identification"]], self.values[REGISTERS["version"]] = IDENTIFICATION, VERSION
         self.status = status
         for lane, word, row, value in candidates:
@@ -57,11 +57,11 @@ class FakeBoard:
 def test_a_pass_writes_its_setting_starts_and_reads_the_best_words():
     board = FakeBoard([(0, 0, 123456, 2000), (0, 1, 7, -5), (1, 0, 9, 1)])
     chip = Chip(board)
-    assert board.written == [(REGISTERS["image"], 0x80_0000)]
+    assert board.written == [(REGISTERS["image"], 0x5_8000), (REGISTERS["upper"], 0x80_0000), (REGISTERS["window"], 1000)]
     setting = {name: i for i, name in enumerate(LANGUAGE)} | {"count": 2, "word_count": 248320}
     lists = chip.think(setting)
-    assert board.written[1:17] == [(REGISTERS["language"] + 4 * i, setting[name]) for i, name in enumerate(LANGUAGE)]
-    assert board.written[17:] == [(REGISTERS["control"], 2), (REGISTERS["status"], 2)]
+    assert board.written[3:19] == [(REGISTERS["language"] + 4 * i, setting[name]) for i, name in enumerate(LANGUAGE)]
+    assert board.written[19:] == [(REGISTERS["control"], 2), (REGISTERS["status"], 2)]
     assert lists == [[Candidate(123456, 2000), Candidate(7, -5)], [Candidate(9, 1)]]
 
 
@@ -81,3 +81,14 @@ def test_other_hardware_is_refused():
     board.values[REGISTERS["identification"]] = 0x1234
     with pytest.raises(ChipError, match="not the expected hardware"):
         Chip(board)
+
+
+def test_the_weights_are_in_the_upper_window_and_the_rest_in_the_lower():
+    places = Places(1000, 3000)
+    assert places.windows() == [(0x8_0000_0000, 64_000), (0x5800_0000, 128_000)]
+    assert places.pieces(990, 64 * 20) == [(0x8_0000_0000 + 64 * 990, 0, 640), (0x5800_0000, 640, 640)]
+    assert places.pieces(1500, 64) == [(0x5800_0000 + 64 * 500, 0, 64)]
+    with pytest.raises(ChipError):
+        places.pieces(2999, 128)
+    with pytest.raises(ChipError):
+        Places(1000, 2**26)  # 4 GB do not fit into the lower window

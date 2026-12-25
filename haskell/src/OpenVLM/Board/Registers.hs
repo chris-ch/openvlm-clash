@@ -2,7 +2,7 @@
 -- field after field, then starts one half; the finished bit, and the interrupt, rise when that half is idle again. Their addresses
 -- are in "OpenVLM.Board.RegisterMap".
 module OpenVLM.Board.Registers
-  ( registers, encoderSetting, languageSetting
+  ( Windows(..), registers, encoderSetting, languageSetting
   ) where
 
 import Clash.Prelude
@@ -11,9 +11,18 @@ import OpenLLM.Board.Axi (LiteIn, LiteOut)
 import OpenLLM.Board.MemoryPorts (Page, PortErrors(..))
 import OpenLLM.Board.RegisterBus (WordAddress, registerBus)
 import OpenVLM.Board.RegisterMap (encoderBit, finishedBit, identification, languageBit, version, wordAddress)
+import OpenVLM.Memory (Address)
 import qualified OpenVLM.Board.RegisterMap as Map
 import qualified OpenVLM.Encoder.Layers as Encoder
 import qualified OpenVLM.Language.Layers as Language
+
+-- | Where the chip's memory is: the lower window from 'lower', and the beats before 'border' in the upper window from 'upper'
+-- (see "OpenVLM.Board"). Starts divided by 4,096.
+data Windows = Windows
+  { lower :: Page
+  , upper :: Page
+  , border :: Address
+  } deriving (Generic, NFDataX, Show, Eq)
 
 registers
   :: forall dom. HiddenClockResetEnable dom
@@ -26,9 +35,9 @@ registers
   -> ( Signal dom LiteOut
      , Signal dom (Maybe Encoder.Start)
      , Signal dom (Maybe Language.Start)
-     , Signal dom Page
+     , Signal dom Windows
      , Signal dom Bool )                    -- ^ interrupt: finished
-registers bus vision speech taken errors best = (answer, encoderStart, languageStart, image, finished)
+registers bus vision speech taken errors best = (answer, encoderStart, languageStart, places, finished)
  where
   (answer, written, readAt) = registerBus bus value
 
@@ -41,7 +50,10 @@ registers bus vision speech taken errors best = (answer, encoderStart, languageS
           _ -> old) <$> written <*> r)
   encoderWords = setting Map.EncoderStart
   languageWords = setting Map.LanguageStart
-  image = register 0 ((\w old -> case w of { Just (a, v) | a == wordAddress Map.Image -> unpack (truncateB v); _ -> old }) <$> written <*> image)
+  word :: Map.Register -> Signal dom (BitVector 32)
+  word r = v where v = register 0 ((\w old -> case w of { Just (a, x) | a == wordAddress r -> x; _ -> old }) <$> written <*> v)
+  image = word Map.Image
+  places = (\i u s -> Windows (unpack (truncateB i)) (unpack (truncateB u)) (unpack (truncateB s))) <$> image <*> word Map.Upper <*> word Map.Window
 
   -- A start is taken only while neither half works. The encoder's bit wins if both are set.
   control = (\w a -> case w of { Just (a', v) | a' == wordAddress Map.Control && not a -> Just v; _ -> Nothing }) <$> written <*> active
@@ -74,7 +86,7 @@ registers bus vision speech taken errors best = (answer, encoderStart, languageS
   fromEach = register (repeat Nothing) ((\a -> map (\l -> (l ++ repeat Nothing :: Vec 32 (Maybe Language.Candidate)) !! (unpack (slice d5 d1 a) :: Unsigned 5)))
                                         <$> readAt <*> best)
   candidate = register Nothing ((\a c -> c !! (unpack (slice d7 d6 a) - 1 :: Unsigned 2)) <$> readAt <*> fromEach)
-  plain = register 0 (plainValue <$> readAt <*> image <*> errors <*> finished <*> encoderBusy <*> languageBusy <*> cycles <*> beats
+  plain = register 0 (plainValue <$> readAt <*> places <*> errors <*> finished <*> encoderBusy <*> languageBusy <*> cycles <*> beats
                                  <*> vision <*> speech <*> encoderWords <*> languageWords)
   value = (\a v c -> if a < wordAddress Map.Candidates || a >= wordAddress Map.Candidates + 256 then v else case c of
     Nothing -> 0
@@ -82,13 +94,15 @@ registers bus vision speech taken errors best = (answer, encoderStart, languageS
                                   | otherwise   -> 1 ++# (0 :: BitVector 13) ++# pack t) <$> readAt <*> plain <*> candidate
 
 plainValue
-  :: WordAddress -> Page -> PortErrors -> Bool -> Bool -> Bool -> Unsigned 32 -> Unsigned 32 -> Encoder.Progress -> Language.Progress
+  :: WordAddress -> Windows -> PortErrors -> Bool -> Bool -> Bool -> Unsigned 32 -> Unsigned 32 -> Encoder.Progress -> Language.Progress
   -> Vec 16 (BitVector 32) -> Vec 16 (BitVector 32) -> BitVector 32
 plainValue a i (PortErrors r w) f e l k b vision speech es ls
   | a == wordAddress Map.Identification = identification
   | a == wordAddress Map.Version        = version
   | a == wordAddress Map.Status         = 0 ++# pack l ++# pack e ++# pack w ++# pack r ++# pack f ++# pack (e || l)  -- in the order of the bits
-  | a == wordAddress Map.Image          = zeroExtend (pack i)
+  | a == wordAddress Map.Image          = zeroExtend (pack (lower i))
+  | a == wordAddress Map.Upper          = zeroExtend (pack (upper i))
+  | a == wordAddress Map.Window         = zeroExtend (pack (border i))
   | a == wordAddress Map.Cycles         = pack k
   | a == wordAddress Map.Beats          = pack b
   | a == wordAddress Map.Progress       = (0 :: BitVector 2) ++# pack (Language.layer speech) ++# (0 :: BitVector 7) ++# pack (Encoder.group vision)

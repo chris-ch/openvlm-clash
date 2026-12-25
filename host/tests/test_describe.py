@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from chip import BEAT, CANDIDATE_STRIDE, CONTROL, ENCODER, IDENTIFICATION, LANGUAGE, REGISTERS, STATUS, VALID, VERSION
+from chip import BEAT, CANDIDATE_STRIDE, CONTROL, ENCODER, IDENTIFICATION, LANGUAGE, REGISTERS, STATUS, VALID, VERSION, Places
 from describe import Describer
 from memory import ROW_BEATS, X_BEATS
 from prompt import MODEL, Text
@@ -15,7 +15,7 @@ class ScriptedBoard:
     script, in the last position of the pass."""
 
     def __init__(self, script):
-        self.address, self.registers, self.script, self.runs, self.writes = 0x8_0000_0000, {}, list(script), [], {}
+        self.places, self.registers, self.script, self.runs, self.writes = Places(1000, 3000), {}, list(script), [], {}
         self.registers[REGISTERS["identification"]], self.registers[REGISTERS["version"]] = IDENTIFICATION, VERSION
 
     def put(self, address, value):

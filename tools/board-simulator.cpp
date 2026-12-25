@@ -5,14 +5,16 @@
 //   put <address> <value>          write a register                                    -> ok
 //   get <address>                  read a register                                     -> value <number>
 //   wait                           until "finished" is set                             -> finished <cycles waited>
-//   load <beat> <file>             copy a file into the memory from this beat on       -> ok
-//   save <beat> <beats> <file>     copy so many beats of the memory into a file        -> ok
+//   load <address> <file> [<from> <bytes>]
+//                                  copy a file, or so many of its bytes from <from> on, into the memory from <address> on -> ok
+//   save <address> <bytes> <file>  copy so many bytes of the memory into a file        -> ok
 //
-// Register addresses are bytes; beats count 64 bytes from the start of the memory, which is at the physical address given below.
-// All numbers are decimal. After an error it answers "error <reason>" and stops. See host/chip.py.
+// Register addresses are bytes; memory addresses are physical, in bytes, and a file may not leave its window. All numbers are
+// decimal. After an error it answers "error <reason>" and stops. See host/chip.py.
 //
-//   Vdesign <bytes of memory> <physical address of the memory> [random]
+//   Vdesign <bytes> <physical address> [<bytes> <physical address>] [random]
 //
+// The memory is one window, or two, as the board's two windows of 2 GB (at 0 and at 0x8_0000_0000).
 // Each memory port delivers 16 bytes per cycle, 100 cycles after a request; a write reaches the memory when it is answered, 100
 // cycles after it is complete. With "random", the ports also pause and answer later at random. Only port 0 may write, as the
 // memory ports of openllm-clash do.
@@ -23,6 +25,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <vector>
 #include "Vdesign.h"
 #include "verilated.h"
 
@@ -34,11 +37,23 @@ static bool pauses = false;
 static bool go(int one_in) { dice = dice * 1664525 + 1013904223; return !pauses || (dice >> 16) % one_in != 0; }
 
 int main(int argc, char** argv) {
-  if (argc < 3) { std::cerr << "usage: Vdesign <bytes of memory> <physical address> [random]\n"; return 2; }
-  const uint64_t size = std::stoull(argv[1]), base = std::stoull(argv[2]);
-  pauses = argc > 3 && std::string(argv[3]) == "random";
-  auto* memory = static_cast<uint8_t*>(mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0));
-  if (memory == MAP_FAILED) { std::cerr << "not enough memory\n"; return 2; }
+  struct Window { uint64_t base, size; uint8_t* bytes; };
+  std::vector<Window> windows;
+  int a = 1;
+  for (; a + 1 < argc && windows.size() < 2 && std::string(argv[a]) != "random"; a += 2) {
+    Window w{std::stoull(argv[a + 1]), std::stoull(argv[a]), nullptr};
+    w.bytes = static_cast<uint8_t*>(mmap(nullptr, w.size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0));
+    if (w.bytes == MAP_FAILED) { std::cerr << "not enough memory\n"; return 2; }
+    windows.push_back(w);
+  }
+  if (windows.empty()) { std::cerr << "usage: Vdesign <bytes> <physical address> [<bytes> <physical address>] [random]\n"; return 2; }
+  pauses = a < argc && std::string(argv[a]) == "random";
+  // The bytes at a physical address, if all `bytes` of them are in one window.
+  auto where = [&](uint64_t at, uint64_t bytes) -> uint8_t* {
+    for (const Window& w : windows)
+      if (at >= w.base && at + bytes <= w.base + w.size) return w.bytes + (at - w.base);
+    return nullptr;
+  };
 
   VerilatedContext context;
   Vdesign top(&context);
@@ -55,7 +70,7 @@ int main(int argc, char** argv) {
   std::deque<Pending> writes;
   auto check = [&](uint64_t at, uint64_t length, int width, int kind) {
     if (at % 16 || width != 4 || kind != 1 || at % 4096 + 16 * length > 4096) error = "wrong burst";
-    else if (at < base || at + 16 * length > base + size) error = "address outside the memory";
+    else if (!where(at, 16 * length)) error = "address outside the memory";
   };
 
   // One clock cycle. Outputs are read just before the rising edge, inputs change just after it.
@@ -63,14 +78,14 @@ int main(int argc, char** argv) {
     top.clk = 0; top.eval();
 #define REQUEST(n) if (top.m##n##_axi_arvalid && top.m##n##_axi_arready) { \
       check(top.m##n##_axi_araddr, top.m##n##_axi_arlen + 1, top.m##n##_axi_arsize, top.m##n##_axi_arburst); \
-      reads[n].push_back({top.m##n##_axi_araddr - base, int(top.m##n##_axi_arlen) + 1, cycle + LATENCY + (go(8) ? 0 : 200)}); } \
+      reads[n].push_back({uint64_t(top.m##n##_axi_araddr), int(top.m##n##_axi_arlen) + 1, cycle + LATENCY + (go(8) ? 0 : 200)}); } \
     if (!top.m##n##_axi_rready) error = "a port has to wait";
     REQUEST(0) REQUEST(1) REQUEST(2) REQUEST(3)
     if (top.m1_axi_awvalid || top.m2_axi_awvalid || top.m3_axi_awvalid) error = "a write on a port other than 0";
     if (top.m0_axi_awvalid && top.m0_axi_awready) {
       check(top.m0_axi_awaddr, top.m0_axi_awlen + 1, top.m0_axi_awsize, top.m0_axi_awburst);
       if (have_address || top.m0_axi_awlen != 3) error = "unexpected write";
-      write_at = top.m0_axi_awaddr - base;
+      write_at = top.m0_axi_awaddr;
       have_address = true;
     }
     if (top.m0_axi_wvalid && top.m0_axi_wready) {
@@ -96,16 +111,17 @@ int main(int argc, char** argv) {
     if (answered) top.m0_axi_bvalid = 0;
     if (!top.m0_axi_bvalid && !writes.empty() && writes.front().ready <= cycle) {
       const Pending& w = writes.front();
+      uint8_t* memory = where(w.at, 64);
       for (int i = 0; i < 4; i++)
         for (int b = 0; b < 16; b++)
-          if (w.part[i].strobe >> b & 1) memory[w.at + 16 * i + b] = reinterpret_cast<const uint8_t*>(w.part[i].data)[b];
+          if (w.part[i].strobe >> b & 1) memory[16 * i + b] = reinterpret_cast<const uint8_t*>(w.part[i].data)[b];
       writes.pop_front();
       top.m0_axi_bvalid = 1;
     }
 #define DELIVER(n) top.m##n##_axi_arready = go(4); top.m##n##_axi_rvalid = 0; \
     if (!reads[n].empty() && reads[n].front().ready <= cycle && go(16)) { \
       Read& r = reads[n].front(); \
-      std::memcpy(&top.m##n##_axi_rdata[0], memory + r.at, 16); r.at += 16; \
+      std::memcpy(&top.m##n##_axi_rdata[0], where(r.at, 16), 16); r.at += 16; \
       top.m##n##_axi_rlast = r.left == 1; top.m##n##_axi_rvalid = 1; \
       if (--r.left == 0) reads[n].pop_front(); }
     DELIVER(0) DELIVER(1) DELIVER(2) DELIVER(3)
@@ -141,7 +157,6 @@ int main(int argc, char** argv) {
     error = "no answer to a register read";
     return 0;
   };
-  auto inside = [&](uint64_t beat, uint64_t bytes) { return 64 * beat + bytes <= size; };
 
   top.rst = 1;
   for (int i = 0; i < 5; i++) tick();
@@ -164,21 +179,25 @@ int main(int argc, char** argv) {
       }
       answer = "finished " + std::to_string(cycle - first);
     } else if (command == "load" && in >> at >> path) {
+      uint64_t from = 0, bytes = 0;
+      const bool part = bool(in >> from >> bytes);
       FILE* f = fopen(path.c_str(), "rb");
       if (!f) error = "cannot read " + path;
       else {
         fseek(f, 0, SEEK_END);
-        const uint64_t bytes = ftell(f);
-        fseek(f, 0, SEEK_SET);
-        if (!inside(at, bytes)) error = "the file does not fit into the memory";
-        else if (fread(memory + 64 * at, 1, bytes, f) != bytes) error = "cannot read all of " + path;
+        if (!part) bytes = ftell(f);
+        fseek(f, from, SEEK_SET);
+        uint8_t* memory = where(at, bytes);
+        if (!memory) error = "the file does not fit into a window of the memory";
+        else if (fread(memory, 1, bytes, f) != bytes) error = "cannot read all of " + path;
         fclose(f);
       }
     } else if (command == "save" && in >> at >> count >> path) {
-      FILE* f = inside(at, 64 * count) ? fopen(path.c_str(), "wb") : nullptr;
+      const uint8_t* memory = where(at, count);
+      FILE* f = memory ? fopen(path.c_str(), "wb") : nullptr;
       if (!f) error = "cannot write " + path;
       else {
-        if (fwrite(memory + 64 * at, 64, count, f) != count) error = "cannot write all of " + path;
+        if (fwrite(memory, 1, count, f) != count) error = "cannot write all of " + path;
         fclose(f);
       }
     } else error = "unknown command: " + line;

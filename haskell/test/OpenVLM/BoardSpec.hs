@@ -7,12 +7,12 @@ import qualified Data.List as L
 import Data.Maybe (catMaybes, isJust)
 import OpenLLM.Board.Axi (LiteIn(..), LiteOut(..))
 import OpenLLM.Board.MemoryPorts (PortErrors(..))
-import OpenVLM.Board (pageCutter)
+import OpenVLM.Board (pageCutter, windows)
 import OpenVLM.Board.RegisterMap (Register(..), byteAddress, finishedBit, identification)
-import OpenVLM.Board.Registers (encoderSetting, languageSetting, registers)
+import OpenVLM.Board.Registers (Windows(..), encoderSetting, languageSetting, registers)
 import qualified OpenVLM.Encoder.Layers as Encoder
 import qualified OpenVLM.Language.Layers as Language
-import OpenVLM.Memory (Burst(..))
+import OpenVLM.Memory (Address, Burst(..), Write(Write))
 import Test.Hspec
 import qualified Prelude as P
 
@@ -64,13 +64,18 @@ place :: Register -> Int -> Int
 place r k = byteAddress r + 4 * k
 
 spec :: Spec
-spec = pageCutterSpec >> registersSpec
+spec = pageCutterSpec >> windowsSpec >> registersSpec
 
 registersSpec :: Spec
 registersSpec = describe "Registers of the board" $ do
   it "identification and a setting read back" $ do
     let seen = run (Reading 0 : [ Writing (place EncoderStart k) (fromIntegral (100 + k)) | k <- [0 .. 13] ] P.++ [Reading (place EncoderStart 5)])
     readValues seen `shouldBe` [identification, 105]
+
+  it "the windows of memory read back" $ do
+    let seen = run [Writing (byteAddress Image) 0x58000, Writing (byteAddress Upper) 0x800000, Writing (byteAddress Window) 30542912
+                   , Reading (byteAddress Image), Reading (byteAddress Upper), Reading (byteAddress Window)]
+    readValues seen `shouldBe` [0x58000, 0x800000, 30542912]
 
   it "the encoder starts once with its setting, and the finished bit rises after it" $ do
     let setting = [ Writing (place EncoderStart k) (fromIntegral (4 * k + 1)) | k <- [0 .. 13] ]
@@ -96,8 +101,8 @@ registersSpec = describe "Registers of the board" $ do
 
 -- | Bursts held until accepted, through the cutter, to memory ports that accept two cycles of three: the pieces they take, and the
 -- cycles in which a whole burst was accepted.
-cut :: [Burst] -> ([Burst], Int)
-cut bursts = (catMaybes taken', P.length (P.filter id done))
+cut :: Address -> [Burst] -> ([Burst], Int)
+cut end bursts = (catMaybes taken', P.length (P.filter id done))
  where
   samples = sampleN 400 (bundle (offered, accepts, whole) :: Signal System (Maybe Burst, Bool, Bool))
   -- The first sample is the cycle of the reset, in which nothing counts.
@@ -106,19 +111,45 @@ cut bursts = (catMaybes taken', P.length (P.filter id done))
     let index = register (0 :: Int) ((\i w -> if w then i + 1 else i) <$> index <*> wholeAccepted)
         cycle' = register (0 :: Int) ((+ 1) <$> cycle')
         portsAccept = (\c -> c `mod` 3 /= 1) <$> cycle'
-        (o, wholeAccepted) = pageCutter ((\i -> if i < P.length bursts then Just (bursts P.!! i) else Nothing) <$> index) portsAccept
+        (o, wholeAccepted) = pageCutter (pure end) ((\i -> if i < P.length bursts then Just (bursts P.!! i) else Nothing) <$> index) portsAccept
     in (o, wholeAccepted, portsAccept)
 
 beatsOf :: [Burst] -> [Integer]
 beatsOf = P.concatMap (\(Burst a n) -> [toInteger a .. toInteger a + toInteger n - 1])
 
 pageCutterSpec :: Spec
-pageCutterSpec = describe "Bursts cut at pages of 4 KiB" $
+pageCutterSpec = describe "Bursts cut at pages of 4 KiB" $ do
   it "each piece stays within a page, the pieces bring the same beats in order, each burst is accepted once" $ do
     let bursts = [Burst 0 64, Burst 60 10, Burst 100 64, Burst 128 1, Burst 191 2, Burst 1000 37, Burst 4095 64, Burst 64 64]
-        (pieces, accepted) = cut bursts
+        (pieces, accepted) = cut 0 bursts
     P.all (\(Burst a n) -> toInteger a `div` 64 == (toInteger a + toInteger n - 1) `div` 64) pieces `shouldBe` True
     beatsOf pieces `shouldBe` beatsOf bursts
     P.length pieces `shouldBe` 13
     accepted `shouldBe` P.length bursts
+  it "a burst that crosses the end of the upper window is cut there too" $ do
+    let bursts = [Burst 5000 40, Burst 5030 20, Burst 5056 8]
+        (pieces, accepted) = cut 5040 bursts
+    pieces `shouldBe` [Burst 5000 40, Burst 5030 10, Burst 5040 10, Burst 5056 8]
+    accepted `shouldBe` 3
+  it "counts the pages of the lower window from where it starts" $ do
+    let (pieces, accepted) = cut 5040 [Burst 5100 30]
+    pieces `shouldBe` [Burst 5100 4, Burst 5104 26]
+    accepted `shouldBe` 1
+
+windowsSpec :: Spec
+windowsSpec = describe "The two windows of memory" $ do
+  let places = Windows 0x58000 0x800000 1000
+      one piece w ok = case sample (bundle (windows (pure places) (pure piece) (pure w) (pure ok :: Signal System Bool))) of
+        first : _ -> first
+        [] -> error "no sample"
+      write = Just (Write 1500 maxBound 7)
+  it "a burst of weights goes to the upper window, unchanged, and a write waits meanwhile" $ do
+    let (page, moved, held, accepted) = one (Just (Burst 990 10)) write True
+    (page, moved, held, accepted) `shouldBe` (0x800000, Just (Burst 990 10), Nothing, False)
+  it "the rest goes to the lower window, counted from the end of the weights" $ do
+    let (page, moved, held, accepted) = one (Just (Burst 1000 64)) write True
+    (page, moved, held, accepted) `shouldBe` (0x58000, Just (Burst 0 64), Just (Write 500 maxBound 7), True)
+  it "a write without a burst goes to the lower window" $ do
+    let (page, _, held, accepted) = one Nothing write True
+    (page, held, accepted) `shouldBe` (0x58000, Just (Write 500 maxBound 7), True)
 

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from chip import BEAT, ENCODER, LANGUAGE, Board, Chip, ChipError, SimulatedBoard
+from chip import BEAT, ENCODER, LANGUAGE, Board, Chip, ChipError, Places, SimulatedBoard
 
 # The parts of the language part's memory, in order, as layout.txt names their starts.
 PARTS = ("weights", "hidden", "angles", "keys", "states", "history", "words", "size")  # after "size": the encoder's memory
@@ -53,8 +53,8 @@ def main() -> None:
     fields = layout(folder)
     passes = [tuple(map(int, line.split())) for line in (folder / "passes.txt").read_text().splitlines()]
     wanted = best_lists(folder / "best.txt")
-    size = BEAT * fields["total"]
-    board = Board(size) if arguments.board else SimulatedBoard(size, arguments.random)
+    places = Places.of(fields)
+    board = Board(places) if arguments.board else SimulatedBoard(places, arguments.random)
     same, began = True, time.monotonic()
     try:
         chip = Chip(board)

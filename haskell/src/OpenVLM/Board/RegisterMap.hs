@@ -15,10 +15,12 @@ data Register
   | Version
   | Control
   | Status
-  | Image          -- ^ start of the chip's area of memory, divided by 4,096
+  | Image          -- ^ start of the chip's area of memory in the lower window, divided by 4,096
   | Cycles         -- ^ since the last start, while a half works
   | Beats          -- ^ taken from memory since the last start
   | Progress       -- ^ the layer of each half, and the group of patches of the encoder
+  | Window         -- ^ the first beat that is in the lower window; the beats before it are in the upper one
+  | Upper          -- ^ start of the upper window, divided by 4,096
   | EncoderStart   -- ^ the first of 16 registers: the setting of the encoder, field after field
   | LanguageStart  -- ^ the first of 16 registers: the setting of the language part, field after field
   | Candidates     -- ^ the first of two registers for each of the 20 best words: its row, then its value. Then the next position.
@@ -30,10 +32,12 @@ wordAddress register' = case register' of
   Version        -> 1
   Control        -> 2
   Status         -> 3
-  Image          -> 4
+  Image          -> 4  -- the lower window
   Cycles         -> 5
   Beats          -> 6
   Progress       -> 7
+  Window         -> 8
+  Upper          -> 9
   EncoderStart   -> 16
   LanguageStart  -> 32
   Candidates     -> 64  -- 64 for each position, as in openllm-clash
@@ -47,7 +51,7 @@ identification = 0x4F564C4D
 
 -- | To be raised whenever existing software would no longer work.
 version :: BitVector 32
-version = 1
+version = 2  -- 2: the two windows of memory
 
 -- | Bits of 'Control' and 'Status'. A start sets one bit of 'Control': the encoder's, or the language part's. Writing a 1 to the
 -- finished bit of 'Status' clears it.

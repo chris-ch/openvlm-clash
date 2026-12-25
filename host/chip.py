@@ -1,8 +1,10 @@
 """The chip as the software on the ARM processor sees it: registers, memory, and the two halves. The addresses are those of
 haskell/src/OpenVLM/Board/RegisterMap.hs (a test checks that they agree) and are described in doc/board.md.
 
-Memory is counted in beats of 64 bytes from the start of the chip's area; the physical address of that start goes into the Image
-register, divided by 4,096.
+Memory is counted in beats of 64 bytes, as the chip counts it. The board's memory is two windows of 2 GB that are not next to each
+other, so the chip's beats are in two places (`Places`): the language layers' weights, the first beats, in the upper window, and
+the rest in the lower window. The Upper and Image registers hold where each part starts, divided by 4,096, and the Window register
+the first beat that is in the lower window.
 """
 import mmap
 import os
@@ -13,9 +15,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BEAT = 64
-IDENTIFICATION, VERSION = 0x4F564C4D, 1  # "OVLM"
+IDENTIFICATION, VERSION = 0x4F564C4D, 2  # "OVLM"; 2: the two windows of memory
 REGISTERS = dict(identification=0x000, version=0x004, control=0x008, status=0x00C, image=0x010, cycles=0x014, beats=0x018,
-                 progress=0x01C, encoder=0x040, language=0x080, candidates=0x100)
+                 progress=0x01C, window=0x020, upper=0x024, encoder=0x040, language=0x080, candidates=0x100)
 CONTROL = dict(encoder=0, language=1)
 STATUS = dict(busy=0, finished=1, read_error=2, write_error=3, encoder_busy=4, language_busy=5)
 CANDIDATES, CANDIDATE_STRIDE, VALID = 20, 256, 31
@@ -26,7 +28,9 @@ ENCODER = ("patches", "layers", "weights", "ends", "colours", "positions", "hidd
 LANGUAGE = ("first", "count", "first_layer", "layers", "context", "weights", "hidden", "angles", "keys", "values", "key_scales",
             "value_scales", "states", "history", "words", "word_count")
 REGISTER_ADDRESS = 0xA000_0000  # as in openllm-clash's block design
-MEMORY_ADDRESS = 0x8_0000_0000  # the upper 2 GB of the board's memory, as in openllm-clash; more if Linux leaves it alone
+UPPER = 0x8_0000_0000  # the board's upper window of 2 GB, all of it for the weights of the language layers
+LOWER = 0x5800_0000    # the last 640 MB of the lower window, for everything else: Linux has to stay below it
+WINDOW = 2**31
 PATIENCE = 120  # seconds for one run of a half on the board
 PART = 2**22  # bytes copied at once into the board's memory
 
@@ -41,13 +45,54 @@ class Candidate:
     value: int  # times FRACTION
 
 
+@dataclass(frozen=True)
+class Places:
+    """Where the chip's beats are: those before `border` in the upper window from `upper` on, the others (up to `total`) in the
+    lower window from `lower` on. Physical addresses in bytes."""
+    border: int
+    total: int
+    lower: int = LOWER
+    upper: int = UPPER
+
+    def __post_init__(self) -> None:
+        for start, bytes_ in self.windows():
+            if start % 4096 or start % WINDOW + bytes_ > WINDOW:
+                raise ChipError(f"{bytes_} bytes do not fit at {start:#x}")
+
+    @classmethod
+    def of(cls, fields: dict[str, int], **places) -> "Places":
+        """For a memory image: the weights of the language layers, which come first, in the upper window."""
+        return cls(fields["hidden"], fields["total"], **places)
+
+    def windows(self) -> list[tuple[int, int]]:
+        """Start and size of each part of the memory, in bytes."""
+        return [(start, bytes_) for start, bytes_ in ((self.upper, BEAT * self.border), (self.lower, BEAT * (self.total - self.border)))
+                if bytes_]
+
+    def pieces(self, beat: int, bytes_: int) -> list[tuple[int, int, int]]:
+        """So many bytes from this beat on, as (physical address, offset in the bytes, length), one piece in each window."""
+        found, offset = [], 0
+        while offset < bytes_:
+            at = BEAT * beat + offset
+            if at < BEAT * self.border:
+                physical, room = self.upper + at, BEAT * self.border - at
+            else:
+                physical, room = self.lower + at - BEAT * self.border, BEAT * self.total - at
+            if room <= 0:
+                raise ChipError(f"beat {beat} and {bytes_} bytes are outside the memory")
+            length = min(room, bytes_ - offset)
+            found.append((physical, offset, length))
+            offset += length
+        return found
+
+
 class SimulatedBoard:
     """The board in Verilator (tools/board-simulator.cpp, after `make hardware-board-simulator`). Files given to load and save must
     be inside the repository, which the simulator's container sees at the same path."""
 
-    def __init__(self, size: int, random: bool = False, address: int = MEMORY_ADDRESS) -> None:
-        self.address = address
-        arguments = [str(size), str(address)] + ["random"] * random
+    def __init__(self, places: Places, random: bool = False) -> None:
+        self.places = places
+        arguments = [str(a) for start, bytes_ in places.windows() for a in (bytes_, start)] + ["random"] * random
         self.process = subprocess.Popen([ROOT / "tools" / "simulator.sh", "board", "run", *arguments], text=True, bufsize=1,
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 
@@ -71,10 +116,22 @@ class SimulatedBoard:
         self.reply("wait", "finished")
 
     def load(self, beat: int, path: Path) -> None:
-        self.reply(f"load {beat} {Path(path).resolve()}", "ok")
+        path = Path(path).resolve()
+        for physical, offset, length in self.places.pieces(beat, path.stat().st_size):
+            self.reply(f"load {physical} {path} {offset} {length}", "ok")
 
     def save(self, beat: int, beats: int, path: Path) -> None:
-        self.reply(f"save {beat} {beats} {Path(path).resolve()}", "ok")
+        path = Path(path).resolve()
+        pieces = self.places.pieces(beat, BEAT * beats)
+        if len(pieces) == 1:
+            self.reply(f"save {pieces[0][0]} {pieces[0][2]} {path}", "ok")
+            return
+        part = path.with_name(path.name + ".part")
+        with open(path, "wb") as file:
+            for physical, _, length in pieces:
+                self.reply(f"save {physical} {length} {part}", "ok")
+                file.write(part.read_bytes())
+        part.unlink()
 
     def write(self, beat: int, data) -> None:
         """Bytes into the memory from this beat on, through a file that the simulator's container can see."""
@@ -91,13 +148,13 @@ class SimulatedBoard:
 class Board:
     """The registers and the memory of the real board, through /dev/mem. Needs root, and memory that Linux leaves alone."""
 
-    def __init__(self, size: int, path: str = "/dev/mem", registers: int = REGISTER_ADDRESS, address: int = MEMORY_ADDRESS) -> None:
+    def __init__(self, places: Places, path: str = "/dev/mem", registers: int = REGISTER_ADDRESS) -> None:
         import ctypes
-        self.address = address
+        self.places = places
         file = os.open(path, os.O_RDWR | os.O_SYNC)
         try:
             self.page = mmap.mmap(file, mmap.PAGESIZE, offset=registers)
-            self.memory = mmap.mmap(file, size, offset=address)
+            self.windows = {start: mmap.mmap(file, bytes_, offset=start) for start, bytes_ in places.windows()}
         finally:
             os.close(file)
         # Exactly one access of 32 bits each time, which slices of the mmap would not guarantee.
@@ -116,25 +173,40 @@ class Board:
                 raise ChipError("the hardware does not finish")
             time.sleep(0.001)
 
+    def window(self, physical: int) -> tuple[mmap.mmap, int]:
+        """The mapped window that holds this physical address, and the address's place in it."""
+        for start, memory in self.windows.items():
+            if start <= physical < start + len(memory):
+                return memory, physical - start
+        raise ChipError(f"{physical:#x} is not mapped")
+
     def load(self, beat: int, path: Path) -> None:
         """Part after part, because the model is larger than what Linux keeps for itself."""
         with open(path, "rb") as file:
-            at = BEAT * beat
-            while part := file.read(PART):
-                self.memory[at : at + len(part)] = part
-                at += len(part)
+            for physical, offset, length in self.places.pieces(beat, Path(path).stat().st_size):
+                memory, at = self.window(physical)
+                file.seek(offset)
+                for done in range(0, length, PART):
+                    part = file.read(min(PART, length - done))
+                    memory[at + done : at + done + len(part)] = part
 
     def save(self, beat: int, beats: int, path: Path) -> None:
-        Path(path).write_bytes(self.memory[BEAT * beat : BEAT * (beat + beats)])
+        with open(path, "wb") as file:
+            for physical, _, length in self.places.pieces(beat, BEAT * beats):
+                memory, at = self.window(physical)
+                file.write(memory[at : at + length])
 
     def write(self, beat: int, data) -> None:
         data = bytes(data)
-        self.memory[BEAT * beat : BEAT * beat + len(data)] = data
+        for physical, offset, length in self.places.pieces(beat, len(data)):
+            memory, at = self.window(physical)
+            memory[at : at + length] = data[offset : offset + length]
 
     def close(self) -> None:
         del self.words
         self.page.close()
-        self.memory.close()
+        for memory in self.windows.values():
+            memory.close()
 
 
 class Chip:
@@ -145,7 +217,10 @@ class Chip:
         found = board.get(REGISTERS["identification"]), board.get(REGISTERS["version"])
         if found != (IDENTIFICATION, VERSION):
             raise ChipError(f"not the expected hardware: identification {found[0]:#x}, version {found[1]}")
-        board.put(REGISTERS["image"], board.address // 4096)
+        places = board.places
+        board.put(REGISTERS["image"], places.lower // 4096)
+        board.put(REGISTERS["upper"], places.upper // 4096)
+        board.put(REGISTERS["window"], places.border)
         self.cycles = 0        # of the last run
         self.total_cycles = 0
 
