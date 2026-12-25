@@ -8,6 +8,7 @@ processor --AXI-Lite--> registers --settings, starts--> chip (both halves) --bur
     '------------------------------------------ interrupt: finished --------------------------------------------------------'
 ```
 
+- **Between the chip and the memory ports:** `pageCutter`, because a burst of the chip may cross a page of 4 KiB.
 - **From openllm-clash, as a library:** the memory ports (`OpenLLM.Board.MemoryPorts`: a burst is cut into pieces of 16 beats,
   which go to the four ports in turn; all writes go through port 0), the register bus (`OpenLLM.Board.RegisterBus`), the AXI types,
   and the block design with the processor (`tools/board.tcl` there, run as it is by `make bitstream`).
@@ -43,7 +44,12 @@ each word of the answer, and choose the next word in software.
 
 - `make hardware-test`: the registers alone on the bus, with a stand-in for the chip: identification, a setting read back, a start of
   each half with its setting, the busy and finished bits, a start ignored while a half works, one of the 20 best words.
-- Not checked yet: the whole design with the memory ports in simulation. The memory ports are those that openllm-clash tested.
+- `make hardware-test`: `pageCutter`, which cuts the sequencers' bursts where a page of 4 KiB ends, because openllm-clash's memory
+  ports keep a burst within one page.
+- `make board-check`: the whole design in Verilator (`make hardware-board-simulator`) with four AXI ports to a memory 100 cycles
+  late, driven only through the registers by `host/check.py`: the small picture case gives the same memory and words as Python.
+- `make describe-board`: the software of `host/` from a JPEG to a description, on the simulated board, with all layers.
+- Not checked yet: a memory that pauses at random (`ARGS=--random`), and anything on a real board.
 
 ## Built
 
@@ -61,4 +67,5 @@ each word of the answer, and choose the next word in software.
   for the device ([results](results.md#the-chip-for-the-board)).
 - **Only some clocks exist:** the processor's clock source, about 1,000 MHz, divided by a whole number: 200, 166.67, 142.86 MHz.
   Asking for 165 gives 142.86, so ask for 167.
-- **About 22.5 s per picture** (estimate: the 3,752 million simulated cycles of one scene at 166.67 MHz).
+- **38.5 s for one description** of 58 words, measured on the simulated board (`make describe-board`). Before that I wrote 22.5 s:
+  that was the picture up to its first words, without the rest of the answer (about 0.27 s per word).

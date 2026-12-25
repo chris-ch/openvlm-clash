@@ -95,11 +95,11 @@ def written(encoder: Encoder, name: Path, patches: int = PATCHES, layers: int = 
     print(f"{name}: {patches} patches, {layers} layers, {layout.size * 64 / 1e6:.1f} MB of memory")
 
 
-def memories(encoder: Encoder, patches: int, layers: int) -> tuple[Layout, np.ndarray, np.ndarray]:
-    """The layout, the memory before and the memory after the encoder, from the picture it last saw."""
-    layout = Layout(patches, layers)
+def fixed(encoder: Encoder, layout: Layout, learned: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> np.ndarray:
+    """The memory without a picture: the weights of the layers, of the start and of the end, and what depends only on the size of
+    the picture: the learned positions and the angles of the patches."""
     memory = np.zeros((layout.size, 64), np.uint8)
-    for i in range(layers):
+    for i in range(layout.layers):
         start, block = layout.weights + i * LAYER_BEATS, f"blocks.{i}."
         exponents = np.array([encoder.matrices[block + m].exponent for m in MATRICES], np.int8)
         parts = [beats(exponents)]
@@ -111,18 +111,25 @@ def memories(encoder: Encoder, patches: int, layers: int) -> tuple[Layout, np.nd
     assert all(0 <= PIXEL[1] - e < 64 for e in exponents[:1])  # how far the engine shifts the sums of the patch matrix
     parts = [beats(exponents), beats(words(encoder.norms["merger.norm"][:WIDTH])), beats(words(encoder.offsets["merger.norm"]))]
     memory[layout.ends : layout.colours] = np.concatenate(parts + [matrix_beats(encoder.matrices[m]) for m in ENDS])
-    colours, learned = (part[:patches] for part in encoder.inputs)
-    memory[layout.colours : layout.positions] = beats(colours.cpu().numpy().astype(np.uint8))
     memory[layout.positions : layout.hidden] = beats(words(learned))
+    angles = torch.stack((cos[:, 0, 0::2], sin[:, 0, 0::2], cos[:, 0, 1::2], sin[:, 0, 1::2]), -1)  # cos, sin of 2j and of 2j + 1
+    memory[layout.angles : layout.queries] = beats(words(angles))
+    return memory
+
+
+def memories(encoder: Encoder, patches: int, layers: int) -> tuple[Layout, np.ndarray, np.ndarray]:
+    """The layout, the memory before and the memory after the encoder, from the picture it last saw."""
+    layout = Layout(patches, layers)
+    colours, learned = (part[:patches] for part in encoder.inputs)
+    x, cos, sin = (part[:patches] for part in encoder.sample["start"])
+    memory = fixed(encoder, layout, learned, cos, sin)
+    memory[layout.colours : layout.positions] = beats(colours.cpu().numpy().astype(np.uint8))
     one = encoder.matrices["blocks.0.attn.qkv"]
     for row in (0, 1234):  # the same layout as the beats of the test of the engine
         expected = one.beats(row)
         found = matrix_beats(one)[row * 9 : row * 9 + 9]
         assert [int.from_bytes(b.tobytes(), "little") for b in found] == expected
-    x, cos, sin = (part[:patches] for part in encoder.sample["start"])
     assert torch.equal(x, encoder.start(colours) + learned)
-    angles = torch.stack((cos[:, 0, 0::2], sin[:, 0, 0::2], cos[:, 0, 1::2], sin[:, 0, 1::2]), -1)  # cos, sin of 2j and of 2j + 1
-    memory[layout.angles : layout.queries] = beats(words(angles))
     before = memory.copy()
     for i in range(layers):
         x = encoder.layer(i, x, cos, sin)

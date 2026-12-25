@@ -7,10 +7,12 @@ import qualified Data.List as L
 import Data.Maybe (catMaybes, isJust)
 import OpenLLM.Board.Axi (LiteIn(..), LiteOut(..))
 import OpenLLM.Board.MemoryPorts (PortErrors(..))
+import OpenVLM.Board (pageCutter)
 import OpenVLM.Board.RegisterMap (Register(..), byteAddress, finishedBit, identification)
 import OpenVLM.Board.Registers (encoderSetting, languageSetting, registers)
 import qualified OpenVLM.Encoder.Layers as Encoder
 import qualified OpenVLM.Language.Layers as Language
+import OpenVLM.Memory (Burst(..))
 import Test.Hspec
 import qualified Prelude as P
 
@@ -62,7 +64,10 @@ place :: Register -> Int -> Int
 place r k = byteAddress r + 4 * k
 
 spec :: Spec
-spec = describe "Registers of the board" $ do
+spec = pageCutterSpec >> registersSpec
+
+registersSpec :: Spec
+registersSpec = describe "Registers of the board" $ do
   it "identification and a setting read back" $ do
     let seen = run (Reading 0 : [ Writing (place EncoderStart k) (fromIntegral (100 + k)) | k <- [0 .. 13] ] P.++ [Reading (place EncoderStart 5)])
     readValues seen `shouldBe` [identification, 105]
@@ -88,3 +93,32 @@ spec = describe "Registers of the board" $ do
         word k = byteAddress Candidates + 4 * k
         seen = runWith best [Reading (word (64 + 4)), Reading (word (64 + 5)), Reading (word 4)]
     readValues seen `shouldBe` [0x80000000 + 123456, 0xFFFFFFFB, 0]
+
+-- | Bursts held until accepted, through the cutter, to memory ports that accept two cycles of three: the pieces they take, and the
+-- cycles in which a whole burst was accepted.
+cut :: [Burst] -> ([Burst], Int)
+cut bursts = (catMaybes taken', P.length (P.filter id done))
+ where
+  samples = sampleN 400 (bundle (offered, accepts, whole) :: Signal System (Maybe Burst, Bool, Bool))
+  -- The first sample is the cycle of the reset, in which nothing counts.
+  (taken', done) = P.unzip [(if a then o else Nothing, w) | (o, a, w) <- P.drop 1 samples]
+  (offered, whole, accepts) = withClockResetEnable clockGen resetGen enableGen $
+    let index = register (0 :: Int) ((\i w -> if w then i + 1 else i) <$> index <*> wholeAccepted)
+        cycle' = register (0 :: Int) ((+ 1) <$> cycle')
+        portsAccept = (\c -> c `mod` 3 /= 1) <$> cycle'
+        (o, wholeAccepted) = pageCutter ((\i -> if i < P.length bursts then Just (bursts P.!! i) else Nothing) <$> index) portsAccept
+    in (o, wholeAccepted, portsAccept)
+
+beatsOf :: [Burst] -> [Integer]
+beatsOf = P.concatMap (\(Burst a n) -> [toInteger a .. toInteger a + toInteger n - 1])
+
+pageCutterSpec :: Spec
+pageCutterSpec = describe "Bursts cut at pages of 4 KiB" $
+  it "each piece stays within a page, the pieces bring the same beats in order, each burst is accepted once" $ do
+    let bursts = [Burst 0 64, Burst 60 10, Burst 100 64, Burst 128 1, Burst 191 2, Burst 1000 37, Burst 4095 64, Burst 64 64]
+        (pieces, accepted) = cut bursts
+    P.all (\(Burst a n) -> toInteger a `div` 64 == (toInteger a + toInteger n - 1) `div` 64) pieces `shouldBe` True
+    beatsOf pieces `shouldBe` beatsOf bursts
+    P.length pieces `shouldBe` 13
+    accepted `shouldBe` P.length bursts
+

@@ -15,7 +15,8 @@ Status on 2026-12-25. The board stage begins once openllm-clash runs on the real
 - the language sequencer, and both halves on one set of blocks: a picture to its first words bit-exact in Verilator, 3,752 million
   cycles; placed and routed by Vivado at 200 MHz, 67% of the LUTs;
 - the chip for the board, with the memory ports and registers of openllm-clash: a bitstream at 166.7 MHz, 74% of the LUTs,
-  about 22.5 s per picture (estimate): [board.md](board.md).
+  38.5 s for a description of 58 words on the simulated board (the 22.5 s said before were the picture up to its first words):
+  [board.md](board.md).
 
 **Still to do here, without a board, in this order:**
 
@@ -27,15 +28,16 @@ Status on 2026-12-25. The board stage begins once openllm-clash runs on the real
 | 4 | ~~The language sequencer~~ done 2026-12-24 | the largest step, like the encoder's sequencer | one layer of each kind bit-exact in Clash, then the whole language part on one scene in Verilator |
 | 5 | ~~Both halves on the shared blocks~~ done 2026-12-24, at 200 MHz | medium | a picture to its first words bit-exact in Verilator (a whole description takes about 5 hours to simulate, estimate); Vivado: it fits, at 250 MHz |
 | 6 | ~~The chip for the board~~ done 2026-12-25, at 166.7 MHz (200 did not route) | medium | the bitstream builds and meets 200 MHz |
-| 7 | **Next: software on the ARM processor:** picture to colours and positions, question to words, driving the chip, the next word from the 20 best, text or JSON out | medium; much from openllm-clash | from a JPEG file to a description, against the simulated chip |
-| 8 | Quality: the integer encoder and the integer language part together on the 50 scenes, and their descriptions read | small | the same limits as before |
+| 7 | ~~Software on the ARM processor~~ done 2026-12-25, in host/: picture to colours and positions, question to words, driving the chip, the next word from the 20 best, text or JSON out | medium; much from openllm-clash | from a JPEG file to a description, against the simulated chip |
+| 8 | **Next: quality:** the integer encoder and the integer language part together on the 50 scenes, and their descriptions read | small | the same limits as before |
 
 **Needed from elsewhere:**
 - openllm-clash on the real board: its memory ports, Linux and the way of loading a bitstream, proven there;
-- Linux kept to about 1.5 GB of the 4 GB, because both halves need about 2.4 GB (estimate).
+- Linux kept to about 0.5 GB of the lower 2 GB, because both halves need about 2.5 GB (measured: the memory image of `make board-memory`).
 
 **The largest risks before the board:**
-- the chip and the memory ports were never simulated together: only the registers were tested, with a stand-in for the chip;
+- **the memory is two windows of 2 GB, not one:** the language part alone needs about 2.3 GB, so the chip has to reach both, which
+  the memory ports of openllm-clash cannot today. To decide with the user, see [results](results.md#the-memory-of-the-board-is-two-windows-not-one);
 - the memory of the board, above: openllm-clash sends all writes through one of its four ports, and both halves write more than its model.
 
 **Then on the board:** measure the time per picture and the real delays of the memory; set the period (target to decide: 1 minute, or 2);

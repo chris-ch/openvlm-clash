@@ -11,7 +11,7 @@ the shelf?", "Is anything blocking the path?", and it answers in a form other so
 The pictures never leave the box. No internet, no subscription, nobody else sees what it sees. It does not recognise or identify
 people.
 
-It suits watching things that change slowly. It is not an alarm or a video camera: it takes about 20 seconds to think about
+It suits watching things that change slowly. It is not an alarm or a video camera: it takes about 40 seconds to think about
 each picture.
 
 ## Where the work stands
@@ -21,7 +21,8 @@ each picture.
 > It is not meant for alarms or video. **Both halves are built** for the FPGA, on one set of calculating blocks: the image encoder and the language part.
 > In simulation (Verilator) a picture goes from its colours to its first words bit-exact against the integers in Python, in 3,752 million cycles.
 > With the memory ports and registers of openllm-clash and the ARM processor, it builds as a **bitstream for the KR260 at 166.7 MHz**:
-> 74% of the LUTs, 94% of the block RAM, about **22.5 s per picture** (estimate, from the simulated cycles). Nothing has run on a real board yet.
+> 74% of the LUTs, 94% of the block RAM. On the simulated board a JPEG became a description of 58 words in **38.5 s of chip time**.
+> Nothing has run on a real board yet.
 
 ## What remains before the board
 
@@ -35,10 +36,13 @@ Without a board, in this order ([details](doc/plan.md#what-remains-before-the-re
    bit-exact, 67% of the LUTs, 200 MHz.
 5. ~~The chip for the board, with the memory ports and registers of openllm-clash.~~ Done: a bitstream at 166.7 MHz. 200 MHz
    did not route with the memory ports: the device is too full of wires.
-6. **Next:** the software on the ARM processor, from a JPEG file to a description; then both integer halves together on the 50 scenes.
+6. ~~The software on the ARM processor, from a JPEG file to a description.~~ Done, in `host/`: on the simulated board the picture
+   of a street became a correct description of 58 words.
+7. **Next:** both integer halves together on the 50 scenes, and their descriptions read.
 
-Needed from elsewhere: openllm-clash running on the real board, and Linux kept to about 1.5 GB of the 4 GB (both halves need about 2.4 GB, estimate).
-The largest risk now: the memory of the real board. All writes go through one of the four ports, and the chip with its ports was not yet simulated together.
+Needed from elsewhere: openllm-clash running on the real board.
+The largest risk now: the board's 4 GB are two windows of 2 GB, and the language part alone needs about 2.3 GB, so the chip must reach both.
+The memory ports of openllm-clash reach one window today.
 
 ## What we found
 
@@ -70,7 +74,7 @@ runs Qwen3-1.7B on that board in simulation. Everything below was measured on a 
   reaches 250 MHz alone in Vivado.
 - **Both halves fit on the KR260, on one set of calculating blocks:** the language sequencer is built, and a picture goes to its first words
   bit-exact in simulation (3,752 million cycles). Placed and routed by Vivado: 67% of the LUTs, 94% of the block RAM, 66% of the DSPs, 200 MHz alone;
-  as a bitstream with the memory ports, 74% of the LUTs at **166.7 MHz**, about 22.5 s per picture (estimate).
+  as a bitstream with the memory ports, 74% of the LUTs at **166.7 MHz**, 38.5 s for one description in simulation.
 
 The tests are small, and the descriptions were judged by an AI assistant; see the results for the limits. All tests can be repeated with `make`.
 

@@ -5,7 +5,7 @@
 --
 -- > processor --AXI-Lite--> registers --settings, starts--> chip --bursts, writes--> memory ports --4 x AXI--> DRAM
 module OpenVLM.Board
-  ( board, boardTop
+  ( board, boardTop, pageCutter
   ) where
 
 import Clash.Prelude
@@ -24,9 +24,30 @@ board
   -> (Signal dom LiteOut, Vec 4 (Signal dom MasterOut), Signal dom Bool)
 board bus ports = (answer, masters, interrupt)
  where
-  (vision, speech, requests, best) = chip encoderStart languageStart (ours memory)
-  (memory, masters, errors) = memoryPorts image (theirs requests) ports
+  (vision, speech, requests, best) = chip encoderStart languageStart (ours memory { Library.burstAccepted = accepted })
+  (pieces, accepted) = pageCutter (burst requests) (Library.burstAccepted memory)
+  (memory, masters, errors) = memoryPorts image (theirs requests { burst = pieces }) ports
   (answer, encoderStart, languageStart, image, interrupt) = registers bus vision speech (taken requests) errors best
+
+-- | Bursts cut where a page of 4 KiB (64 beats) ends, because the memory ports of openllm-clash keep a burst within one page; the
+-- sequencers' bursts of up to 64 beats start anywhere, so they become one or two pieces. The beats come back in the same order, so
+-- the sequencers do not notice. A burst is accepted in the cycle its last piece is.
+pageCutter
+  :: HiddenClockResetEnable dom
+  => Signal dom (Maybe Burst)  -- ^ from the sequencers, held until accepted
+  -> Signal dom Bool           -- ^ the memory ports accept the piece offered
+  -> (Signal dom (Maybe Burst), Signal dom Bool)
+pageCutter burst' portsAccept = (offered, acceptedWhole)
+ where
+  rest = register Nothing (next <$> now <*> portsAccept <*> rest)
+  now = (\r b -> maybe b Just r) <$> rest <*> burst'
+  offered = fmap piece <$> now
+  piece (Burst a n) = Burst a (min n (64 - resize (a `mod` 64)))
+  next b ok r = case b of
+    Just whole@(Burst a n) | ok -> let Burst _ m = piece whole in if m < n then Just (Burst (a + resize m) (n - m)) else Nothing
+    _ -> r
+  -- The sequencers' burst is done once nothing of it is left for later.
+  acceptedWhole = (\ok -> (ok &&) . maybe False (\(Burst a n) -> n <= 64 - resize (a `mod` 64))) <$> portsAccept <*> now
 
 -- | The requests of the chip, in the types of openllm-clash: the same fields.
 theirs :: Requests dom -> Library.Requests dom

@@ -1649,6 +1649,94 @@ Measured by Vivado, `make bitstream MHZ=167`, openllm-clash's `Performance_Explo
 - **About 22.5 s per picture** (estimate), within the user's limit of about 23 s.
 - **Not checked:** the chip and the memory ports simulated together; anything on a real board.
 
+## The software on the ARM processor
+
+2026-12-25, step 7 of the plan.
+
+### The memory of the board is two windows, not one
+
+Found while planning the software. The KR260's 4 GB are two windows of 2 GB in the processor's address map: `DDR_LOW` at 0x0 and
+`DDR_HIGH` at 0x8_0000_0000, as the block design itself reports (`RESULT address /model/m0_axi/SEG_ps_HP0_DDR_LOW: 0x0, 0x80000000`
+and `..._DDR_HIGH: 0x800000000, 0x800000000`). They do not follow each other.
+
+- **The plan did not see it:** design.md says the chip's area of about 2.4 GB "starts in the lower half", as if it went on into the
+  upper one. It cannot: whatever does not fit into one window has to be in the other, at an address far away.
+- **The language part alone needs about 2.3 GB (estimate):** 1.95 GB for the weights of its 32 layers, 0.35 GB for the word table.
+  So no layout of the memory puts the chip into one window.
+- **The chip and openllm-clash's memory ports know one area:** the Image register gives its start, and an address of 26 bits counts
+  beats from there, 4 GB at most. From 0x8_0000_0000 it cannot reach the lower window.
+- **A way out (proposal, not decided):** the layers' weights (1.95 GB) alone in the upper window, everything else (word table,
+  encoder, x, K and V, states: about 0.55 GB) in the lower one, with Linux kept below. It needs addresses that reach both windows,
+  in the memory ports of openllm-clash or in front of them, and bursts that never cross from one window into the other. A
+  question for the user, because it touches the sister project.
+- **The simulations are not affected:** their memory is one piece. The software keeps the place of each part of the memory in one
+  table, so that it can follow whatever is decided.
+
+### The whole board in simulation
+
+- **A board simulator** (`tools/board-simulator.cpp`, `make hardware-board-simulator`): the design `board` in Verilator, with four
+  AXI ports to a memory that answers 100 cycles late, and the register commands of openllm-clash's simulator (put, get, wait),
+  plus load and save of memory. Our own, because openllm-clash's waits at most 60 million cycles (the encoder needs about 1,019
+  million) and has no way to write memory, which our software needs between passes.
+- **It found a mistake at the first read:** openllm-clash's memory ports keep a burst within one page of 4 KiB (64 beats), but our
+  sequencers' bursts of up to 64 beats start anywhere. The simulator stopped at cycle 70 ("wrong burst"). Fixed in our board, not
+  in the sister project: `pageCutter` (in `OpenVLM.Board`) cuts a burst where a page ends, into one or two pieces; the beats come
+  back in the same order. Its test: eight bursts, among them ones that cross a page, become 13 pieces that each stay in one page and
+  bring the same beats in order, each burst accepted once. `make hardware-test`: 85 of 85, no warnings.
+- **Then the small picture case went through bit-exact** (`make board-check`, driven by `host/check.py` through the registers, as the
+  software on the board would): the same image vectors, words and memory as Python's.
+
+| Small picture case (1 language layer, encoder without layers, 264 positions) | Chip alone, simple memory | Whole board |
+| --- | --- | --- |
+| Encoder | 20,263,693 cycles | 21,502,847 (+6%) |
+| All | 102,346,762 | 113,566,408 (+11%) |
+
+- The extra cycles come from the memory ports and the simulated AXI memory; with 32 layers each pass reads far more beats in a row,
+  so the share should be smaller (not measured yet). Simulation speed: 284,000 cycles per second.
+- This closes the risk "the chip and the memory ports were never simulated together", for one memory that answers 100 cycles late.
+  `--random` (pauses at random) is not run yet.
+
+### The software in host/
+
+Python with uv, its own project, so that it runs on the board without the model library (numpy, Pillow, tokenizers, jinja2).
+
+- `chip.py`: the registers and the memory, on the real board (`/dev/mem`) or simulated; the settings, a run of each half, the 20
+  best words. A test checks every address and bit against `RegisterMap.hs` and the fields of both settings against the Haskell.
+- `prompt.py`: the question through the model's chat template, the image word widened to 256 positions, and the places (time, row,
+  column) of every position. **The same 287 words and the same places as the model library's processor** for the first two scenes.
+- `picture.py`: the JPEG turned and resized as on the PC (Pillow 13, bicubic, 512 by 512), cut into 1,024 patches of 768 bytes.
+  **The same bytes as in the memory of the whole encoder** that the PC wrote for scene 0.
+- `memory.py`: x of each word from its 4-bit row of the word table (as `Language.embed`), the angles of each position in numpy (as
+  `Language.rotation` on the GPU), and the empty state. **The same beats as the memory of scene 0** for all 291 positions of x and of
+  the angles, the state and the colours.
+- `describe.py`: writes all that, runs the encoder, the prompt in passes of four, then one pass per word, always the best of the 20,
+  until the stop word; text, or JSON with `--json`. A test with a stand-in board checks the order of passes and of the writes.
+- `python/board_memory.py` (`make board-memory`): the memory before the first picture, 2.54 GB, room for 416 positions (the prompt
+  and up to 129 words). A test checks that it holds the same weights, word table, encoder weights, learned positions and angles as
+  the memory of scene 0, and nothing that belongs to a picture.
+- `make host-test`: 15 tests, all pass.
+- **From a JPEG to a description, on the simulated board** (`make describe-board IMAGE=data/images/street-1.jpg`, 6 h 11 min
+  here, 2026-12-25): the picture of scene 0 through all 24 layers of the encoder and all 32 of the language part, in the memory of
+  `make board-memory`, driven only through the registers by `host/describe.py`:
+
+  > A quiet railroad crossing at Martin Annis Crossing is shown, with a paved walkway leading to the tracks and a signpost
+  > displaying the crossing name. The scene is set in an urban environment with tall apartment buildings visible in the background,
+  > surrounded by bare trees and fallen leaves on the ground.
+
+  - Right about the picture: the crossing, its sign "Martin Annis Crossing", the walkway, the tall buildings, the bare trees and
+    the leaves.
+  - **The first two words are those of Python's integers** ("A", then " quiet": rows 32 and 11012, the first choices of
+    `language_memory.py` at positions 286 and 287). After that Python's run followed the words of the scene, not its own choices,
+    so the rest has no reference in Python yet.
+  - **58 words, 38.5 s of chip time at 166.7 MHz** (measured in simulation: the chip's cycle counters, divided by the clock).
+- **A correction of mine: a picture takes about 38 s, not 22.5 s.** The 3,752 million cycles behind "22.5 s per picture" (and
+  "18.8 s" at 200 MHz) were the picture up to its first words: the prompt and four words of answer. A description of 58 words
+  adds about 45 million cycles per word (0.27 s at 166.7 MHz, estimate from the total). The user accepted 166.7 MHz on the figure
+  of 23 s; at 200 MHz this description would take about 32 s (estimate).
+- **A mistake of mine:** Clash, Verilator and `board_memory.py` run side by side took more than the 30 GB of the PC and stopped
+  VS Code. `board_memory.py` loaded the whole model in float32 (16 GB) and joined 2.5 GB in memory; it now loads only the image
+  encoder and writes the file in two parts. Heavy jobs run one after the other from now on.
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**

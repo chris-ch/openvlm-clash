@@ -1,0 +1,22 @@
+[project]
+name = "openvlm-host"
+version = "0.1.0"
+description = "The software on the ARM processor of the KR260: a picture in, a description out"
+requires-python = ">=3.11"  # Pillow 13; uv brings it onto the board
+dependencies = [
+    "jinja2",
+    "numpy",
+    "pillow>=13,<14",  # the same resizing as on the PC, where the 50 scenes were prepared with 13.0
+    "tokenizers>=0.21,<1",  # 1.0 changed its interface
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

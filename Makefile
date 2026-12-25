@@ -37,7 +37,7 @@ unexport VIRTUAL_ENV
 
 .DEFAULT_GOAL := help
 .PHONY: help setup setup-tests setup-4b setup-qwen35 describe compare scenes rows chip-model chip-describe chip-scenes chip-causes chip-compare \
-        chip35-model chip35-language chip35-language-memory chip35-scenes chip35-state chip35-inputs chip35-encoder chip35-encoder-scenes chip35-encoder-integers hardware-test hardware-test-language hardware-simulator hardware-simulate hardware-picture hardware-chip-simulator hardware-chip-picture hardware-size hardware-paths bitstream bitstream-again hardware-parts hardware-vectors
+        chip35-model chip35-language chip35-language-memory chip35-scenes chip35-state chip35-inputs chip35-encoder chip35-encoder-scenes chip35-encoder-integers hardware-test hardware-test-language hardware-simulator hardware-simulate hardware-picture hardware-chip-simulator hardware-chip-picture hardware-board-simulator host-test board-check board-memory describe-board hardware-size hardware-paths bitstream bitstream-again hardware-parts hardware-vectors
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' Makefile
@@ -166,6 +166,24 @@ hardware-chip-simulator: ## Compile both halves on one set of blocks with Verila
 
 hardware-chip-picture: ## A picture to its words on both halves with Verilator (after hardware-chip-simulator and make chip35-language-memory ARGS="--scene 0 --picture"; NAME= for a smaller case)
 	tools/simulator.sh chip run $(or $(NAME),language-memory-picture) $(ARGS)
+
+hardware-board-simulator: ## Compile the whole board (chip, memory ports, registers) with Verilator, for the software in host/
+	tools/container.sh ./synth.sh board
+	tools/simulator.sh board build
+
+HOST := uv run --project host
+
+board-memory: ## The memory of the board before the first picture, for host/: the weights of both halves, to data/board/ (2.5 GB; needs the GPU)
+	$(OFFLINE) $(PYTHON) python/board_memory.py $(ARGS)
+
+describe-board: ## A picture to its description by the software of host/, on the simulated board (after board-memory and hardware-board-simulator; IMAGE=, ARGS=--json; many hours)
+	$(HOST) python host/describe.py $(IMAGE) $(ARGS)
+
+host-test: ## Tests of the software on the ARM processor (host/), without hardware
+	$(HOST) --group dev pytest -q host/tests
+
+board-check: ## One case through the whole simulated board, as the software drives it (after hardware-board-simulator; NAME=language-memory-picture-1-264-0 by default, ARGS=--random)
+	$(HOST) python host/check.py data/results/$(or $(NAME),language-memory-picture-1-264-0) $(ARGS)
 
 UNIT := state_unit
 
