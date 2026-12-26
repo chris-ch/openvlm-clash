@@ -32,6 +32,12 @@ Status on 2026-12-25. The board stage begins once openllm-clash runs on the real
 | 8 | ~~Quality: the integer encoder and the integer language part together on the 50 scenes, and their descriptions read~~ done 2026-12-25: +0.0027 ± 0.0027 for the integers, scene 0 the board's 58 words, see [results](results.md#both-halves-in-integers-together) | small | the same limits as before |
 | 9 | **Estimated 2026-12-25; decided by the user: to be decided after measuring the memory on the board** ([results](results.md#reconfiguring-the-fpga-between-the-two-halves-the-estimate)): 37.7 s with the encoder alone at 200 MHz, 32.4 s with both at 200, 25.3 s with 8 positions per pass of the prompt too; the board's memory speed decides. Was: one bitstream for each half, the FPGA reconfigured between the encoder and the language part. Each half then has the whole device: perhaps 200 MHz again, and passes of 16 positions instead of 4 for the prompt. A picture in perhaps 25 s instead of 38 (estimate, to be worked out first) | medium | an estimate from the measured cycles first, then the user decides |
 
+**Left for later, without hardware changes first** (estimates of 2026-12-26; the user waits for the board before any of them):
+- a smaller picture, 384 × 384 instead of 512: 144 image positions instead of 256, about 27 s instead of 38.5; quality to test first;
+- short JSON answers for one real use: about 28 s with 20 words; the use and its pictures to choose;
+- the language part's slow path (short convolution, 180 MHz alone): needed for any design at 200 MHz;
+- 3-bit weights: about a quarter less to read per pass; quality to test first, then a change to the matrix engine.
+
 **Needed from elsewhere:**
 - openllm-clash on the real board: its memory ports, Linux and the way of loading a bitstream, proven there;
 - Linux kept below 0x5800_0000 (about 1.4 GB), because the chip's memory takes the upper window and the last 640 MB of the lower one.

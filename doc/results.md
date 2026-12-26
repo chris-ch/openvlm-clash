@@ -46,6 +46,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-25 | **The board's chip runs at 166.7 MHz**, about 22.5 s per picture | Decided by the user: about 23 s is fine. With the memory ports the design did not route at 200 MHz with five strategies; using fewer wires (for example the beat from DRAM, which reaches about 20 blocks) would take a day or more, and waits for a real board, see [the chip for the board](#the-chip-for-the-board) |
 | 2026-12-25 | **Reconfiguring the FPGA between the two halves: a last step, after everything planned** | Decided by the user. One bitstream for each half would give each the whole device; loading one should take well under a second (estimate). A picture might go from about 38 s to about 25 s (estimate). The hardware can only do so much; that is fine for now |
 | 2026-12-25 | **Reconfiguring the FPGA: left at the estimate, decided after measuring on the board** | Decided by the user. The estimate gives 37.7 s, 32.4 s or 25.3 s instead of 38.5, depending on the work; the real memory speed of the board decides whether the faster cases gain anything. See [the estimate](#reconfiguring-the-fpga-between-the-two-halves-the-estimate) |
+| 2026-12-26 | **Nothing more until the board** | Decided by the user. Four options are left, listed in the [plan](plan.md): a smaller picture, short JSON answers, the 200 MHz path, 3-bit weights. The first two need no new hardware and could bring one answer to about 15–20 s (estimate) |
 
 ## Choice of model
 
