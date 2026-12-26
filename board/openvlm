@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Everything to do on the KR260, in the folder that `make board-copy` puts there (doc/board-setup.md):
+#
+#   ./openvlm setup               once: install the chip, keep Linux below 0x5800_0000; then restart the board
+#   ./openvlm check               one small case through the chip, compared with Python bit for bit (a few seconds)
+#   ./openvlm describe PICTURE    a JPEG to its description; --json for one line of JSON, --question "..." for another question
+#   ./openvlm report              the check and the street picture, with the times, into report.txt
+#   ./openvlm undo                remove the chip and give Linux all its memory back; then restart the board
+#
+# Not tried on a real board yet.
+set -euo pipefail
+
+cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+# Only root may use the chip's registers and memory, through /dev/mem.
+run() { sudo PYTHONPATH=packages python3 "$@"; }
+load() {
+  sudo xmutil unloadapp >/dev/null 2>&1 || true  # nothing may be loaded yet
+  # xmutil also answers when nothing was loaded, and using a chip that is not there can freeze the board.
+  local answer
+  answer=$(sudo xmutil loadapp openvlm 2>&1)
+  if [[ ! $answer =~ "Loaded with slot_handle "[0-9] ]]; then
+    echo "error: the chip is not loaded: $answer" >&2
+    exit 1
+  fi
+}
+# What to know about the board, without its name, address or serial number.
+about() {
+  echo "package: $(cat VERSION 2>/dev/null || echo unknown)"
+  echo "board: $(tr -d '\0' </proc/device-tree/model 2>/dev/null || echo unknown)"
+  echo "Linux: $(uname -r), $(sed -n 's/^PRETTY_NAME=//p' /etc/os-release), $(free -m | awk '/^Mem:/ {print $2}') MB for Linux"
+}
+
+command=${1:-}
+shift || true
+case $command in
+  setup)
+    sudo mkdir -p /lib/firmware/xilinx
+    sudo cp -r firmware/openvlm /lib/firmware/xilinx/
+    sudo board/setup.sh
+    ;;
+  check) load; run host/check.py --board "data/results/$(cat data/results/CASE)" ;;
+  describe) load; run host/describe.py --board "$@" ;;
+  report)
+    result=0
+    { about &&
+      echo "--- check" && ./openvlm check &&
+      echo "--- describe data/images/street-1.jpg" && ./openvlm describe data/images/street-1.jpg &&
+      echo "--- all done" || { echo "--- stopped: the last step failed"; false; }; } 2>&1 | tee report.txt || result=1
+    echo "The results are in $PWD/report.txt"
+    exit $result
+    ;;
+  undo)
+    sudo xmutil unloadapp >/dev/null 2>&1 || true
+    sudo rm -rf /lib/firmware/xilinx/openvlm
+    sudo board/setup.sh --undo
+    ;;
+  *) sed -n '2,10p' openvlm; exit 2 ;;
+esac

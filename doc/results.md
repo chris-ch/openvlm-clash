@@ -1867,7 +1867,7 @@ chip's picture run of 2026-12-24 and the memory ports' +6% and +11% of `make boa
   1,408 MB, which is exactly 0x5800_0000, where the chip's lower part starts; everything above, in both windows, stays free.
   One line in `/etc/default/flash-kernel` instead of a changed device tree. 1.4 GB is left to Linux: enough for Ubuntu Server and
   host/ (estimate), not for a desktop.
-- **`make board-setup` / `make board-undo`** (`host/setup.sh`): adds or removes the option, runs `flash-kernel` and checks that the
+- **`./openvlm setup` / `./openvlm undo` on the board** (`board/setup.sh`; first written as `make board-setup`, see [the guide](board-setup.md)): adds or removes the option, runs `flash-kernel` and checks that the
   option reached the boot script; refuses another `mem=` (for instance openllm-clash's) without changing anything.
 - **A safety check:** `Board` reads `/proc/iomem` and stops before touching memory that Linux uses.
 - **Checked:** `make host-test`, 21 of 21: the script on copies of the settings with a stand-in for `flash-kernel` (added once,
@@ -1875,6 +1875,25 @@ chip's picture run of 2026-12-24 and the memory ports' +6% and +11% of `make boa
   window in use; addresses hidden without root).
 - **Unknown until the board:** whether Ubuntu for the Kria boards reserves memory above 1,408 MB for itself (for instance for its
   graphics), which would make the board complain at start.
+
+## The guide for the board, and its package
+
+2026-12-25. Asked by the user: the same kind of guide as openllm-clash's, [board-setup.md](board-setup.md). **Not tried on a board.**
+
+- **`make board-package`** (`tools/package-board.sh`) collects 3.4 GB in `temp/kr260/openvlm`: the chip as Linux's FPGA manager
+  loads it (`bootgen`), an overlay (`board/overlay.dts`) that sets the clock to the 166,664,993 Hz Vivado reported and the memory
+  ports to 128 bits (FABRIC_WIDTH 0 in our `psu_init.tcl`, the same as openllm-clash's), the software of host/, the memory
+  image, the tokenizer, the street picture with its licence, the small case of `make board-check`, and Python's packages for
+  the board (aarch64, Python 3.12). Built once here: the overlay read back shows the clock and the bitstream's name.
+- **`./openvlm` on the board** (`board/openvlm`): setup, check, describe, report, undo, in the manner of openllm-clash's
+  `./openllm`. The kernel's option is now set by `./openvlm setup` (`board/setup.sh`), no longer by a make target, because the
+  board has the package, not the repository.
+- **The model is loaded only when needed:** Linux keeps 1.4 GB, so it cannot keep the 2.5 GB file in its cache, and each
+  description would read it from the SD card again (perhaps a minute, estimate). The chip's memory keeps it until the board is
+  switched off, so `describe.py` first compares 4 KiB at 17 places that are never written (weights, word table, encoder) and
+  loads only if they differ. `make host-test`: 22 of 22, with a test for both cases.
+- **The memory's speed,** which decides step 9, can be measured with openllm-clash's memory test on the same board; we have no
+  test of our own.
 
 ## Which device could analyse any image?
 

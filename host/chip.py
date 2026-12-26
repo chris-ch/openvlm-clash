@@ -30,7 +30,7 @@ LANGUAGE = ("first", "count", "first_layer", "layers", "context", "weights", "hi
             "value_scales", "states", "history", "words", "word_count")
 REGISTER_ADDRESS = 0xA000_0000  # as in openllm-clash's block design
 UPPER = 0x8_0000_0000  # the board's upper window of 2 GB, all of it for the weights of the language layers
-LOWER = 0x5800_0000    # the last 640 MB of the lower window, for everything else: Linux stays below it (mem=1408M, host/setup.sh)
+LOWER = 0x5800_0000    # the last 640 MB of the lower window, for everything else: Linux stays below it (mem=1408M, board/setup.sh)
 WINDOW = 2**31
 PATIENCE = 120  # seconds for one run of a half on the board
 PART = 2**22  # bytes copied at once into the board's memory
@@ -89,7 +89,7 @@ class Places:
 
 def require_free_memory(places: Places, path: str = "/proc/iomem") -> None:
     """Stops if Linux uses any of the memory that the chip will overwrite: then the kernel's option mem=1408M is missing
-    (host/setup.sh). /proc/iomem shows the addresses only to root."""
+    (board/setup.sh). /proc/iomem shows the addresses only to root."""
     with open(path) as file:
         found = re.findall(r"^\s*([0-9a-f]+)-([0-9a-f]+) : System RAM$", file.read(), re.MULTILINE)
     used = [(int(first, 16), int(last, 16)) for first, last in found]
@@ -98,8 +98,8 @@ def require_free_memory(places: Places, path: str = "/proc/iomem") -> None:
     for start, bytes_ in places.windows():
         for first, last in used:
             if first < start + bytes_ and last >= start:
-                raise ChipError(f"Linux uses the memory from {first:#x} to {last:#x}, which the chip needs: run host/setup.sh "
-                                "(make board-setup) and restart the board")
+                raise ChipError(f"Linux uses the memory from {first:#x} to {last:#x}, which the chip needs: run ./openvlm setup "
+                                "and restart the board (doc/board-setup.md)")
 
 
 class SimulatedBoard:
@@ -148,6 +148,13 @@ class SimulatedBoard:
                 self.reply(f"save {physical} {length} {part}", "ok")
                 file.write(part.read_bytes())
         part.unlink()
+
+    def read(self, beat: int, beats: int) -> bytes:
+        """So many beats of the memory, through a file that the simulator's container can see."""
+        path = ROOT / "temp" / "host" / "read.bin"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.save(beat, beats, path)
+        return path.read_bytes()
 
     def write(self, beat: int, data) -> None:
         """Bytes into the memory from this beat on, through a file that the simulator's container can see."""
@@ -208,10 +215,14 @@ class Board:
                     memory[at + done : at + done + len(part)] = part
 
     def save(self, beat: int, beats: int, path: Path) -> None:
-        with open(path, "wb") as file:
-            for physical, _, length in self.places.pieces(beat, BEAT * beats):
-                memory, at = self.window(physical)
-                file.write(memory[at : at + length])
+        Path(path).write_bytes(self.read(beat, beats))
+
+    def read(self, beat: int, beats: int) -> bytes:
+        parts = []
+        for physical, _, length in self.places.pieces(beat, BEAT * beats):
+            memory, at = self.window(physical)
+            parts.append(memory[at : at + length])
+        return b"".join(parts)
 
     def write(self, beat: int, data) -> None:
         data = bytes(data)

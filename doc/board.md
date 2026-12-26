@@ -50,10 +50,10 @@ of 64 bytes as before, from 0 to the end of the memory image; the board places t
 `host/chip.py` (`Places`) writes the same mapping: Upper 0x8_0000_0000 (the whole upper window), Image 0x5800_0000 (the last 640 MB
 of the lower window), Window the end of the weights. **Linux has to stay below 0x5800_0000.**
 
-**On the board, once:** `make board-setup` (`host/setup.sh`, as root) adds the kernel option `mem=1408M` to
+**On the board, once:** `./openvlm setup` ([board-setup.md](board-setup.md); `board/setup.sh`, as root) adds the kernel option `mem=1408M` to
 `/etc/default/flash-kernel` and runs `flash-kernel`; then restart. Linux fills the memory from the lowest address up, so it keeps
 the first 1,408 MB (0x5800_0000) and leaves everything above, in both windows, to the chip. Check with `cat /proc/cmdline`; and
-`sudo grep "System RAM" /proc/iomem` shows nothing above 0x57ff_ffff. `make board-undo` takes the option away. The same way as
+`sudo grep "System RAM" /proc/iomem` shows nothing above 0x57ff_ffff. `./openvlm undo` takes the option away. The same way as
 openllm-clash's `mem=2047M`, with a lower limit: if that option is there already, the script stops and says so.
 
 `Board` in `host/chip.py` checks `/proc/iomem` before it touches the memory, and stops if Linux uses any of the chip's memory.

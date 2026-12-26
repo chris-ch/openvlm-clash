@@ -1,0 +1,30 @@
+// What Linux on the KR260 does when it loads our chip (sudo xmutil loadapp openvlm): load the bitstream, set the chip's clock,
+// set the width of the memory ports, then release the chip from reset. tools/package-board.sh fills in CLOCK.
+//
+// The chip itself is not described, so that no driver claims its registers: host/chip.py uses them directly through /dev/mem.
+/dts-v1/;
+/plugin/;
+
+&fpga_full {
+	firmware-name = "openvlm.bit.bin";
+};
+
+&amba {
+	// The clock first, because the ports end with the reset.
+	openvlm_clock: openvlm-clock {
+		compatible = "xlnx,fclk";
+		#clock-cells = <0>;
+		clocks = <&zynqmp_clk 71>;  // PL0, the chip's clock in the block design of openllm-clash's tools/board.tcl
+		clock-output-names = "openvlm_clock";
+		assigned-clocks = <&zynqmp_clk 71>;
+		assigned-clock-rates = <CLOCK>;
+	};
+
+	// From psu_init.tcl in temp/board/openvlm.xsa: the four memory ports HP0 to HP3 (registers 4 to 11) are 128 bits wide
+	// (FABRIC_WIDTH 0), and the port for the chip's registers (14) is 32 bits wide.
+	openvlm_ports: openvlm-ports {
+		compatible = "xlnx,afi-fpga";
+		config-afi = <4 0>, <5 0>, <6 0>, <7 0>, <8 0>, <9 0>, <10 0>, <11 0>, <14 0>;
+		resets = <&zynqmp_reset 116>, <&zynqmp_reset 117>, <&zynqmp_reset 118>, <&zynqmp_reset 119>;
+	};
+};

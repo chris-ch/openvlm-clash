@@ -5,7 +5,7 @@ import pytest
 
 from chip import LOWER, ROOT
 
-SCRIPT = ROOT / "host" / "setup.sh"
+SCRIPT = ROOT / "board" / "setup.sh"
 BEFORE = 'LINUX_KERNEL_CMDLINE="quiet splash"\n'
 
 

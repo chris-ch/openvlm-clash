@@ -89,6 +89,7 @@ The tests are small, and the descriptions were judged by an AI assistant; see th
 | [Order of work in the language part](doc/language-order.md) | Which block works when in a pass, where values wait, and about 27 s per picture (estimate); built in Clash for the layers, bit-exact on real weights |
 | [One design for both halves](doc/design.md) | How the encoder and the language part share the FPGA: designed on paper, then built; bit-exact in Verilator, a bitstream at 166.7 MHz |
 | [The chip for the board](doc/board.md) | The design with the processor's ports: memory ports and register bus of openllm-clash, our registers; how software drives it |
+| [Setting up the board](doc/board-setup.md) | From the box to a description: Ubuntu, copying the package, `./openvlm setup`, the first checks (not tried on a board yet) |
 | [Start prompt](doc/start-prompt.md) | How to take over in a new Claude Code session |
 
 ## Try it

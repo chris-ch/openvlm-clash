@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Prepares Ubuntu on the KR260 for the chip (make board-setup, as root): the kernel's option mem=1408M, so that Linux uses only
+# Prepares Ubuntu on the KR260 for the chip (./openvlm setup, as root): the kernel's option mem=1408M, so that Linux uses only
 # the memory below 0x5800_0000 (LOWER in host/chip.py) and leaves the rest of both windows to the chip. Linux fills the memory
 # from the lowest address up, so the limit keeps it out of the end of the lower window and out of the whole upper window.
-# Running it again changes nothing. With --undo (make board-undo), takes the option away. Either way: restart the board after.
+# Running it again changes nothing. With --undo (./openvlm undo), takes the option away. Either way: restart the board after.
 #
 # Not tried on a real board yet. SETTINGS, BOOT_SCRIPT and FLASH_KERNEL are for the tests.
 set -euo pipefail

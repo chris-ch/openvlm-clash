@@ -16,6 +16,7 @@ class ScriptedBoard:
 
     def __init__(self, script):
         self.places, self.registers, self.script, self.runs, self.writes = Places(1000, 3000), {}, list(script), [], {}
+        self.memory, self.loaded = None, None  # None: a memory just switched on, which holds no model
         self.registers[REGISTERS["identification"]], self.registers[REGISTERS["version"]] = IDENTIFICATION, VERSION
 
     def put(self, address, value):
@@ -38,6 +39,9 @@ class ScriptedBoard:
 
     def load(self, beat, path):
         self.loaded = (beat, path)
+
+    def read(self, beat, beats):
+        return self.memory[beat : beat + beats].tobytes() if self.memory is not None else b"\xff" * (BEAT * beats)
 
     def write(self, beat, data):
         self.writes[beat] = np.frombuffer(bytes(data), np.uint8)
@@ -83,3 +87,12 @@ def test_a_picture_goes_through_the_encoder_then_the_prompt_in_fours_then_a_pass
         assert fields["hidden"] + X_BEATS * (length + i) in board.writes
     assert len(board.writes[fields["angles"]]) == BEAT * 4 * (length + 10)
     assert board.writes[fields["encoder_colours"]].reshape(1024, 768)[:, :256].min() == 200
+
+
+def test_the_model_is_loaded_only_if_the_memory_does_not_hold_it_already(folder):
+    path, _ = folder
+    board = ScriptedBoard([])
+    assert Describer(board, path, Text()).reloaded and board.loaded == (0, path / "model.bin")
+    board = ScriptedBoard([])
+    board.memory = np.memmap(path / "model.bin", np.uint8, "r").reshape(-1, BEAT)  # still there since the last picture
+    assert not Describer(board, path, Text()).reloaded and board.loaded is None

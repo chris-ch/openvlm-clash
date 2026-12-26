@@ -36,7 +36,20 @@ class Describer:
             raise ChipError(f"{image} does not have the size of its layout")
         self.words = Words(np.memmap(image, np.uint8, "r").reshape(-1, BEAT), self.fields)
         self.chip = Chip(board)
-        board.load(0, image)
+        self.reloaded = not self.holds_model(image)
+        if self.reloaded:
+            board.load(0, image)
+
+    def holds_model(self, image: Path) -> bool:
+        """Whether the board's memory still holds this model, which it does until the board is switched off: then the 2.5 GB need
+        not come from the SD card again. Compared at places that neither the chip nor this software ever writes: the weights of
+        the language layers, the word table and the encoder's weights, 4 KiB at each of 17 places."""
+        f, file = self.fields, np.memmap(image, np.uint8, "r").reshape(-1, BEAT)
+        regions = [(f["weights"], f["hidden"]), (f["words"], f["size"])]
+        places = [start + (end - start - 64) * i // 7 for start, end in regions for i in range(8)]
+        if "encoder_weights" in f:
+            places.append(f["encoder_weights"])
+        return all(self.board.read(p, 64) == file[p : p + 64].tobytes() for p in places)
 
     def setting(self, first: int, count: int, words: bool) -> dict[str, int]:
         fields = {name: self.fields[name] for name in LANGUAGE if name in self.fields}
