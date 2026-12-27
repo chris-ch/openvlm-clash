@@ -8,7 +8,7 @@ from chip import BEAT, ROOT
 from memory import ANGLE_BEATS, X_BEATS, Words, angles, beats, empty_states, layout
 from picture import colours, loaded
 
-# The memory before the first scene, as python/language_memory.py --scene 0 --picture wrote it on the PC: all layers of both halves,
+# The memory before the first scene, as python/language_memory.py --scene 0 --picture wrote it on the PC: all layers of both stages,
 # the whole word table, x of the prompt and of four words of the answer, their angles, and the colours of the picture.
 CASE = ROOT / "data" / "results" / "language-memory-picture"
 SCENE = json.loads((Path(__file__).parent / "scenes.json").read_text())[0]

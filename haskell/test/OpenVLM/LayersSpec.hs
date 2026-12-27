@@ -1,11 +1,11 @@
--- | Runs the image encoder on a memory with real weights and patches, and compares the memory afterwards with
+-- | Runs the vision encoder on a memory with real weights and patches, and compares the memory afterwards with
 -- python/encoder_memory.py. The two files are too large for the repository; `make chip35-encoder-integers ARGS=--steps` writes them.
 module OpenVLM.LayersSpec (spec) where
 
 import Clash.Prelude
 import qualified Data.ByteString as B
 import qualified Data.IntMap.Strict as M
-import OpenVLM.Encoder.Layers
+import OpenVLM.Vision.Layers
 import OpenVLM.Engine (Beat)
 import OpenVLM.MemoryModel
 import OpenVLM.Vectors
@@ -55,6 +55,6 @@ image name title pausing = do
 
 -- | Slow: minutes for each. `make hardware-test-layers` runs them, `make hardware-test` leaves them out.
 spec :: Spec
-spec = describe "Layers of the image encoder" $ do
+spec = describe "Layers of the vision encoder" $ do
   image "encoder-ends" "start and end of 16 real patches, without layers, as Python computes them" False
   image "encoder-whole" "a whole encoder of two layers and 8 real patches, with a memory that pauses" True

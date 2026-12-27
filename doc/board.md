@@ -3,7 +3,7 @@
 How the processor of the KR260 drives the chip, built 2026-12-24 in `OpenVLM.Board`. **Not run on a board yet.**
 
 ```text
-processor --AXI-Lite--> registers --settings, starts--> chip (both halves) --bursts, writes--> memory ports --4 x AXI 128 bits--> DRAM
+processor --AXI-Lite--> registers --settings, starts--> chip (both stages) --bursts, writes--> memory ports --4 x AXI 128 bits--> DRAM
     ^                                                                                                                      |
     '------------------------------------------ interrupt: finished --------------------------------------------------------'
 ```
@@ -24,22 +24,22 @@ At physical address 0xA000_0000, as in openllm-clash. Every access is 32 bits. A
 | --- | --- | --- |
 | 0x000 | Identification | "OVLM" (0x4F564C4D) |
 | 0x004 | Version | 2 (since the two windows of memory); raised whenever existing software would no longer work |
-| 0x008 | Control | write bit 0 to start the encoder, bit 1 to start the language part (bit 0 wins if both are set). Ignored while a half works |
-| 0x00C | Status | bit 0 busy, 1 finished (write 1 to clear it), 2 read error, 3 write error, 4 the encoder works, 5 the language part works |
+| 0x008 | Control | write bit 0 to start the encoder, bit 1 to start the language decoder (bit 0 wins if both are set). Ignored while a stage works |
+| 0x00C | Status | bit 0 busy, 1 finished (write 1 to clear it), 2 read error, 3 write error, 4 the encoder works, 5 the language decoder works |
 | 0x010 | Image | start of the chip's area in the lower window, divided by 4,096 |
-| 0x014 | Cycles | since the last start, while the half works |
+| 0x014 | Cycles | since the last start, while the stage works |
 | 0x018 | Beats | taken from memory since the last start |
-| 0x01C | Progress | bits 0 to 4: the encoder's layer; 8 to 16: its group of four patches; 24 to 29: the language part's layer |
+| 0x01C | Progress | bits 0 to 4: the encoder's layer; 8 to 16: its group of four patches; 24 to 29: the language decoder's layer |
 | 0x020 | Window | the first beat that is in the lower window: the beats before it are in the upper window |
 | 0x024 | Upper | start of the chip's area in the upper window, divided by 4,096 |
-| 0x040 | Setting of the encoder | 16 registers, one for each field of `Encoder.Start`, in order: patches, layers, then the 12 addresses |
-| 0x080 | Setting of the language part | 16 registers, one for each field of `Language.Start`, in order: first position, positions, first layer, layers, context, the 10 addresses, rows of the word table |
+| 0x040 | Setting of the encoder | 16 registers, one for each field of `Vision.Start`, in order: patches, layers, then the 12 addresses |
+| 0x080 | Setting of the language decoder | 16 registers, one for each field of `Language.Start`, in order: first position, positions, first layer, layers, context, the 10 addresses, rows of the word table |
 | 0x100 | The 20 best words | as in openllm-clash: for position p of the pass and word i, at 0x100 + 256 p + 8 i: its row, with bit 31 set if there is one; then its value (S16.8) |
 
 ## Two windows of memory
 
 The KR260's 4 GB of memory are two windows of 2 GB, at 0 and at 0x8_0000_0000, which are not next to each other. The language
-part's weights alone are 1.955 GB, the rest about 0.59 GB, so the chip's memory cannot be in one window. The settings count beats
+decoder's weights alone are 1.955 GB, the rest about 0.59 GB, so the chip's memory cannot be in one window. The settings count beats
 of 64 bytes as before, from 0 to the end of the memory image; the board places them:
 
 | Beats | Where | Physical address |
@@ -60,16 +60,16 @@ openllm-clash's `mem=2047M`, with a lower limit: if that option is there already
 Not tried on a board: Ubuntu for the Kria boards may reserve memory of its own above 1,408 MB, which `dmesg` would show.
 
 A setting keeps what was written until it is written again, and can be read back. The interrupt is the finished bit: it rises
-once the half that was started is idle again, and falls at the next start or when software clears it.
+once the stage that was started is idle again, and falls at the next start or when software clears it.
 
 **For one picture** (estimate of the order, from the simulations): write both settings, start the encoder, wait for finished;
-start the language part for each pass of up to four positions, read the 20 best words after the last pass of the prompt and after
+start the language decoder for each pass of up to four positions, read the 20 best words after the last pass of the prompt and after
 each word of the answer, and choose the next word in software.
 
 ## Checked
 
 - `make hardware-test`: the registers alone on the bus, with a stand-in for the chip: identification, a setting read back, a start of
-  each half with its setting, the busy and finished bits, a start ignored while a half works, one of the 20 best words.
+  each stage with its setting, the busy and finished bits, a start ignored while a stage works, one of the 20 best words.
 - `make hardware-test`: `pageCutter`, which cuts the sequencers' bursts where a page of 4 KiB ends, because openllm-clash's memory
   ports keep a burst within one page, and where the upper window ends; `windows`, which sends each piece to its window.
 - `make board-check`: the whole design in Verilator (`make hardware-board-simulator`) with four AXI ports to a memory 100 cycles

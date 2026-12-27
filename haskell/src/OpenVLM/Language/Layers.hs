@@ -1,4 +1,4 @@
--- | The layers of the language part: runs the order of work of doc/language-order.md on the blocks, with the memories between
+-- | The layers of the language decoder: runs the order of work of doc/language-order.md on the blocks, with the memories between
 -- them, for a pass of one to four positions. The software only starts a pass and says where things lie in DRAM.
 --
 -- > DRAM -> engine -> wide memory -> vector unit -> INT8 converter -> engine memories -> state unit
@@ -29,8 +29,8 @@ import OpenVLM.Attention.Unit (HeadBeat(..))
 import qualified OpenVLM.Attention.Unit as Attention
 import qualified OpenVLM.Converter as Converter
 import qualified OpenVLM.Blocks as Blocks
-import OpenVLM.Encoder.VectorUnit (Function(..), Operation(..), Size(..))
-import qualified OpenVLM.Encoder.VectorUnit as Vector
+import OpenVLM.Vision.VectorUnit (Function(..), Operation(..), Size(..))
+import qualified OpenVLM.Vision.VectorUnit as Vector
 import OpenVLM.Engine (Beat, Mode(..), Row(..))
 import qualified OpenVLM.Engine as Engine
 import OpenVLM.Language.Convolution (convolution)
@@ -184,7 +184,7 @@ headConstant = 189811
 slotOf :: Unsigned 6 -> Slot
 slotOf t = (resize (t .&. 1) `shiftL` 3) .|. resize ((t `shiftR` 1) .&. 1)
 
--- | The language part with its own calculating blocks.
+-- | The language decoder with its own calculating blocks.
 layers
   :: forall dom. HiddenClockResetEnable dom
   => Signal dom (Maybe Start)   -- ^ ignored while busy
@@ -986,7 +986,7 @@ sequencer start memory outputs = (uncurry Progress <$> state, working, Requests 
         <*> written memory <*> squareCount <*> factorCount <*> bundle (issued, fetchedCount, unitReady) <*> lanes
         <*> bundle (wordRow, setting)
 
--- | The language part alone, to measure its size and speed with Vivado: a register on every port, as in the encoder.
+-- | The language decoder alone, to measure its size and speed with Vivado: a register on every port, as in the encoder.
 {-# ANN languageTop
   (Synthesize
     { t_name   = "language"
@@ -1004,7 +1004,7 @@ languageTop = exposeClockResetEnable $ \s a i w v ->
   let (progress, Requests b t r, words') = layers (register Nothing s) (Memory (register False a) (register Nothing i) (register False w) (register False v))
   in (register (Progress Idle 0) progress, register Nothing b, register False t, register Nothing r, register (repeat (repeat Nothing)) words')
 
--- | The language part for Verilator, with the memory of tools/language-simulator.cpp: no registers on the ports, so that the memory
+-- | The language decoder for Verilator, with the memory of tools/language-simulator.cpp: no registers on the ports, so that the memory
 -- sees the same signals as in the test in Haskell. The step is 0 when idle. The best words of the four positions come one after the
 -- other.
 {-# ANN languageSimulationTop

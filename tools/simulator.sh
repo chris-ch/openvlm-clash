@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The image encoder, the language part, both halves (chip) or the whole board simulated with Verilator, in its official container (as in
+# The vision encoder, the language decoder, both stages (chip) or the whole board simulated with Verilator, in its official container (as in
 # openllm-clash).
 #
 #   tools/simulator.sh encoder|language|chip build               compile it, from the Verilog of "synth.sh <design>_simulation"

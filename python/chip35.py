@@ -5,11 +5,11 @@ every token updates.
 
 - Weights: 4 bits, with an 8-bit scale for every 32 of them (GPTQ). The few that steer the state, and the short
   convolution, get 8 bits
-- 8 bits with a scale for every 128 values: the input of every matrix, as in the engine of the image encoder (--inputs compares
+- 8 bits with a scale for every 128 values: the input of every matrix, as in the engine of the vision encoder (--inputs compares
   it with one scale per vector)
 - 8 bits, one scale per vector: Q, K and V in both kinds of attention, the KV cache
 - The state of the linear attention: 16 bits, or as many as asked for, one scale for every 128 values
-- Image vectors: 4-bit rows. Image encoder: 8 bits, one scale for every 128 values
+- Image vectors: 4-bit rows. Vision encoder: 8 bits, one scale for every 128 values
 - Not simulated: norms, gates, the convolution's sums and the functions (sigmoid, softplus, exp) stay in floating point
 
 The model does not fit a GPU of 8 GB. So the weights are found layer by layer, and later kept as integers.
@@ -309,7 +309,7 @@ def compare_states(folder: Path, weights: Path, settings: list) -> None:
 
 
 def compare_inputs(folder: Path, weights: Path) -> None:
-    """Matrix inputs with one scale per vector, or one for every 128 values as in the engine of the image encoder. All else as before."""
+    """Matrix inputs with one scale per vector, or one for every 128 values as in the engine of the vision encoder. All else as before."""
     from causes import examples as scenes, predictions
     from scenes import loaded as unrounded
 

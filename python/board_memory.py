@@ -1,9 +1,9 @@
-"""The memory of the board before the first picture, for the software in host/: the weights of all 32 layers of the language part, the
-whole word table, the weights of all 24 layers of the image encoder, and what depends only on the size of the picture (the learned
+"""The memory of the board before the first picture, for the software in host/: the weights of all 32 layers of the language decoder, the
+whole word table, the weights of all 24 layers of the vision encoder, and what depends only on the size of the picture (the learned
 positions and the angles of the 1,024 patches). Everything that changes with each picture is left 0: the software writes it.
 
 Writes model.bin and layout.txt into the output folder. The layout is that of language_memory.scene with a picture: the language
-part first, then the encoder's memory without its own place for the image vectors, which it writes straight into x. Its field
+decoder first, then the encoder's memory without its own place for the image vectors, which it writes straight into x. Its field
 encoder_vectors is 0 here, because the place in x depends on the prompt; the software sets it.
 """
 
@@ -28,7 +28,7 @@ SIDE = 32  # patches along each side of the picture of 512 pixels
 
 
 def vision(model: Path) -> SimpleNamespace:
-    """Only the image encoder of the model, in float32: 0.3 GB, where the whole model would take 16 GB."""
+    """Only the vision encoder of the model, in float32: 0.3 GB, where the whole model would take 16 GB."""
     config = AutoConfig.from_pretrained(model, local_files_only=True)
     visual = Qwen3_5VisionModel._from_config(config.vision_config, dtype=torch.float32).eval()
     files = set(json.loads((model / "model.safetensors.index.json").read_text())["weight_map"].values())

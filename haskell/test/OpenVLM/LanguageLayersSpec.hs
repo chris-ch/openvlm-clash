@@ -1,4 +1,4 @@
--- | Runs passes of the language part on a memory with real weights, and compares the memory afterwards with
+-- | Runs passes of the language decoder on a memory with real weights, and compares the memory afterwards with
 -- python/language_memory.py. The memory images are too large for the repository; `make chip35-language-memory` writes them.
 module OpenVLM.LanguageLayersSpec (spec) where
 
@@ -79,7 +79,7 @@ passes name title pausing = do
 
 -- | Slow: minutes for each. `make hardware-test-language` runs them, `make hardware-test` leaves them out.
 spec :: Spec
-spec = describe "Layers of the language part" $ do
+spec = describe "Layers of the language decoder" $ do
   passes "language-memory-linear" "a linear attention layer alone, two passes with a memory that pauses" True
   passes "language-memory-normal" "the normal attention layer alone, two passes with a memory that pauses" True
   passes "language-memory" "four layers, three linear and one normal, two passes with a memory that pauses" True

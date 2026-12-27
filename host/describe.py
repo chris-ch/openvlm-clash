@@ -3,9 +3,9 @@
     uv run --project host python host/describe.py PICTURE [--question TEXT] [--json] [--words N] [--board]
 
 The memory of the chip comes from a folder with layout.txt and the memory before the first picture (model.bin, or before.bin of
-python/language_memory.py): the weights of both halves and the word table. For each picture the software writes the colours, the
+python/language_memory.py): the weights of both stages and the word table. For each picture the software writes the colours, the
 vectors of the words of the prompt and the angles of every position, and empties the state; the encoder then writes the image
-vectors into x, the language part reads the prompt in passes of four positions, and each word of the answer takes one more pass.
+vectors into x, the language decoder reads the prompt in passes of four positions, and each word of the answer takes one more pass.
 The next word is always the best of the 20 that the chip gives, as the 50 scenes were described. Without --board, the board is
 simulated (make hardware-board-simulator): a whole picture then takes many hours.
 """

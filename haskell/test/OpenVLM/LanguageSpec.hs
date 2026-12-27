@@ -1,4 +1,4 @@
--- | Compares the new blocks of the language part, the short convolution and the gates, with the integers of
+-- | Compares the new blocks of the language decoder, the short convolution and the gates, with the integers of
 -- python/language.py, in haskell/test/vectors/language-blocks.txt.
 module OpenVLM.LanguageSpec (spec) where
 

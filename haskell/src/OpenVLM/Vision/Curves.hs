@@ -1,14 +1,14 @@
--- | Four functions of one value, by one table with straight lines in between, for both halves of the model:
+-- | Four functions of one value, by one table with straight lines in between, for both stages of the model:
 --
 -- > function   from      to     steps   beyond the end
--- > GELU       -8        8      1/32    x above, 0 below   (the approximate form with tanh, for the image encoder)
+-- > GELU       -8        8      1/32    x above, 0 below   (the approximate form with tanh, for the vision encoder)
 -- > SiLU       -16       16     1/32    x above, 0 below
 -- > sigmoid    -16       16     1/16    1 above, 0 below
 -- > softplus   -16       16     1/16    x above, 0 below
 --
--- 512 steps each, but 1,024 for SiLU, which the language part needs finer; 16 fraction bits. The arithmetic is in doc/encoder.md and doc/language.md, and in python/encoder.py and
+-- 512 steps each, but 1,024 for SiLU, which the language decoder needs finer; 16 fraction bits. The arithmetic is in doc/encoder.md and doc/language.md, and in python/encoder.py and
 -- python/language.py bit for bit.
-module OpenVLM.Encoder.Curves
+module OpenVLM.Vision.Curves
   ( Function(..), curve, CurveCycles
   ) where
 

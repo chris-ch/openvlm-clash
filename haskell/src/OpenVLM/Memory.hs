@@ -1,4 +1,4 @@
--- | What the sequencers of the encoder and of the language part share on their way to DRAM: the reader, which asks for a list of
+-- | What the sequencers of the encoder and of the language decoder share on their way to DRAM: the reader, which asks for a list of
 -- pieces in bursts and counts the beats as they come back, and the queue of writes.
 module OpenVLM.Memory
   ( Address, Burst(..), Write(..), Memory(..), Requests(..), Piece, Reception(..), reader, writeQueue

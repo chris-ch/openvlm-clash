@@ -11,7 +11,7 @@ CONTEXT, WORDS = 320, 248320
 
 
 class ScriptedBoard:
-    """Registers and memory of a board whose language part answers each pass that reads the word table with the next word of a
+    """Registers and memory of a board whose language decoder answers each pass that reads the word table with the next word of a
     script, in the last position of the pass."""
 
     def __init__(self, script):
@@ -22,11 +22,11 @@ class ScriptedBoard:
     def put(self, address, value):
         self.registers[address] = value
         if address == REGISTERS["control"]:
-            half = "encoder" if value >> CONTROL["encoder"] & 1 else "language"
-            fields = ENCODER if half == "encoder" else LANGUAGE
-            setting = {name: self.registers[REGISTERS[half] + 4 * i] for i, name in enumerate(fields)}
-            self.runs.append((half, setting))
-            if half == "language" and setting["word_count"]:
+            stage = "encoder" if value >> CONTROL["encoder"] & 1 else "language"
+            fields = ENCODER if stage == "encoder" else LANGUAGE
+            setting = {name: self.registers[REGISTERS[stage] + 4 * i] for i, name in enumerate(fields)}
+            self.runs.append((stage, setting))
+            if stage == "language" and setting["word_count"]:
                 lane = setting["count"] - 1
                 at = REGISTERS["candidates"] + lane * CANDIDATE_STRIDE
                 self.registers[at], self.registers[at + 4] = 1 << VALID | self.script.pop(0), 1000
@@ -76,8 +76,8 @@ def test_a_picture_goes_through_the_encoder_then_the_prompt_in_fours_then_a_pass
 
     prompt = text.prompt("What is this?")
     length = len(prompt.words)
-    half, encoder = board.runs[0]
-    assert half == "encoder" and encoder["vectors"] == fields["hidden"] + X_BEATS * prompt.image.start
+    stage, encoder = board.runs[0]
+    assert stage == "encoder" and encoder["vectors"] == fields["hidden"] + X_BEATS * prompt.image.start
     passes = [(s["first"], s["count"], s["word_count"]) for h, s in board.runs[1:]]
     expected = [(first, min(4, length - first), WORDS if first + 4 >= length else 0) for first in range(0, length, 4)]
     expected += [(length + i, 1, WORDS) for i in range(len(words))]

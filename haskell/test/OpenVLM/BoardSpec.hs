@@ -1,4 +1,4 @@
--- | The registers of the board, on the bus of openllm-clash: the processor writes a setting, starts one half, and waits for the
+-- | The registers of the board, on the bus of openllm-clash: the processor writes a setting, starts one stage, and waits for the
 -- finished bit. A stand-in for the chip stays busy for 20 cycles after each start.
 module OpenVLM.BoardSpec (spec) where
 
@@ -10,7 +10,7 @@ import OpenLLM.Board.MemoryPorts (PortErrors(..))
 import OpenVLM.Board (pageCutter, windows)
 import OpenVLM.Board.RegisterMap (Register(..), byteAddress, finishedBit, identification)
 import OpenVLM.Board.Registers (Windows(..), encoderSetting, languageSetting, registers)
-import qualified OpenVLM.Encoder.Layers as Encoder
+import qualified OpenVLM.Vision.Layers as Vision
 import qualified OpenVLM.Language.Layers as Language
 import OpenVLM.Memory (Address, Burst(..), Write(Write))
 import Test.Hspec
@@ -31,12 +31,12 @@ busOf = P.concatMap (\a -> one a : one a : P.replicate 6 quiet)
 
 data Seen = Seen
   { readValues    :: [BitVector 32]
-  , encoderStarts :: [Encoder.Start]
+  , encoderStarts :: [Vision.Start]
   , languageStarts :: [Language.Start]
   , interrupts    :: [Bool]
   }
 
--- | The registers with a stand-in for the chip: each start makes its half busy from the next cycle on, for 20 cycles.
+-- | The registers with a stand-in for the chip: each start makes its stage busy from the next cycle on, for 20 cycles.
 run :: [Access] -> Seen
 run = runWith (repeat (repeat Nothing))
 
@@ -49,16 +49,16 @@ runWith best accesses = Seen (catMaybes (P.map (\o -> if liteRvalid o then Just 
   -- A read answer stays until it is taken: count it once.
   rising os = [ o | (o, previous) <- P.zip os (LiteOut False False 0 False False 0 0 False : os), not (liteRvalid previous) ]
 
-standing :: HiddenClockResetEnable System => Language.Best -> [Access] -> Signal System (LiteOut, Maybe Encoder.Start, Maybe Language.Start, Bool)
+standing :: HiddenClockResetEnable System => Language.Best -> [Access] -> Signal System (LiteOut, Maybe Vision.Start, Maybe Language.Start, Bool)
 standing best accesses = bundle (answer, encoderStart, languageStart, interrupt)
  where
   bus = fromList (busOf (Pause : accesses) P.++ P.repeat (P.last (busOf [Pause])))  -- the first cycle is the reset
   (answer, encoderStart, languageStart, _, interrupt) =
-    registers bus vision speech (pure False) (pure (PortErrors False False)) (pure best)
+    registers bus vision language (pure False) (pure (PortErrors False False)) (pure best)
   busyFor :: Signal System (Maybe a) -> Signal System Bool
   busyFor s = let left = register (0 :: Unsigned 5) ((\x l -> if isJust x then 20 else if l > 0 then l - 1 else 0) <$> s <*> left) in (> 0) <$> left
-  vision = (\b -> Encoder.Progress (if b then Encoder.StemRead else Encoder.Idle) 0 0) <$> busyFor encoderStart
-  speech = (\b -> Language.Progress (if b then Language.Reading else Language.Idle) 0) <$> busyFor languageStart
+  vision = (\b -> Vision.Progress (if b then Vision.StemRead else Vision.Idle) 0 0) <$> busyFor encoderStart
+  language = (\b -> Language.Progress (if b then Language.Reading else Language.Idle) 0) <$> busyFor languageStart
 
 place :: Register -> Int -> Int
 place r k = byteAddress r + 4 * k
@@ -87,7 +87,7 @@ registersSpec = describe "Registers of the board" $ do
     readValues seen `shouldBe` [0x11, 0x02, 0x00]
     P.or (interrupts seen) `shouldBe` True
 
-  it "the language part starts with its own setting" $ do
+  it "the language decoder starts with its own setting" $ do
     let setting = [ Writing (place LanguageStart k) (fromIntegral (k + 7)) | k <- [0 .. 15] ]
         seen = run (setting P.++ [Writing (byteAddress Control) 2] P.++ P.replicate 4 Pause P.++ [Reading (byteAddress Status)])
     languageStarts seen `shouldBe` [languageSetting (map (\k -> fromIntegral (k + 7)) (iterateI (+ 1) (0 :: Int)))]

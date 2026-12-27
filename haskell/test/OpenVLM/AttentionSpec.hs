@@ -83,7 +83,7 @@ spec = parallel $ describe "Attention" $ do
         ends = [ i | (i, o) <- P.zip [0 :: Int ..] os, Just (63, _) <- [results o] ]
     resultsOf 64 os `shouldMatch` expected [c, c]
     P.zipWith (-) (P.drop 1 ends) ends `shouldBe` [2076]
-  -- Causal attention of the language part: one round for the four query heads of one position, with K and V up to that position.
+  -- Causal attention of the language decoder: one round for the four query heads of one position, with K and V up to that position.
   causal <- runIO (P.readFile "test/vectors/language-attention.txt")
   let rounds = cases causal
       title = P.concatMap P.fst . P.take 1

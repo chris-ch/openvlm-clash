@@ -47,6 +47,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-25 | **Reconfiguring the FPGA between the two halves: a last step, after everything planned** | Decided by the user. One bitstream for each half would give each the whole device; loading one should take well under a second (estimate). A picture might go from about 38 s to about 25 s (estimate). The hardware can only do so much; that is fine for now |
 | 2026-12-25 | **Reconfiguring the FPGA: left at the estimate, decided after measuring on the board** | Decided by the user. The estimate gives 37.7 s, 32.4 s or 25.3 s instead of 38.5, depending on the work; the real memory speed of the board decides whether the faster cases gain anything. See [the estimate](#reconfiguring-the-fpga-between-the-two-halves-the-estimate) |
 | 2026-12-26 | **Nothing more until the board** | Decided by the user. Four options are left, listed in the [plan](plan.md): a smaller picture, short JSON answers, the 200 MHz path, 3-bit weights. The first two need no new hardware and could bring one answer to about 15–20 s (estimate) |
+| 2026-12-27 | **The two halves are called vision encoder and language decoder,** together the two stages | Decided by the user. The names are the usual ones and say what each stage does, see [new names](#new-names-for-the-two-stages) |
 
 ## Choice of model
 
@@ -757,7 +758,7 @@ colour values to the image vectors, simulated in Python. The language part stays
 
 ### The vector unit of the image encoder, built and measured
 
-2026-12-21. The first block of the encoder in Clash ([`haskell/src/OpenVLM/Encoder`](../haskell/src/OpenVLM/Encoder), described in [encoder.md](encoder.md#the-vector-unit)): LayerNorm with mean and bias,
+2026-12-21. The first block of the encoder in Clash ([`haskell/src/OpenVLM/Encoder`](../haskell/src/OpenVLM/Vision), described in [encoder.md](encoder.md#the-vector-unit)): LayerNorm with mean and bias,
 GELU, the rotation of Q and K, and the residual addition, four values per cycle. The vector unit of openllm-clash does the core of the work, used as a library and not changed. Placed alone on the FPGA of
 the KR260 with Vivado, without a board: `make hardware-size UNIT=encoder_vector_unit`, about 3 minutes.
 
@@ -887,7 +888,7 @@ the blocks one after the other; the ARM processor only starts it. The cycles are
 
 ### The order of work in the encoder, built and simulated
 
-2026-12-22. The sequencer from [encoder-order.md](encoder-order.md) in Clash ([`Encoder/Layers.hs`](../haskell/src/OpenVLM/Encoder/Layers.hs)). It drives the four blocks, reads weights, x, angles, Q, K and V from DRAM in
+2026-12-22. The sequencer from [encoder-order.md](encoder-order.md) in Clash ([`Encoder/Layers.hs`](../haskell/src/OpenVLM/Vision/Layers.hs)). It drives the four blocks, reads weights, x, angles, Q, K and V from DRAM in
 bursts of up to 64 beats, and writes x, Q, K, V and the scales of K and V back. The test gives it a simulated DRAM with real weights of the first layers and real patches, written by
 [`python/encoder_memory.py`](../python/encoder_memory.py), and compares the whole memory afterwards with Python: `make hardware-test-layers`, about 15 minutes.
 
@@ -1146,8 +1147,8 @@ Now every step is in integers. Both get the same image vectors, from the simulat
 
 ### The vector unit for both halves, built and measured
 
-2026-12-22. The vector unit of the encoder grown for the language part ([`Curves.hs`](../haskell/src/OpenVLM/Encoder/Curves.hs),
-[`VectorUnit.hs`](../haskell/src/OpenVLM/Encoder/VectorUnit.hs)): one table for GELU, SiLU, sigmoid and softplus; the product of a curve and a
+2026-12-22. The vector unit of the encoder grown for the language part ([`Curves.hs`](../haskell/src/OpenVLM/Vision/Curves.hs),
+[`VectorUnit.hs`](../haskell/src/OpenVLM/Vision/VectorUnit.hs)): one table for GELU, SiLU, sigmoid and softplus; the product of a curve and a
 second vector (SiLU(gate) times up, attention times sigmoid(gate)); the norms of 128 and 256 values. The norm of 2,560 values is done by the vector
 unit of openllm-clash, used as a library: it has the sizes 128, 256, 512 and 2,048, so it is told 2,048 and the weights of the norm make up for the
 difference. The larger small constant for the results of the state unit comes in as one more measured group of four values; the library is not changed.
@@ -1895,6 +1896,23 @@ chip's picture run of 2026-12-24 and the memory ports' +6% and +11% of `make boa
   loads only if they differ. `make host-test`: 22 of 22, with a test for both cases.
 - **The memory's speed,** which decides step 9, can be measured with openllm-clash's memory test on the same board; we have no
   test of our own.
+
+## New names for the two stages
+
+2026-12-27. Decided by the user. **Only names change, no hardware and no arithmetic.**
+
+- **New names:** "image encoder" is now "vision encoder", "language part" is "language decoder", and "both halves" are "both stages": they work one
+  after the other and are not equal in size. The language decoder is a decoder-only model, without cross-attention to the encoder.
+- **In Clash:** the modules `OpenVLM.Encoder.*` are now `OpenVLM.Vision.*`, `EncoderSpec` is `VisionSpec`, and the signal `speech` is `language`.
+  Unchanged: the names of the Verilog blocks (`encoder`, `language`, `chip`, `board`), the make targets, the registers and all file names in `python/`
+  and `tools/`.
+- **Earlier entries in this log keep the old names,** and so do its headings; only links to moved files were corrected.
+- **Checked:** with the new names replaced by the old ones, all Haskell files are the same as before; `make host-test`'s tests that need no
+  model files, 13 passed, 9 skipped.
+- **Not checked:** the Haskell code was not compiled, because the container was not available. `make hardware-test` has to run once.
+- **`make board-package` will refuse the present bitstream,** because `Board.hs` is newer than `openvlm.bit`. `make bitstream` builds it again.
+- **The README** was brought up to date: 72% of the LUTs (the last bitstream) instead of 74%, the two windows of memory as solved, and
+  the work without a board as done.
 
 ## Which device could analyse any image?
 

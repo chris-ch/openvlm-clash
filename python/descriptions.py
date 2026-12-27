@@ -1,9 +1,9 @@
-"""Step 8 of the plan: both halves in integers, together, on the 50 scenes. The image vectors come from the integer encoder
-(python/encoder.py) and go into the integer language part (python/language.py) as they are, without 4-bit rows, as on the board.
+"""Step 8 of the plan: both stages in integers, together, on the 50 scenes. The image vectors come from the integer encoder
+(python/encoder.py) and go into the integer language decoder (python/language.py) as they are, without 4-bit rows, as on the board.
 
 Two results:
 - the distance from the unrounded model on the descriptions of the scenes, with three kinds of image vectors into the same integer
-  language part: of the simulated encoder with 8-bit weights (as language.py measured it), of the simulated encoder with the chip's
+  language decoder: of the simulated encoder with 8-bit weights (as language.py measured it), of the simulated encoder with the chip's
   4-bit weights, and of the integer encoder. The limit, fixed before: at most +0.01, nothing overflows. The fair comparison for the
   integer arithmetic is with the 4-bit simulation: the 4-bit weights themselves were measured and accepted on 2026-12-21;
 - a description of each scene, written word after word as the board writes it: the prompt at once, then one position for each word,
@@ -102,7 +102,7 @@ def quality(language: Language, saved: dict, kinds: dict) -> None:
                 more = d - kept[other]["distances"]
                 print(f"    {name} against {other}: more {more.mean():+.4f} +- {more.std() / len(more) ** 0.5:.4f}")
         print(f"{name:<24} distance {d.mean():.4f}, same first choice {100 * kept[name]['same'] / words:.1f}%; "
-              f"overflows in the language part: {kept[name]['overflows'] or 'none'}", flush=True)
+              f"overflows in the language decoder: {kept[name]['overflows'] or 'none'}", flush=True)
 
 
 @torch.inference_mode()
@@ -146,7 +146,7 @@ def described(language: Language, scenes: list, vectors: list, stops: set, limit
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", type=Path, default=Path("data/qwen3.5-4b"), help="folder of the unchanged model")
-    parser.add_argument("--weights", type=Path, default=Path("data/qwen3.5-4b-chip/weights.safetensors"), help="4-bit weights of the language part")
+    parser.add_argument("--weights", type=Path, default=Path("data/qwen3.5-4b-chip/weights.safetensors"), help="4-bit weights of the language decoder")
     parser.add_argument("--encoder", type=Path, default=Path("data/qwen3.5-4b-chip/encoder.safetensors"), help="4-bit weights of the encoder")
     parser.add_argument("--scenes", type=int, help="only the first so many scenes, for a quick check (descriptions only)")
     parser.add_argument("--words", type=int, default=120, help="most words of a description, as host/describe.py")
@@ -176,7 +176,7 @@ def main() -> None:
     stops = {tokenizer.convert_tokens_to_ids(word) for word in STOPS}
     language.saturated.clear()
     answers = described(language, saved["scenes"][:len(vectors)], vectors, stops, arguments.words)
-    print("values that overflow in the language part:", {k: int(v) for k, v in language.saturated.items() if v} or "none")
+    print("values that overflow in the language decoder:", {k: int(v) for k, v in language.saturated.items() if v} or "none")
     lines = []
     for line, words in zip(SCENES.read_text().splitlines(), answers):
         scene = json.loads(line)

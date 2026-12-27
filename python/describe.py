@@ -20,7 +20,7 @@ class Answer:
     image_vectors: int
     prompt_tokens: int  # including the image vectors
     new_tokens: int
-    first_token_seconds: float  # image encoder, reading the prompt, and one token
+    first_token_seconds: float  # vision encoder, reading the prompt, and one token
     total_seconds: float
     peak_bytes: int  # GPU memory held by PyTorch, weights included
 

@@ -1,4 +1,4 @@
--- | The layers of the image encoder: runs the order of work of doc/encoder-order.md on the blocks of the encoder, with the
+-- | The layers of the vision encoder: runs the order of work of doc/encoder-order.md on the blocks of the encoder, with the
 -- memories between them. The software only starts it and says where things lie in DRAM.
 --
 -- > DRAM -> engine -> wide memory -> vector unit -> INT8 converter -> engine memories
@@ -8,7 +8,7 @@
 -- first every group of four patches makes its Q, K and V; then every group goes through attention and the feed-forward network. At the
 -- end, the four patches of a group make one image vector of the merger, and four image vectors go through its matrices at once. Values of
 -- all patches stay in DRAM; on the chip are only those of four patches.
-module OpenVLM.Encoder.Layers
+module OpenVLM.Vision.Layers
   ( Address, Burst(..), Write(..), Start(..), Memory(..), Requests(..), Step(..), Matrix(..), Progress(..), layerBeats, endBeats, layers, sequencer, encoderTop, encoderSimulationTop
   ) where
 
@@ -20,8 +20,8 @@ import OpenVLM.Attention.Unit (HeadBeat(..))
 import qualified OpenVLM.Attention.Unit as Attention
 import qualified OpenVLM.Converter as Converter
 import qualified OpenVLM.Blocks as Blocks
-import OpenVLM.Encoder.VectorUnit (Function(..), Operation(..), Size(..))
-import qualified OpenVLM.Encoder.VectorUnit as Vector
+import OpenVLM.Vision.VectorUnit (Function(..), Operation(..), Size(..))
+import qualified OpenVLM.Vision.VectorUnit as Vector
 import OpenVLM.Engine (Beat, Mode(..), Row(..))
 import qualified OpenVLM.Engine as Engine
 import OpenVLM.Memory (Address, Burst(..), Memory(..), Reception(..), Requests(..), Write(..), reader, writeQueue)

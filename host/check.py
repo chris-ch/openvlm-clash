@@ -15,7 +15,7 @@ import numpy as np
 
 from chip import BEAT, ENCODER, LANGUAGE, Board, Chip, ChipError, Places, SimulatedBoard
 
-# The parts of the language part's memory, in order, as layout.txt names their starts.
+# The parts of the language decoder's memory, in order, as layout.txt names their starts.
 PARTS = ("weights", "hidden", "angles", "keys", "states", "history", "words", "size")  # after "size": the encoder's memory
 
 

@@ -1,4 +1,4 @@
-"""The image encoder of Qwen3.5 in plain integers, as the planned hardware would calculate it.
+"""The vision encoder of Qwen3.5 in plain integers, as the planned hardware would calculate it.
 
 All rules are in doc/encoder.md. Rounding, quantisation, the square root and the exponential are those of the chip of
 openllm-clash. New are: LayerNorm (mean and bias), GELU, a scale for every 128 inputs of a matrix, attention in both
@@ -131,7 +131,7 @@ class Encoder(Integer):
 
     def attend_all(self, q, k, v, causal: bool = False) -> torch.Tensor:
         """Every patch looks at every patch. Returns positions, heads, 64 in S16.16. Heads of 256 work too. `causal`: each position
-        looks only at itself and the ones before, as in the language part; there may then be more keys than queries, the
+        looks only at itself and the ones before, as in the language decoder; there may then be more keys than queries, the
         queries being the last positions."""
         root = {64: 3, 256: 4}[q[0].shape[-1]]
         (q, qm, qe), (k, km, ke), (v, vm, ve) = ([part.transpose(0, 1).double() for part in x] for x in (q, k, v))
@@ -343,7 +343,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", type=Path, required=True, help="folder of the unchanged model")
     parser.add_argument("--encoder", type=Path, required=True, help="4-bit weights of the encoder, from encoder35.py")
-    parser.add_argument("--weights", type=Path, required=True, help="4-bit weights of the language part, from chip35.py")
+    parser.add_argument("--weights", type=Path, required=True, help="4-bit weights of the language decoder, from chip35.py")
     parser.add_argument("--steps", action="store_true", help="only the errors of the single steps")
     parser.add_argument("--picture", action="store_true", help="only the memory of a whole picture, for tools/simulator.sh")
     arguments = parser.parse_args()

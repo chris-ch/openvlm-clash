@@ -1,4 +1,4 @@
-"""Write test vectors for the vector unit as the language part uses it, from the plain integers of language.py.
+"""Write test vectors for the vector unit as the language decoder uses it, from the plain integers of language.py.
 
 Numbers are written as text, one line for each field, in the formats of doc/language.md.
 """

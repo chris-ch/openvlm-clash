@@ -1,6 +1,6 @@
-# The order of work in the image encoder
+# The order of work in the vision encoder
 
-Built in [`Encoder/Layers.hs`](../haskell/src/OpenVLM/Encoder/Layers.hs) and bit-exact in simulation for a whole picture, 1,024 patches and 24 layers, from the colours to the image vectors, see
+Built in [`Vision/Layers.hs`](../haskell/src/OpenVLM/Vision/Layers.hs) and bit-exact in simulation for a whole picture, 1,024 patches and 24 layers, from the colours to the image vectors, see
 [results](results.md#a-whole-picture-simulated-with-verilator). Simulated: 1,018,914,723 cycles, **4.08 s at 250 MHz**. It says which block works when, where values wait between the blocks, and how long a picture takes. The blocks are described in
 [encoder.md](encoder.md). The pattern is that of openllm-clash: a sequencer: a short list of steps, fixed in the hardware, run by a counter, with loops over patches, heads and layers. The
 ARM processor only starts the encoder and is told when it is done.
@@ -68,7 +68,7 @@ memory's delay at the start of each step. The estimate was 4 to 6 s.
 | Scales of K and V | of the current head, read before its vectors | 1 block RAM |
 | DRAM | x of all patches (4 MB), Q, K and V (3 MB), positions, cos and sin, weights | |
 
-The language part needs a wide memory and a hidden memory as well; openllm-clash has both. They can be the same ones.
+The language decoder needs a wide memory and a hidden memory as well; openllm-clash has both. They can be the same ones.
 
 **Why the wide memory between the engine and the vector unit:** the engine gives one row at a time, that is one value for each of the four patches. The vector unit and the converter want
 the values of one patch together, because a LayerNorm, a mean and a scale for every 128 values belong to one patch. The wide memory turns rows into patches.

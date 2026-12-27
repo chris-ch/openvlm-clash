@@ -1,4 +1,4 @@
-"""The memory of the planned board for a small image encoder: real weights of the first layers and of the start and the end, the
+"""The memory of the planned board for a small vision encoder: real weights of the first layers and of the start and the end, the
 colours of a few real patches, and what the memory holds once the encoder is done. For the test of the hardware's order of work
 (haskell/test/OpenVLM/LayersSpec.hs).
 

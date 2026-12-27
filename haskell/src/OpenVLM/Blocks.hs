@@ -1,6 +1,6 @@
 -- | The calculating blocks that both sequencers use: the matrix engine with the store of its INT8 inputs, the attention unit, the
 -- conversion to INT8 and the vector unit. A sequencer gives their inputs and takes their outputs, one record of each per cycle; so
--- one set of blocks can serve the encoder and the language part in turn, with a multiplexer on the inputs.
+-- one set of blocks can serve the encoder and the language decoder in turn, with a multiplexer on the inputs.
 module OpenVLM.Blocks
   ( Inputs(..), Outputs(..), blocks, resting
   ) where
@@ -12,8 +12,8 @@ import OpenVLM.Attention.Unit (HeadBeat, attention)
 import qualified OpenVLM.Attention.Unit as Attention
 import OpenVLM.Converter (converter)
 import qualified OpenVLM.Converter as Converter
-import OpenVLM.Encoder.VectorUnit (vectorUnit)
-import qualified OpenVLM.Encoder.VectorUnit as Vector
+import OpenVLM.Vision.VectorUnit (vectorUnit)
+import qualified OpenVLM.Vision.VectorUnit as Vector
 import OpenVLM.Engine (Beat, Block, Mode(..), Results, Row(..), engine)
 import qualified OpenVLM.Engine as Engine
 
@@ -58,7 +58,7 @@ blocks inputs = Outputs <$> request' <*> results' <*> attended' <*> small' <*> s
   vectorOut' = vectorUnit (toVectors <$> inputs)
 
   -- The INT8 inputs of the engine: for each lane two halves of 64 values per block of 128. The encoder uses 32 blocks, the
-  -- language part 72. Q times K takes four queries: one half of the blocks of lanes 0 and 1, and of lanes 2 and 3.
+  -- language decoder 72. Q times K takes four queries: one half of the blocks of lanes 0 and 1, and of lanes 2 and 3.
   halves = map (\n -> map (\h -> blockRam (replicate d72 (repeat 0)) (vectorRead <$> inputs)
                    ((\w -> w >>= \(l, h', a, v) -> if l == fromIntegral n && h' == h then Just (a, v) else Nothing) <$> landing))
                    (0 :> 1 :> Nil)) (indicesI :: Vec 4 (Index 4))

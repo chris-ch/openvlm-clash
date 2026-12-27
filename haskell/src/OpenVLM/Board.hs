@@ -1,4 +1,4 @@
--- | The complete design for the FPGA of the KR260: both halves on one set of blocks ("OpenVLM.Chip"), with the memory ports
+-- | The complete design for the FPGA of the KR260: both stages on one set of blocks ("OpenVLM.Chip"), with the memory ports
 -- and the register bus of openllm-clash, used as a library, and the registers of "OpenVLM.Board.Registers". Everything outside
 -- is standard AXI, so it connects directly to the processor: four 128-bit ports to DRAM, one AXI-Lite port for the registers,
 -- and an interrupt.
@@ -24,14 +24,14 @@ board
   -> (Signal dom LiteOut, Vec 4 (Signal dom MasterOut), Signal dom Bool)
 board bus ports = (answer, masters, interrupt)
  where
-  (vision, speech, requests, best) = chip encoderStart languageStart
+  (vision, language, requests, best) = chip encoderStart languageStart
     ((ours memory) { burstAccepted = accepted, writeAccepted = writeAccepted' })
   (pieces, accepted) = pageCutter (border <$> places) (burst requests) (Library.burstAccepted memory)
   (page, moved, writes, writeAccepted') = windows places pieces (writeRequest requests) (Library.writeAccepted memory)
   (memory, masters, errors) = memoryPorts page (theirs requests { burst = moved, writeRequest = writes }) ports
-  (answer, encoderStart, languageStart, places, interrupt) = registers bus vision speech (taken requests) errors best
+  (answer, encoderStart, languageStart, places, interrupt) = registers bus vision language (taken requests) errors best
 
--- | The two windows of DRAM: the board's 4 GB are two windows of 2 GB, far apart, and the weights of the language part alone are
+-- | The two windows of DRAM: the board's 4 GB are two windows of 2 GB, far apart, and the weights of the language decoder alone are
 -- larger than one. The beats before 'border' (the weights) go to the upper window, the others to the lower one, counted from
 -- 'border'. The memory ports of openllm-clash know one start, which they take with each burst and each write in the cycle they
 -- accept it; so each piece is offered with the start of its window, and a write, which always goes to the lower window, waits

@@ -1,4 +1,4 @@
-"""Put the image encoder of Qwen3.5 into 4-bit weights, with an 8-bit scale for every 32 of them (GPTQ).
+"""Put the vision encoder of Qwen3.5 into 4-bit weights, with an 8-bit scale for every 32 of them (GPTQ).
 
 All matrices of the 24 layers and of the merger after them. The patch embedding keeps 8 bits. The examples are our
 building-site images; the 50 general scenes are not among them.
@@ -122,7 +122,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", type=Path, required=True, help="folder of the unchanged model")
     parser.add_argument("--output", type=Path, required=True, help="file for the 4-bit weights of the encoder")
-    parser.add_argument("--compare", type=Path, help="instead, compare them with 8 bits; 4-bit weights of the language part")
+    parser.add_argument("--compare", type=Path, help="instead, compare them with 8 bits; 4-bit weights of the language decoder")
     arguments = parser.parse_args()
     logging.set_verbosity_error()
     logging.disable_progress_bar()

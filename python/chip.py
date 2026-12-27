@@ -1,7 +1,7 @@
 """Put Qwen3-VL into the number formats of the chip, simulated on the GPU.
 
 Weights get 4 bits, with an 8-bit scale for every 32 of them (GPTQ). Activations, queries and the KV cache get 8 bits,
-image vectors 4-bit rows. The image encoder stays in 16 bits, or gets 8 bits for the ARM processor. Rounding and INT8
+image vectors 4-bit rows. The vision encoder stays in 16 bits, or gets 8 bits for the ARM processor. Rounding and INT8
 come from openllm-clash.
 
 GPTQ needs examples of what the model works on: questions about the building-site images, answered by the unchanged
@@ -90,7 +90,7 @@ def round_activations(model, activations: int | None = 0, queries: bool = True, 
 
 @torch.no_grad()
 def round_encoder_weights(model) -> None:
-    """8-bit weights for the image encoder, one scale for every row."""
+    """8-bit weights for the vision encoder, one scale for every row."""
     for module in model.model.visual.modules():
         if isinstance(module, (torch.nn.Linear, torch.nn.Conv3d)):
             module.weight.copy_(round_blocks(module.weight.flatten(1), 0).view_as(module.weight))
@@ -106,7 +106,7 @@ ALL_ATTENTION_FUNCTIONS.register("int8-encoder", encoder_attention)
 
 
 def round_encoder_activations(model, matrices: int | None = 0, attention: int | None = 0):
-    """INT8 for the input of every matrix in the image encoder, and for Q, K and V. The number is how many values share
+    """INT8 for the input of every matrix in the vision encoder, and for Q, K and V. The number is how many values share
     a scale: 0 is one per vector, None leaves 16 bits. Norms, GELU and softmax stay in floating point, as they would on
     an ARM processor. Returns a function that ends the rounding."""
     encoder = model.model.visual
@@ -255,7 +255,7 @@ def main() -> None:
     processor = AutoProcessor.from_pretrained(arguments.model, local_files_only=True)
     inputs = examples(model, processor, arguments.output.with_name("examples.json"))
     torch.cuda.empty_cache()
-    # From here on the language part sees image vectors as on the chip.
+    # From here on the language decoder sees image vectors as on the chip.
     model.model.visual.register_forward_hook(round_image_vectors)
     result = quantise(model, inputs)
     arguments.output.parent.mkdir(parents=True, exist_ok=True)

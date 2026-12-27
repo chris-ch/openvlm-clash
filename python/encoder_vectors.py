@@ -1,4 +1,4 @@
-"""Write test vectors for the vector unit of the image encoder, from the plain integers of encoder.py.
+"""Write test vectors for the vector unit of the vision encoder, from the plain integers of encoder.py.
 
 Numbers are written as text, one line for each field, all in the formats of doc/encoder.md.
 """
@@ -43,7 +43,7 @@ def product(encoder: Encoder, matrix: Matrix, inputs: tuple) -> dict:
 
 def matrices(encoder: Encoder, generator, sample: dict | None) -> dict[str, dict]:
     result = {}
-    for columns in (256, 768, 1536, 4096, 9216):  # the last two: feed-forward networks of the encoder and of the language part
+    for columns in (256, 768, 1536, 4096, 9216):  # the last two: feed-forward networks of the encoder and of the language decoder
         integers = torch.randint(-8, 8, (6, columns), generator=generator)
         scales = torch.randint(1, 256, (6, columns // 32), generator=generator).double()
         scales[0, 0] = 255
@@ -60,7 +60,7 @@ def matrices(encoder: Encoder, generator, sample: dict | None) -> dict[str, dict
         exponent = int(sample["exponent"])
         matrix = Matrix(sample["integers"], sample["coded"].double() * 2.0**exponent, sample["matrix bias"].double() / 2**16, exponent)
         result["real matrix"] = product(encoder, matrix, sample["inputs"])
-    # Q times K: heads of 64 (encoder) and 256 (language part). Four queries, 5 keys, INT8 up to both ends.
+    # Q times K: heads of 64 (encoder) and 256 (language decoder). Four queries, 5 keys, INT8 up to both ends.
     for size in (64, 256):
         q, k = (torch.randint(-127, 128, (n, size), generator=generator) for n in (4, 5))
         q[1], k[2], k[3] = 127, 127, -127

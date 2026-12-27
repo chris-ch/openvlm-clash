@@ -9,7 +9,7 @@ import Data.Maybe (isJust)
 import OpenLLM.Arithmetic (delayLine, flagDelay, roundingShifter)
 import OpenLLM.Exponential (exponential)
 
--- | Heads of 64 elements for the image encoder, of 256 for the language part.
+-- | Heads of 64 elements for the vision encoder, of 256 for the language decoder.
 data HeadSize = Elements64 | Elements256
   deriving (Generic, NFDataX, Show, Eq)
 

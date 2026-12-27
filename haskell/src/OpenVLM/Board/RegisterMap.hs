@@ -16,13 +16,13 @@ data Register
   | Control
   | Status
   | Image          -- ^ start of the chip's area of memory in the lower window, divided by 4,096
-  | Cycles         -- ^ since the last start, while a half works
+  | Cycles         -- ^ since the last start, while a stage works
   | Beats          -- ^ taken from memory since the last start
-  | Progress       -- ^ the layer of each half, and the group of patches of the encoder
+  | Progress       -- ^ the layer of each stage, and the group of patches of the encoder
   | Window         -- ^ the first beat that is in the lower window; the beats before it are in the upper one
   | Upper          -- ^ start of the upper window, divided by 4,096
   | EncoderStart   -- ^ the first of 16 registers: the setting of the encoder, field after field
-  | LanguageStart  -- ^ the first of 16 registers: the setting of the language part, field after field
+  | LanguageStart  -- ^ the first of 16 registers: the setting of the language decoder, field after field
   | Candidates     -- ^ the first of two registers for each of the 20 best words: its row, then its value. Then the next position.
   deriving (Show, Eq, Enum, Bounded)
 
@@ -53,7 +53,7 @@ identification = 0x4F564C4D
 version :: BitVector 32
 version = 2  -- 2: the two windows of memory
 
--- | Bits of 'Control' and 'Status'. A start sets one bit of 'Control': the encoder's, or the language part's. Writing a 1 to the
+-- | Bits of 'Control' and 'Status'. A start sets one bit of 'Control': the encoder's, or the language decoder's. Writing a 1 to the
 -- finished bit of 'Status' clears it.
 encoderBit, languageBit, busyBit, finishedBit, readErrorBit, writeErrorBit, encoderBusyBit, languageBusyBit :: Int
 encoderBit      = 0

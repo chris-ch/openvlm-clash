@@ -1,5 +1,5 @@
 -- | The matrix engine: multiplies rows arriving from memory by INT8 vectors held on the chip, for four positions at once.
--- It serves the image encoder and the language part. The arithmetic is in doc/encoder.md, and in python/encoder.py bit for bit.
+-- It serves the vision encoder and the language decoder. The arithmetic is in doc/encoder.md, and in python/encoder.py bit for bit.
 --
 -- The multipliers and adder trees are those of openllm-clash. Different from its engine: every 128 elements of a vector have
 -- a scale of their own, which is applied before the blocks are added up, and every row has a bias.

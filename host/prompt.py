@@ -1,4 +1,4 @@
-"""The question as the language part takes it: its words, where the image vectors go, and the place of every position, from the
+"""The question as the language decoder takes it: its words, where the image vectors go, and the place of every position, from the
 files that come with Qwen3.5-4B (tokenizer.json and chat_template.jinja). No model library is needed, so that it runs on the board;
 a test compares it with the processor of the model library on the PC.
 """

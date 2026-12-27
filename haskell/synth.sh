@@ -6,14 +6,14 @@ cd "$(dirname "$0")"
 sister=../../Qwen3-1.7B.clash/haskell
 case ${1:-} in
   state_unit)          top=stateUnitTop;         source=src/OpenVLM/State/Unit.hs ;;
-  encoder_vector_unit) top=encoderVectorUnitTop; source=src/OpenVLM/Encoder/VectorUnit.hs ;;
+  encoder_vector_unit) top=encoderVectorUnitTop; source=src/OpenVLM/Vision/VectorUnit.hs ;;
   matrix_engine)       top=matrixEngineTop;      source=src/OpenVLM/Engine.hs ;;
   attention)           top=attentionTop;         source=src/OpenVLM/Attention/Unit.hs ;;
   converter)           top=converterTop;         source=src/OpenVLM/Converter.hs ;;
   convolution)         top=convolutionTop;       source=src/OpenVLM/Language/Convolution.hs ;;
   gates)               top=gatesTop;             source=src/OpenVLM/Language/Gates.hs ;;
-  encoder)             top=encoderTop;           source=src/OpenVLM/Encoder/Layers.hs; limit=-fclash-spec-limit=100 ;;
-  encoder_simulation)  top=encoderSimulationTop; source=src/OpenVLM/Encoder/Layers.hs; limit=-fclash-spec-limit=100 ;;
+  encoder)             top=encoderTop;           source=src/OpenVLM/Vision/Layers.hs; limit=-fclash-spec-limit=100 ;;
+  encoder_simulation)  top=encoderSimulationTop; source=src/OpenVLM/Vision/Layers.hs; limit=-fclash-spec-limit=100 ;;
   language)            top=languageTop;          source=src/OpenVLM/Language/Layers.hs; limit=-fclash-spec-limit=100 ;;
   language_simulation) top=languageSimulationTop; source=src/OpenVLM/Language/Layers.hs; limit=-fclash-spec-limit=100 ;;
   chip)                top=chipTop;              source=src/OpenVLM/Chip.hs; limit=-fclash-spec-limit=100 ;;

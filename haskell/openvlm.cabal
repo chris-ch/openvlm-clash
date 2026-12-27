@@ -2,7 +2,7 @@ cabal-version:  3.4
 
 name:           openvlm
 version:        0.1.0.0
-synopsis:       Hardware for the linear attention and the image encoder of Qwen3.5
+synopsis:       Hardware for the linear attention and the vision encoder of Qwen3.5
 license:        MIT
 build-type:     Simple
 
@@ -64,9 +64,9 @@ library
       OpenVLM.Board.Registers
       OpenVLM.Chip
       OpenVLM.Converter
-      OpenVLM.Encoder.Curves
-      OpenVLM.Encoder.Layers
-      OpenVLM.Encoder.VectorUnit
+      OpenVLM.Vision.Curves
+      OpenVLM.Vision.Layers
+      OpenVLM.Vision.VectorUnit
       OpenVLM.Engine
       OpenVLM.Language.Convolution
       OpenVLM.Language.Gates
@@ -96,7 +96,7 @@ test-suite openvlm-test
       OpenVLM.AttentionSpec
       OpenVLM.BoardSpec
       OpenVLM.ConverterSpec
-      OpenVLM.EncoderSpec
+      OpenVLM.VisionSpec
       OpenVLM.EngineSpec
       OpenVLM.LanguageLayersSpec
       OpenVLM.LanguageSpec

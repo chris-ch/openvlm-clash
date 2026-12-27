@@ -1,7 +1,7 @@
-"""The language part of Qwen3.5-4B in plain integers, as the planned hardware would calculate it.
+"""The language decoder of Qwen3.5-4B in plain integers, as the planned hardware would calculate it.
 
 All rules are in doc/language.md. Rounding, the conversion to INT8, the square root, the rotation and the exponential are those
-of openllm-clash; a scale for every 128 inputs of a matrix and attention with heads of 256 are those of the image encoder
+of openllm-clash; a scale for every 128 inputs of a matrix and attention with heads of 256 are those of the vision encoder
 (python/encoder.py); the state of the linear attention is that of the state unit (python/state.py). New are: the norms of
 2,560 values, the output gate of attention, the short convolution, the gates of the linear attention (sigmoid, softplus,
 exponential), the factors for the state unit, and the gated norm behind it.

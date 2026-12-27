@@ -1,12 +1,12 @@
 -- | Compares the vector unit with the integers of python/encoder.py, in haskell/test/vectors/encoder.txt, and with those of
--- python/language.py for the language part, in haskell/test/vectors/language.txt.
-module OpenVLM.EncoderSpec (spec) where
+-- python/language.py for the language decoder, in haskell/test/vectors/language.txt.
+module OpenVLM.VisionSpec (spec) where
 
 import Clash.Prelude
 import qualified Clash.Prelude as C
 import qualified Data.List as L
 import Data.Maybe (catMaybes, mapMaybe)
-import OpenVLM.Encoder.VectorUnit
+import OpenVLM.Vision.VectorUnit
 import OpenVLM.Vectors
 import Test.Hspec
 import qualified Prelude as P
@@ -76,7 +76,7 @@ single name c = case field name c of
   _   -> P.error ("not one number: " P.++ name)
 
 languageSpec :: Spec
-languageSpec = describe "Vector unit, as the language part uses it" $ do
+languageSpec = describe "Vector unit, as the language decoder uses it" $ do
   text <- runIO (P.readFile "test/vectors/language.txt")
   let given name = case [ rest | (title, _) : rest <- cases text, title == "name " P.++ name ] of
         c : _ -> c
@@ -109,7 +109,7 @@ languageSpec = describe "Vector unit, as the language part uses it" $ do
     ["norm of 2560", "norm of 256", "norm of 128, 8 more fraction bits, scale 0.002", "norm of 128, 8 more fraction bits, scale 1e-05"]
 
 encoderSpec :: Spec
-encoderSpec = describe "Vector unit of the image encoder" $ do
+encoderSpec = describe "Vector unit of the vision encoder" $ do
   text <- runIO (P.readFile "test/vectors/encoder.txt")
   let given name = case [ rest | (title, _) : rest <- cases text, title == "name " P.++ name ] of
         c : _ -> c

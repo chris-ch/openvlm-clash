@@ -1,4 +1,4 @@
-"""The chip as the software on the ARM processor sees it: registers, memory, and the two halves. The addresses are those of
+"""The chip as the software on the ARM processor sees it: registers, memory, and the two stages. The addresses are those of
 haskell/src/OpenVLM/Board/RegisterMap.hs (a test checks that they agree) and are described in doc/board.md.
 
 Memory is counted in beats of 64 bytes, as the chip counts it. The board's memory is two windows of 2 GB that are not next to each
@@ -23,7 +23,7 @@ CONTROL = dict(encoder=0, language=1)
 STATUS = dict(busy=0, finished=1, read_error=2, write_error=3, encoder_busy=4, language_busy=5)
 CANDIDATES, CANDIDATE_STRIDE, VALID = 20, 256, 31
 FRACTION = 256  # values of the best words have 8 fraction bits
-# The fields of each setting, in the order of Encoder.Start and Language.Start, one register each.
+# The fields of each setting, in the order of Vision.Start and Language.Start, one register each.
 ENCODER = ("patches", "layers", "weights", "ends", "colours", "positions", "hidden", "angles", "queries", "keys", "values",
            "key_scales", "value_scales", "vectors")
 LANGUAGE = ("first", "count", "first_layer", "layers", "context", "weights", "hidden", "angles", "keys", "values", "key_scales",
@@ -32,7 +32,7 @@ REGISTER_ADDRESS = 0xA000_0000  # as in openllm-clash's block design
 UPPER = 0x8_0000_0000  # the board's upper window of 2 GB, all of it for the weights of the language layers
 LOWER = 0x5800_0000    # the last 640 MB of the lower window, for everything else: Linux stays below it (mem=1408M, board/setup.sh)
 WINDOW = 2**31
-PATIENCE = 120  # seconds for one run of a half on the board
+PATIENCE = 120  # seconds for one run of a stage on the board
 PART = 2**22  # bytes copied at once into the board's memory
 
 
@@ -238,7 +238,7 @@ class Board:
 
 
 class Chip:
-    """Both halves of the chip, one run at a time."""
+    """Both stages of the chip, one run at a time."""
 
     def __init__(self, board) -> None:
         self.board = board
@@ -252,15 +252,15 @@ class Chip:
         self.cycles = 0        # of the last run
         self.total_cycles = 0
 
-    def setting(self, half: str, values: dict[str, int]) -> None:
-        fields = ENCODER if half == "encoder" else LANGUAGE
+    def setting(self, stage: str, values: dict[str, int]) -> None:
+        fields = ENCODER if stage == "encoder" else LANGUAGE
         assert set(values) == set(fields), set(values) ^ set(fields)
         for i, name in enumerate(fields):
-            self.board.put(REGISTERS[half] + 4 * i, values[name])
+            self.board.put(REGISTERS[stage] + 4 * i, values[name])
 
-    def run(self, half: str) -> None:
-        """Start one half with the setting written last, and wait until it is done."""
-        self.board.put(REGISTERS["control"], 1 << CONTROL[half])
+    def run(self, stage: str) -> None:
+        """Start one stage with the setting written last, and wait until it is done."""
+        self.board.put(REGISTERS["control"], 1 << CONTROL[stage])
         self.board.wait()
         status = self.board.get(REGISTERS["status"])
         self.board.put(REGISTERS["status"], 1 << STATUS["finished"])
@@ -275,7 +275,7 @@ class Chip:
         self.run("encoder")
 
     def think(self, setting: dict[str, int]) -> list[list[Candidate]]:
-        """One pass of the language part. With rows of the word table, the 20 best words of each position of the pass, best first."""
+        """One pass of the language decoder. With rows of the word table, the 20 best words of each position of the pass, best first."""
         self.setting("language", setting)
         self.run("language")
         return [self.best(lane) for lane in range(setting["count"])] if setting["word_count"] else []

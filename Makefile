@@ -97,10 +97,10 @@ chip35-state: ## How many bits does the state of Qwen3.5-4B need? (after chip35-
 chip35-inputs: ## Matrix inputs of Qwen3.5-4B with a scale per vector or for every 128 values, on the 50 scenes (after chip35-scenes)
 	$(OFFLINE) $(PYTHON) python/chip35.py --model data/qwen3.5-4b --output $(CHIP35) --inputs
 
-chip35-language: ## The language part of Qwen3.5-4B in the integers of the planned hardware, on the 50 scenes (after chip35-model; ARGS="--scenes 2" for a quick check)
+chip35-language: ## The language decoder of Qwen3.5-4B in the integers of the planned hardware, on the 50 scenes (after chip35-model; ARGS="--scenes 2" for a quick check)
 	PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True $(OFFLINE) $(PYTHON) python/language.py --model data/qwen3.5-4b --weights $(CHIP35) $(ARGS)
 
-chip35-language-memory: ## The memory of a small language part before and after two passes, for the hardware test (after chip35-model; needs the GPU; ARGS=--only-mlp for the MLPs alone, ARGS="--scene 0" for a whole scene)
+chip35-language-memory: ## The memory of a small language decoder before and after two passes, for the hardware test (after chip35-model; needs the GPU; ARGS=--only-mlp for the MLPs alone, ARGS="--scene 0" for a whole scene)
 	$(OFFLINE) $(PYTHON) python/language_memory.py $(ARGS)
 
 chip35-scenes: ## Describe the 50 general scenes with Qwen3.5-4B in small numbers (ARGS=--check|--batch)
@@ -108,7 +108,7 @@ chip35-scenes: ## Describe the 50 general scenes with Qwen3.5-4B in small number
 
 ENCODER35 := data/qwen3.5-4b-chip/encoder.safetensors
 
-chip35-encoder: ## Round the image encoder of Qwen3.5-4B to 4-bit weights and compare it with 8 bits (after chip35-scenes)
+chip35-encoder: ## Round the vision encoder of Qwen3.5-4B to 4-bit weights and compare it with 8 bits (after chip35-scenes)
 	$(OFFLINE) $(PYTHON) python/encoder35.py --model data/qwen3.5-4b --output $(ENCODER35)
 	$(OFFLINE) $(PYTHON) python/encoder35.py --model data/qwen3.5-4b --output $(ENCODER35) --compare $(CHIP35)
 
@@ -118,7 +118,7 @@ chip35-encoder-scenes: ## Describe the 50 general scenes with that encoder (ARGS
 chip35-encoder-integers: ## Check the encoder in the integers of the planned hardware (after chip35-encoder; ARGS=--steps for the single steps)
 	$(OFFLINE) $(PYTHON) python/encoder.py --model data/qwen3.5-4b --encoder $(ENCODER35) --weights $(CHIP35) $(ARGS)
 
-chip35-together: ## Both halves in integers on the 50 scenes: the distance, then a description of each, word after word as on the board (after chip35-language; ARGS="--scenes 1" for a quick check, ARGS=--no-distance)
+chip35-together: ## Both stages in integers on the 50 scenes: the distance, then a description of each, word after word as on the board (after chip35-language; ARGS="--scenes 1" for a quick check, ARGS=--no-distance)
 	PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True $(OFFLINE) $(PYTHON) python/descriptions.py --model data/qwen3.5-4b --weights $(CHIP35) --encoder $(ENCODER35) $(ARGS)
 
 hardware-vectors: ## Write the test vectors for the hardware, from the integers in python/state.py, python/encoder.py and python/language.py
@@ -129,8 +129,8 @@ hardware-vectors: ## Write the test vectors for the hardware, from the integers 
 hardware-test: ## Test the hardware against those vectors (Haskell/Clash, in the container of openllm-clash); without the slow layers
 	tools/container.sh cabal test openvlm-test --test-show-details=direct --test-option=--skip --test-option=Layers $(ARGS)
 
-MATCH ?= Layers of the language part
-hardware-test-language: ## The language part on real weights, two passes each (an hour or more; needs make chip35-language-memory with no ARGS, ARGS=--normal, ARGS=--linear); MATCH="normal" for one case
+MATCH ?= Layers of the language decoder
+hardware-test-language: ## The language decoder on real weights, two passes each (an hour or more; needs make chip35-language-memory with no ARGS, ARGS=--normal, ARGS=--linear); MATCH="normal" for one case
 	tools/container.sh cabal test openvlm-test --test-show-details=direct --test-option=--match --test-option="$(MATCH)" $(ARGS)
 
 hardware-test-layers: ## The whole encoder on real weights, two runs at once (about 30 minutes; needs make chip35-encoder-integers ARGS=--steps)
@@ -151,7 +151,7 @@ hardware-picture: ## A whole picture, 1,024 patches and 24 layers, with Verilato
 	$(OFFLINE) $(PYTHON) python/encoder.py --model data/qwen3.5-4b --encoder $(ENCODER35) --weights $(CHIP35) --picture
 	tools/simulator.sh encoder run encoder-picture $(ARGS)
 
-hardware-language-simulator: ## Compile the whole language part with Verilator, from the Verilog of Clash
+hardware-language-simulator: ## Compile the whole language decoder with Verilator, from the Verilog of Clash
 	tools/container.sh ./synth.sh language_simulation
 	tools/simulator.sh language build
 
@@ -163,11 +163,11 @@ hardware-language-simulate: ## The cases of hardware-test-language on the Verilo
 hardware-language-scene: ## All 32 layers and the word table on scene 0 with Verilator: the prompt and 4 words (hours; after hardware-language-simulator and make chip35-language-memory ARGS="--scene 0")
 	tools/simulator.sh language run language-memory-scene $(ARGS)
 
-hardware-chip-simulator: ## Compile both halves on one set of blocks with Verilator, from the Verilog of Clash
+hardware-chip-simulator: ## Compile both stages on one set of blocks with Verilator, from the Verilog of Clash
 	tools/container.sh ./synth.sh chip_simulation
 	tools/simulator.sh chip build
 
-hardware-chip-picture: ## A picture to its words on both halves with Verilator (after hardware-chip-simulator and make chip35-language-memory ARGS="--scene 0 --picture"; NAME= for a smaller case)
+hardware-chip-picture: ## A picture to its words on both stages with Verilator (after hardware-chip-simulator and make chip35-language-memory ARGS="--scene 0 --picture"; NAME= for a smaller case)
 	tools/simulator.sh chip run $(or $(NAME),language-memory-picture) $(ARGS)
 
 hardware-board-simulator: ## Compile the whole board (chip, memory ports, registers) with Verilator, for the software in host/
@@ -176,7 +176,7 @@ hardware-board-simulator: ## Compile the whole board (chip, memory ports, regist
 
 HOST := uv run --project host
 
-board-memory: ## The memory of the board before the first picture, for host/: the weights of both halves, to data/board/ (2.5 GB; needs the GPU)
+board-memory: ## The memory of the board before the first picture, for host/: the weights of both stages, to data/board/ (2.5 GB; needs the GPU)
 	$(OFFLINE) $(PYTHON) python/board_memory.py $(ARGS)
 
 describe-board: ## A picture to its description by the software of host/, on the simulated board (after board-memory and hardware-board-simulator; IMAGE=, ARGS=--json; many hours)

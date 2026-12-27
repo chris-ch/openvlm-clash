@@ -61,7 +61,7 @@ def main() -> None:
     parser.add_argument("--model", type=Path, required=True, help="folder of the unchanged model")
     parser.add_argument("--weights", type=Path, required=True, help="4-bit weights from chip.py")
     parser.add_argument("--activations", action="store_true", help="instead, take the INT8 values apart")
-    parser.add_argument("--encoder", action="store_true", help="instead, the image encoder in 8 bits")
+    parser.add_argument("--encoder", action="store_true", help="instead, the vision encoder in 8 bits")
     arguments = parser.parse_args()
     logging.set_verbosity_error()
     logging.disable_progress_bar()
@@ -102,7 +102,7 @@ def main() -> None:
         return
     if arguments.encoder:
         round_encoder_weights(model)
-        measure("image encoder: weights in 8 bits", False)
+        measure("vision encoder: weights in 8 bits", False)
         finer = {
             "one scale per vector": (0, 0), "only into the matrices": (0, None), "only Q, K and V": (None, 0),
             "a scale for every 128": (128, 0), "a scale for every 32": (32, 32),

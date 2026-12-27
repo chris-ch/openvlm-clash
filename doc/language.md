@@ -1,13 +1,13 @@
-# The language part
+# The language decoder
 
-Integer arithmetic for the language part of Qwen3.5-4B, as the planned hardware should calculate it. The same rules in Python:
+Integer arithmetic for the language decoder of Qwen3.5-4B, as the planned hardware should calculate it. The same rules in Python:
 [`python/language.py`](../python/language.py), run with `make chip35-language`. How well it works is in the
 [results](results.md#the-language-part-in-integers).
 
 The calculating blocks are built and bit-exact against `language.py`: the [state unit](state-unit.md), the short convolution and the
-gates (`haskell/src/OpenVLM/Language/`), and the blocks of the image encoder ([encoder.md](encoder.md)), which were made for both halves from
+gates (`haskell/src/OpenVLM/Language/`), and the blocks of the vision encoder ([encoder.md](encoder.md)), which were made for both stages from
 the start. The sequencer that drives them through a layer is built: both kinds of layer, and the word table with the 20 best words, are bit-exact on real weights in Clash simulation, and the whole
-language part is bit-exact in Verilator on one scene (10.3 s for the prompt, 152 ms per word, in cycles at 250 MHz).
+language decoder is bit-exact in Verilator on one scene (10.3 s for the prompt, 152 ms per word, in cycles at 250 MHz).
 
 ## What it calculates
 

@@ -24,7 +24,7 @@ def loaded(folder: Path):
     bits = {"load_in_4bit": True, "bnb_4bit_quant_type": "nf4", "bnb_4bit_compute_dtype": torch.bfloat16}
     if not folder.name.startswith("internvl"):
         bits = {"load_in_8bit": True}
-    # The image encoder and the output matrix stay in 16 bits.
+    # The vision encoder and the output matrix stay in 16 bits.
     compression = BitsAndBytesConfig(
         **bits, llm_int8_skip_modules=["vision_tower", "visual", "multi_modal_projector", "lm_head"])
     model = AutoModelForImageTextToText.from_pretrained(
@@ -41,9 +41,9 @@ def main() -> None:
     parser.add_argument("--chip", type=Path, help="4-bit weights from chip.py: answer as the chip would")
     parser.add_argument("--chip35", type=Path, help="4-bit weights from chip35.py: answer as new hardware would")
     parser.add_argument("--state", type=int, default=16, help="with --chip35: bits for the state of the linear attention")
-    parser.add_argument("--encoder4", type=Path, help="with --chip35: 4-bit weights for the image encoder, from encoder35.py")
+    parser.add_argument("--encoder4", type=Path, help="with --chip35: 4-bit weights for the vision encoder, from encoder35.py")
     parser.add_argument("--encoder8", nargs="?", const="vector", choices=("vector", "128", "weights"),
-                        help="the image encoder in 8 bits: one scale per vector, one for every 128 values, or only the weights")
+                        help="the vision encoder in 8 bits: one scale per vector, one for every 128 values, or only the weights")
     parser.add_argument("--detail", action="store_true", help="Qwen3-VL only: the image's own resolution, as in describe.py")
     parser.add_argument("--batch", type=int, default=BATCH, help="images at a time; another number changes the last digits, so the wording")
     arguments = parser.parse_args()

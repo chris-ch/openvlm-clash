@@ -1,7 +1,7 @@
-# One design for both halves
+# One design for both stages
 
-How the image encoder and the language part of Qwen3.5-4B share one FPGA. **A design on paper**, from the blocks that are built and measured
-([results](results.md#do-the-image-encoder-and-the-language-part-fit-on-the-kr260-together)) and from the integer arithmetic of both halves
+How the vision encoder and the language decoder of Qwen3.5-4B share one FPGA. **A design on paper**, from the blocks that are built and measured
+([results](results.md#do-the-image-encoder-and-the-language-part-fit-on-the-kr260-together)) and from the integer arithmetic of both stages
 ([encoder.md](encoder.md), [language.md](language.md)). Sizes marked "estimate" are not measured.
 
 > **Built, 2026-12-24:** both sequencers drive one set of blocks (`OpenVLM.Chip`). A picture goes to its first words bit-exact in Verilator,
@@ -11,7 +11,7 @@ How the image encoder and the language part of Qwen3.5-4B share one FPGA. **A de
 
 ## The idea
 
-For each picture, the encoder works first (about 4 s, simulated), then the language part reads the image vectors and the question, and writes
+For each picture, the encoder works first (about 4 s, simulated), then the language decoder reads the image vectors and the question, and writes
 the answer (about 20 to 25 s, estimate). They never work at the same time. So the calculating blocks exist once, and two sequencers take turns
 driving them: a register says which one has them.
 
@@ -25,7 +25,7 @@ ARM processor ─> │                              │ ─> multiplexers ─> m
 
 ## Block by block
 
-| Block | Built? | The encoder uses it for | The language part uses it for | What has to change |
+| Block | Built? | The encoder uses it for | The language decoder uses it for | What has to change |
 | --- | --- | --- | --- | --- |
 | Matrix engine | yes, here | all matrices, Q times K | all matrices, the word table at the end, Q times K | nothing: rows of 2,560 inputs (2 + 20 beats) and 9,216 (5 + 72) were planned; the bias beat holds 0; weights in groups of 32 as in `chip35.py` |
 | Attention | yes, here | heads of 64, all patches | heads of 256, causal | nothing: a round of four queries of one position gets K and V only up to that position. Tested 2026-12-22 |
@@ -40,8 +40,8 @@ ARM processor ─> │                              │ ─> multiplexers ─> m
 ## Decisions in this design
 
 - **The calculating blocks are those built here,** not those of openllm-clash: they already take a scale for every 128 inputs, which is now the
-  standard of the language part. openllm-clash is used as a library for its vector unit inside ours, the 20 best words, the memory ports and the registers.
-- **Two sequencers, not one.** The encoder's is built and bit-exact. The language part gets its own, in the same style: steps fixed in hardware.
+  standard of the language decoder. openllm-clash is used as a library for its vector unit inside ours, the 20 best words, the memory ports and the registers.
+- **Two sequencers, not one.** The encoder's is built and bit-exact. The language decoder gets its own, in the same style: steps fixed in hardware.
   Multiplexers in front of the shared blocks pick the one that is working: about 2,000 LUTs (estimate).
 - **Attention in rounds of the four query heads of one K and V head, for one position.** Then the four queries of a round share one last position,
   and the sequencer sends K and V only up to it: the attention unit needs no change. For four positions per pass, K and V of a head are read four times; with the few hundred
@@ -55,8 +55,8 @@ ARM processor ─> │                              │ ─> multiplexers ─> m
 
 | | Size (estimate) |
 | --- | --- |
-| Language part: weights in 4 bits with their scales, the word table included | about 2.1 GB |
-| Image encoder: weights in 4 bits | about 0.2 GB |
+| Language decoder: weights in 4 bits with their scales, the word table included | about 2.1 GB |
+| Vision encoder: weights in 4 bits | about 0.2 GB |
 | State, convolution, K and V, image vectors, buffers | about 0.05 GB |
 | **Together** | **about 2.4 GB** |
 
@@ -68,7 +68,7 @@ openllm-clash gives the chip the upper 2 GB of the 4 GB and leaves the lower hal
 1. Vector unit: the table of four functions, the product, the constant of the norms; bit-exact against `language.py`.
 2. Attention: nothing, K and V go only up to the position of the round. Conversion: the sums of the squares. Done 2026-12-22.
 3. The two new blocks: short convolution and gates. Done 2026-12-22.
-4. The language sequencer: one layer of each kind, then the whole language part, bit-exact against `language.py`, in Clash and in Verilator.
+4. The language sequencer: one layer of each kind, then the whole language decoder, bit-exact against `language.py`, in Clash and in Verilator.
    Done (2026-12-24): bit-exact in Verilator on one whole scene, 152 ms per word.
 5. Both sequencers on the shared blocks: a picture and its description in Verilator; then the size with Vivado.
 6. The memory ports and registers of openllm-clash; then the board, once openllm-clash runs on it.

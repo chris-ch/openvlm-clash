@@ -1,4 +1,4 @@
-"""The memory of the planned board for a small language part: real weights of the first four layers of Qwen3.5-4B (three linear,
+"""The memory of the planned board for a small language decoder: real weights of the first four layers of Qwen3.5-4B (three linear,
 one normal), the words of a short text, the first rows of the word table, and what the memory holds after each of two passes. For the test of the hardware's order of
 work (haskell/test/OpenVLM/LanguageLayersSpec.hs). `--only-mlp`, `--normal` and `--linear` write smaller cases for the parts of that test.
 
@@ -219,7 +219,7 @@ def scene(language: Language, folder: Path, index: int, answer: int, positions: 
 
     `picture`: the image vectors of the integer encoder (S16.16), and the layout and the memory before and after of that encoder, from
     encoder_memory.memories. The vectors go into x as they are, in place of the saved ones; the encoder's memory follows the language
-    part's, without its own place for the vectors: it writes them straight into x, where they are 0 before."""
+    decoder's, without its own place for the vectors: it writes them straight into x, where they are 0 before."""
     saved = SAVED.format(2) if index < 2 and Path(SAVED.format(2)).exists() else SAVED.format("all")
     chosen_scene = torch.load(saved)["scenes"][index]
     tokens, predicted = chosen_scene["words"], chosen_scene["predicted"]
@@ -308,7 +308,7 @@ def main() -> None:
     parser.add_argument("--positions", type=int, help="with --scene: only so many positions of the prompt, and no answer; to OUTPUT-scene-LAYERS-POSITIONS")
     parser.add_argument("--layers", type=int, help="with --scene: only so many layers")
     parser.add_argument("--picture", action="store_true", help="with --scene: the image vectors of the integer encoder, and its memory "
-                        "too, for the test of both halves; to OUTPUT-picture")
+                        "too, for the test of both stages; to OUTPUT-picture")
     parser.add_argument("--encoder-layers", type=int, help="with --picture: only so many layers of the encoder (24), for a quick test")
     parser.add_argument("--encoder", type=Path, default=Path("data/qwen3.5-4b-chip/encoder.safetensors"), help="4-bit weights of the encoder")
     arguments = parser.parse_args()

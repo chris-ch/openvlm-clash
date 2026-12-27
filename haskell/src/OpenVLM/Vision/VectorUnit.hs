@@ -1,10 +1,10 @@
--- | The element-wise work of both halves of the model on S16.16 values, four per cycle: LayerNorm and RMSNorm, four functions
+-- | The element-wise work of both stages of the model on S16.16 values, four per cycle: LayerNorm and RMSNorm, four functions
 -- (GELU, SiLU, sigmoid, softplus), a function of one vector times another, the rotation of Q and K, and the residual addition.
 -- The arithmetic is in doc/encoder.md and doc/language.md, and in python/encoder.py and python/language.py bit for bit.
 --
 -- The vector unit of openllm-clash does the norms, the rotation and the addition. In front of it the mean is subtracted;
 -- behind it the bias is added. The functions have their own way.
-module OpenVLM.Encoder.VectorUnit
+module OpenVLM.Vision.VectorUnit
   ( Operation(..), Function(..), Size(..), Group(..), Outputs(..), ResultCycles, vectorUnit, encoderVectorUnitTop
   ) where
 
@@ -13,7 +13,7 @@ import Data.Maybe (fromMaybe, isJust)
 import OpenLLM.Arithmetic (delayLine, flagDelay, saturated)
 import OpenLLM.VectorUnit (Size(..))
 import qualified OpenLLM.VectorUnit as Library
-import OpenVLM.Encoder.Curves (CurveCycles, Function(..), curve)
+import OpenVLM.Vision.Curves (CurveCycles, Function(..), curve)
 
 data Operation
   = Measurement Size  -- ^ first pass of a norm: no output. The size the unit is told; the weights of the norm make up for the difference

@@ -25,7 +25,7 @@ def test_the_addresses_are_those_of_the_hardware():
 
 
 def test_the_settings_have_the_fields_of_the_hardware():
-    layers = (ROOT / "haskell" / "src" / "OpenVLM" / "Encoder" / "Layers.hs").read_text(), \
+    layers = (ROOT / "haskell" / "src" / "OpenVLM" / "Vision" / "Layers.hs").read_text(), \
              (ROOT / "haskell" / "src" / "OpenVLM" / "Language" / "Layers.hs").read_text()
     for text, fields in zip(layers, (ENCODER, LANGUAGE)):
         body = re.search(r"^data Start = Start\n(.*?)\n  \}", text, re.MULTILINE | re.DOTALL).group(1)

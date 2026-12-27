@@ -1,12 +1,12 @@
-# The image encoder
+# The vision encoder
 
-Integer arithmetic for the image encoder of Qwen3.5-4B, as the planned hardware should calculate it. The same rules in Python:
+Integer arithmetic for the vision encoder of Qwen3.5-4B, as the planned hardware should calculate it. The same rules in Python:
 [`python/encoder.py`](../python/encoder.py). How well it works is in the
 [results](results.md#the-image-encoder-in-integers).
 
 The order in which the blocks work is designed in [encoder-order.md](encoder-order.md), not built yet.
 
-**Built so far:** the [vector unit](#the-vector-unit) in [`haskell/src/OpenVLM/Encoder`](../haskell/src/OpenVLM/Encoder), the [matrix engine](#the-matrix-engine) in
+**Built so far:** the [vector unit](#the-vector-unit) in [`haskell/src/OpenVLM/Vision`](../haskell/src/OpenVLM/Vision), the [matrix engine](#the-matrix-engine) in
 [`haskell/src/OpenVLM/Engine.hs`](../haskell/src/OpenVLM/Engine.hs), the [attention](#the-attention) in [`haskell/src/OpenVLM/Attention`](../haskell/src/OpenVLM/Attention), and the
 [conversion to INT8](#the-conversion-to-int8) in [`haskell/src/OpenVLM/Converter.hs`](../haskell/src/OpenVLM/Converter.hs).
 
@@ -47,7 +47,7 @@ the scores are divided by 8, which is a shift.
 written, so it needs no pass of its own.
 
 The vector unit of openllm-clash has no size for 1,024 values. It is told 2,048, so it divides the sum of the squares by twice too much, and the result is √2 too large. The weights of the norm are
-divided by √2 beforehand. The small constant that avoids a division by zero is then twice as large, 0.000002, which does not matter: the smallest mean square seen is 0.02. The language part can use
+divided by √2 beforehand. The small constant that avoids a division by zero is then twice as large, 0.000002, which does not matter: the smallest mean square seen is 0.02. The language decoder can use
 the same trick for its 2,560 values.
 
 **GELU.** A table of 512 steps from -8 to 8 with straight lines in between, 16 fraction bits. Above 8 the result is x, below -8 it is 0. The same table serves the last network after the 24
@@ -88,7 +88,7 @@ Other work can go in between the groups of a LayerNorm.
 
 ## The matrix engine
 
-It multiplies the rows of a matrix, as they arrive from memory, by the vectors of four positions. One beat of 512 bits per cycle. It is made for both the image encoder and the language part.
+It multiplies the rows of a matrix, as they arrive from memory, by the vectors of four positions. One beat of 512 bits per cycle. It is made for both the vision encoder and the language decoder.
 
 **A row in memory:** beats of 64 scales, one for every 32 weights; the bias as a 32-bit number right behind the last scale; then 128 weights per beat. The bias needs no memory on the chip this way. It costs an
 extra beat only where the scales fill their beats completely.
@@ -98,8 +98,8 @@ extra beat only where the scales fill their beats completely.
 | 1,024 | encoder | 1 + 8 |
 | 1,536 | patch embedding, two 4-bit terms | 1 + 12 |
 | 4,096 | encoder, second matrix of the feed-forward network | 3 + 32 |
-| 2,560 | language part | 2 + 20 |
-| 9,216 | language part, feed-forward network | 5 + 72 |
+| 2,560 | language decoder | 2 + 20 |
+| 9,216 | language decoder, feed-forward network | 5 + 72 |
 
 **Order of the calculation:**
 
@@ -109,7 +109,7 @@ extra beat only where the scales fill their beats completely.
 ```
 
 The first line is done by the multipliers of openllm-clash, used as a library. In its own engine the mantissa comes at the end of a row; here it comes after every beat, which allows a different one for every 128
-inputs. If all mantissas are equal, the result is the same as before, bit for bit. So the language part can keep one scale per vector.
+inputs. If all mantissas are equal, the result is the same as before, bit for bit. So the language decoder can keep one scale per vector.
 
 **Q times K** uses the same multipliers: 64 elements of K per beat, for four queries. Then there is no mantissa and no bias, and the plain sum comes out.
 
@@ -126,7 +126,7 @@ Q x K from the engine  ->  x scales of Q and K, / 8  ->  score memory, and the l
 largest - score  ->  exponential  ->  x scale of V  ->  x V, added up  ->  / sum of the exponentials  ->  S16.16
 ```
 
-| | Heads of 64 (encoder) | Heads of 256 (language part) |
+| | Heads of 64 (encoder) | Heads of 256 (language decoder) |
 | --- | --- | --- |
 | Divisor of the scores | 8 | 16 |
 | Cycles for one K or V vector | 1 | 4 |
@@ -147,7 +147,7 @@ values  ->  waiting memory, 128 groups of four        ->  x 1 / mantissa, shifte
                                   mantissa  ->  shifted to the smallest exponent of the vector  ->  scales
 ```
 
-- **Blocks** of 64 to 256 values, in any mix: 64 for a head of Q, K or V in the encoder, 128 for the input of a matrix, 256 for a head of the language part.
+- **Blocks** of 64 to 256 values, in any mix: 64 for a head of Q, K or V in the encoder, 128 for the input of a matrix, 256 for a head of the language decoder.
 - **The first values** come out about 65 cycles after the last one of their block went in.
 - **Two dividers take turns** for each of the two divisions, because one takes 20 cycles and a block of 64 values arrives in 16.
 - **Scales:** all blocks of a vector share the smallest exponent, so their mantissas come out once the vector is complete. A head of Q, K or V counts as a vector of one block.
