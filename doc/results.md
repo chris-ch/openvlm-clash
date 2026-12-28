@@ -1911,6 +1911,11 @@ chip's picture run of 2026-12-24 and the memory ports' +6% and +11% of `make boa
   model files, 13 passed, 9 skipped.
 - **Not checked:** the Haskell code was not compiled, because the container was not available. `make hardware-test` has to run once.
 - **`make board-package` will refuse the present bitstream,** because `Board.hs` is newer than `openvlm.bit`. `make bitstream` builds it again.
+- **Checked afterwards, 2026-12-28, on the PC with the container:** `make hardware-test` 91 of 91, no warnings; `make host-test` 22 of 22.
+  Merged into main. `make bitstream` built again (1 h 40 min; a first try was stopped during Clash when a session ended):
+  measured by Vivado, the same as on 2026-12-25 to the last figure: 166.665 MHz met, slack +0.035 ns, hold +0.010 ns, 83,993
+  LUTs, 112,693 registers, 135.5 block RAM tiles, 44 UltraRAMs, 4.4 W. As expected, since only names changed. `make
+  board-package` takes it again: `temp/kr260/openvlm`, version 4d0dd20, 3.4 GB.
 - **The README** was brought up to date: 72% of the LUTs (the last bitstream) instead of 74%, the two windows of memory as solved, and
   the work without a board as done.
 
