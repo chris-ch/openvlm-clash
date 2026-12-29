@@ -15,7 +15,8 @@ from PIL import Image
 from safetensors.torch import load_file, save_file
 from transformers import AutoModelForImageTextToText, AutoProcessor, logging
 
-from chip import DAMPING, SIDE, Stop, encode_scales, gptq, inverse_factor
+from chip import DAMPING, SIDE, Stop
+from rounding import encode_scales, gptq, inverse_factor
 from describe import load_image
 from rows import GROUP
 

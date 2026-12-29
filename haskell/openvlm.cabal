@@ -55,19 +55,23 @@ common project-defaults
 library
   import: project-defaults
   exposed-modules:
+      OpenVLM.Arithmetic
       OpenVLM.Attention.Scores
       OpenVLM.Attention.Unit
       OpenVLM.Attention.ValueSum
       OpenVLM.Blocks
       OpenVLM.Board
+      OpenVLM.Board.Axi
+      OpenVLM.Board.MemoryPorts
+      OpenVLM.Board.RegisterBus
       OpenVLM.Board.RegisterMap
       OpenVLM.Board.Registers
+      OpenVLM.Candidates
       OpenVLM.Chip
       OpenVLM.Converter
-      OpenVLM.Vision.Curves
-      OpenVLM.Vision.Layers
-      OpenVLM.Vision.VectorUnit
       OpenVLM.Engine
+      OpenVLM.Engine.Lane
+      OpenVLM.Exponential
       OpenVLM.Language.Convolution
       OpenVLM.Language.Gates
       OpenVLM.Language.Layers
@@ -77,6 +81,10 @@ library
       OpenVLM.State.Rows
       OpenVLM.State.Tile
       OpenVLM.State.Unit
+      OpenVLM.VectorUnit
+      OpenVLM.Vision.Curves
+      OpenVLM.Vision.Layers
+      OpenVLM.Vision.VectorUnit
   hs-source-dirs:
       src
   -- Clash needs clash-lib to write attributes into the Verilog.
@@ -84,7 +92,6 @@ library
       base
     , clash-lib
     , clash-prelude
-    , openllm
   build-tool-depends:
       clash-ghc:clash
 
@@ -95,15 +102,21 @@ test-suite openvlm-test
   other-modules:
       OpenVLM.AttentionSpec
       OpenVLM.BoardSpec
+      OpenVLM.CandidatesSpec
       OpenVLM.ConverterSpec
-      OpenVLM.VisionSpec
       OpenVLM.EngineSpec
+      OpenVLM.ExponentialSpec
       OpenVLM.LanguageLayersSpec
       OpenVLM.LanguageSpec
       OpenVLM.LayersSpec
       OpenVLM.MemoryModel
+      OpenVLM.MemoryPortsSpec
+      OpenVLM.Reference
       OpenVLM.StateSpec
+      OpenVLM.VectorFiles
+      OpenVLM.VectorUnitSpec
       OpenVLM.Vectors
+      OpenVLM.VisionSpec
   hs-source-dirs:
       test
   build-depends:
@@ -113,8 +126,8 @@ test-suite openvlm-test
     , containers
     , directory
     , hspec
-    , openllm
     , openvlm
+    , QuickCheck
   ghc-options:
     -threaded
     -rtsopts

@@ -10,7 +10,7 @@ module OpenVLM.Converter
 
 import Clash.Prelude
 import Data.Maybe (fromMaybe, isJust)
-import OpenLLM.Arithmetic (delayLine, divider, flagDelay, leadingZeros, roundingShifter)
+import OpenVLM.Arithmetic (delayLine, divider, flagDelay, leadingZeros, roundingShifter, wideProduct)
 
 -- | A block has at least 16 groups and at most 64.
 data Group = Group
@@ -94,12 +94,12 @@ converter input = (converted, scales, squares)
   waiting = asyncRam d128 (counter leaving) ((\v a g -> if v then Just (a, (values g, blockEnd g)) else Nothing) <$> valid0 <*> arrived <*> group0)
   factor = asyncRam d16 block ((\c a r n -> if c then Just (a, (r, n)) else Nothing) <$> close51 <*> known <*> reciprocal51 <*> amount51)
 
-  -- 1 cycle for the memories, 5 for the product, 3 for rounding, 1 for clipping.
+  -- 1 cycle for the memories, 5 for the product (two DSP slices, 'wideProduct'), 3 for rounding, 1 for clipping.
   converted = (\v x -> if v then Just x else Nothing) <$> flagDelay d10 leaving <*> bundle (map scaled (unbundle (pipe (repeat 0) (fst <$> waiting))))
   factor1 = pipe (0, 0) factor
   scaled x = pipe 0 (clipped <$> roundingShifter wide (delayLine d5 0 (snd <$> factor1)))
    where
-    product' = (pipe 0 . pipe 0 . pipe 0 . pipe 0) (mul <$> pipe 0 x <*> pipe 0 (fst <$> factor1)) :: Signal dom (Signed 50)
+    product' = pipe 0 (wideProduct 0 x (fst <$> factor1)) :: Signal dom (Signed 50)
     wide = resize <$> product' :: Signal dom (Signed 52)
   clipped :: Signed 16 -> Signed 8
   clipped = truncateB . max (-127) . min 127

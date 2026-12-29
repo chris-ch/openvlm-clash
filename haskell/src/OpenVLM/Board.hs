@@ -1,5 +1,5 @@
 -- | The complete design for the FPGA of the KR260: both stages on one set of blocks ("OpenVLM.Chip"), with the memory ports
--- and the register bus of openllm-clash, used as a library, and the registers of "OpenVLM.Board.Registers". Everything outside
+-- ("OpenVLM.Board.MemoryPorts") and the register bus that came from openllm-clash, and the registers of "OpenVLM.Board.Registers". Everything outside
 -- is standard AXI, so it connects directly to the processor: four 128-bit ports to DRAM, one AXI-Lite port for the registers,
 -- and an interrupt.
 --
@@ -9,10 +9,8 @@ module OpenVLM.Board
   ) where
 
 import Clash.Prelude
-import OpenLLM.Board.Axi (LiteIn, LiteOut, MasterIn, MasterOut)
-import OpenLLM.Board.MemoryPorts (Page, memoryPorts)
-import qualified OpenLLM.Transformer.Reader as Library
-import qualified OpenLLM.Transformer.Transformer as Library
+import OpenVLM.Board.Axi (LiteIn, LiteOut, MasterIn, MasterOut)
+import OpenVLM.Board.MemoryPorts (Page, memoryPorts)
 import OpenVLM.Board.Registers (Windows(..), registers)
 import OpenVLM.Chip (chip)
 import OpenVLM.Memory (Address, Burst(..), Memory(..), Requests(..), Write(..))
@@ -25,10 +23,10 @@ board
 board bus ports = (answer, masters, interrupt)
  where
   (vision, language, requests, best) = chip encoderStart languageStart
-    ((ours memory) { burstAccepted = accepted, writeAccepted = writeAccepted' })
-  (pieces, accepted) = pageCutter (border <$> places) (burst requests) (Library.burstAccepted memory)
-  (page, moved, writes, writeAccepted') = windows places pieces (writeRequest requests) (Library.writeAccepted memory)
-  (memory, masters, errors) = memoryPorts page (theirs requests { burst = moved, writeRequest = writes }) ports
+    (memory { burstAccepted = accepted, writeAccepted = writeAccepted' })
+  (pieces, accepted) = pageCutter (border <$> places) (burst requests) (burstAccepted memory)
+  (page, moved, writes, writeAccepted') = windows places pieces (writeRequest requests) (writeAccepted memory)
+  (memory, masters, errors) = memoryPorts page (requests { burst = moved, writeRequest = writes }) ports
   (answer, encoderStart, languageStart, places, interrupt) = registers bus vision language (taken requests) errors best
 
 -- | The two windows of DRAM: the board's 4 GB are two windows of 2 GB, far apart, and the weights of the language decoder alone are
@@ -74,15 +72,7 @@ pageCutter end burst' portsAccept = (offered, acceptedWhole)
   -- The sequencers' burst is done once nothing of it is left for later.
   acceptedWhole = (\e ok -> (ok &&) . maybe False (\whole@(Burst _ n) -> let Burst _ m = piece e whole in m == n)) <$> end <*> portsAccept <*> now
 
--- | The requests of the chip, in the types of openllm-clash: the same fields.
-theirs :: Requests dom -> Library.Requests dom
-theirs (Requests b t w) = Library.Requests (fmap (\(Burst a n) -> Library.Burst a n) <$> b) t (fmap (\(Write p m v) -> Library.Write p m v) <$> w)
-
--- | What the memory ports tell the chip.
-ours :: Library.Memory dom -> Memory dom
-ours (Library.Memory a i w v) = Memory a i w v
-
--- | With the ports of openllm-clash's accelerator, so that its block design (tools/board.tcl there) connects it to the processor.
+-- | With the ports of openllm-clash's accelerator, so that the block design of tools/board.tcl connects it to the processor.
 {-# ANN boardTop
   (Synthesize
     { t_name   = "board"

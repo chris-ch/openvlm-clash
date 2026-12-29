@@ -5,8 +5,8 @@ module OpenVLM.BoardSpec (spec) where
 import Clash.Prelude
 import qualified Data.List as L
 import Data.Maybe (catMaybes, isJust)
-import OpenLLM.Board.Axi (LiteIn(..), LiteOut(..))
-import OpenLLM.Board.MemoryPorts (PortErrors(..))
+import OpenVLM.Board.Axi (LiteIn(..), LiteOut(..))
+import OpenVLM.Board.MemoryPorts (PortErrors(..))
 import OpenVLM.Board (pageCutter, windows)
 import OpenVLM.Board.RegisterMap (Register(..), byteAddress, finishedBit, identification)
 import OpenVLM.Board.Registers (Windows(..), encoderSetting, languageSetting, registers)

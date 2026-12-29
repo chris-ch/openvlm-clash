@@ -20,7 +20,8 @@ from safetensors import safe_open
 from torch.nn import functional
 from transformers import AutoModelForImageTextToText, AutoProcessor, logging
 
-from chip import VECTORS, as_rows, quantize_groups  # makes openllm-clash available
+from chip import VECTORS, as_rows
+from rounding import quantize_groups
 from encoder import BLOCK, Encoder, Matrix
 from integer import EXP_FRACTION, KV_BITS, bit_length, rounded, saturate, shift, shift_down
 from rows import GROUP

@@ -10,9 +10,9 @@ module OpenVLM.Vision.VectorUnit
 
 import Clash.Prelude
 import Data.Maybe (fromMaybe, isJust)
-import OpenLLM.Arithmetic (delayLine, flagDelay, saturated)
-import OpenLLM.VectorUnit (Size(..))
-import qualified OpenLLM.VectorUnit as Library
+import OpenVLM.Arithmetic (delayLine, flagDelay, saturated, wideProduct)
+import OpenVLM.VectorUnit (Size(..))
+import qualified OpenVLM.VectorUnit as Library
 import OpenVLM.Vision.Curves (CurveCycles, Function(..), curve)
 
 data Operation
@@ -72,17 +72,19 @@ vectorUnit input = Outputs <$> ready' <*> results' <*> mean'
                 ((\g d -> g { Library.values = map saturated d }) <$> group1 <*> difference1)
   (ready2, results20) = Library.vectorUnit ((\v g -> if v then Just g else Nothing) <$> flagDelay d2 valid0 <*> group2)
 
-  -- The functions, and the products: the other value in two halves of 16 bits, each multiplied in its own DSP slices with a register
-  -- behind, then added up in the next cycle.
+  -- The functions, and the products: the other value in two halves of 16 bits, each multiplied in two DSP slices of its own,
+  -- split by hand ('wideProduct', 4 cycles), then added up in the next cycle.
   function0 = (\g -> case operation g of { Curve f -> f; Gated f -> f; _ -> Gelu }) <$> group0
   curves7 = traverse (curve function0) (sequenceA (values <$> group0)) :: Signal dom (Vec 4 (Signed 32))
   other7 = delayLine (SNat @CurveCycles) (repeat 0) (other <$> group0)
-  low8 = pipe (repeat 0) (zipWith (\c o -> mul c (bitCoerce (0 :: Bit, truncateB (bitCoerce o :: Unsigned 32) :: Unsigned 16) :: Signed 17)) <$> curves7 <*> other7) :: Signal dom (Vec 4 (Signed 49))
-  high8 = pipe (repeat 0) (zipWith (\c o -> mul c (truncateB (o `shiftR` 16) :: Signed 16)) <$> curves7 <*> other7) :: Signal dom (Vec 4 (Signed 48))
-  sum10 = pipe (repeat 0) (zipWith (\h l -> (resize h `shiftL` 16) + resize l + 32768) <$> pipe (repeat 0) high8 <*> pipe (repeat 0) low8) :: Signal dom (Vec 4 (Signed 65))
-  gated11 = pipe (repeat 0) (map (\x -> saturated (x `shiftR` 16)) <$> sum10) :: Signal dom (Vec 4 (Signed 32))
+  low11 = bundle (zipWith (\c o -> wideProduct 0 c ((\v -> bitCoerce (0 :: Bit, truncateB (bitCoerce v :: Unsigned 32) :: Unsigned 16) :: Signed 17) <$> o))
+                          (unbundle curves7) (unbundle other7)) :: Signal dom (Vec 4 (Signed 49))
+  high11 = bundle (zipWith (\c o -> wideProduct 1 c ((\v -> truncateB (v `shiftR` 16) :: Signed 16) <$> o))
+                           (unbundle curves7) (unbundle other7)) :: Signal dom (Vec 4 (Signed 48))
+  sum12 = pipe (repeat 0) (zipWith (\h l -> (resize h `shiftL` 16) + resize l + 32768) <$> high11 <*> low11) :: Signal dom (Vec 4 (Signed 65))
+  gated13 = pipe (repeat 0) (map (\x -> saturated (x `shiftR` 16)) <$> sum12) :: Signal dom (Vec 4 (Signed 32))
   curves20 = delayLine (SNat @(20 - CurveCycles)) (repeat 0) curves7
-  gated20 = delayLine d9 (repeat 0) gated11
+  gated20 = delayLine d7 (repeat 0) gated13
   own20 = delayLine d20 Nothing ((\g -> case operation g of { Curve _ -> Just False; Gated _ -> Just True; _ -> Nothing }) <$> group0)
   -- Behind: plus bias. All other operations add 0.
   result21 = pipe (repeat 0) ((\own c p r -> case own of { Just False -> c; Just True -> p; Nothing -> maybe (repeat 0) fst r })

@@ -152,7 +152,7 @@ def report(way: str, entries: list[dict], answers: list[str], read: Callable = c
 
 
 def single(folder: Path, weights: Path, entries: list[dict], images: list) -> list[dict]:
-    from chip import apply_formats  # needs openllm-clash
+    from chip import apply_formats  # only when needed: it loads more
 
     describer = Describer(folder)
     rows = []

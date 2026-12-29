@@ -124,7 +124,7 @@ def main() -> None:
     describer = Describer(arguments.model)
     loading_seconds = time.perf_counter() - start
     if arguments.chip:
-        from chip import apply_formats, round_encoder_activations, round_encoder_weights  # needs openllm-clash
+        from chip import apply_formats, round_encoder_activations, round_encoder_weights  # only when needed: it loads more
 
         apply_formats(describer.model, arguments.chip)
         round_encoder_weights(describer.model)

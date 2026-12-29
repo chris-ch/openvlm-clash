@@ -10,11 +10,12 @@ processor --AXI-Lite--> registers --settings, starts--> chip (both stages) --bur
 
 - **Between the chip and the memory ports:** `pageCutter`, because a burst of the chip may cross a page of 4 KiB or the end of a
   window, then `windows`, which sends each piece to the window of memory that holds it (below).
-- **From openllm-clash, as a library:** the memory ports (`OpenLLM.Board.MemoryPorts`: a burst is cut into pieces of 16 beats,
-  which go to the four ports in turn; all writes go through port 0), the register bus (`OpenLLM.Board.RegisterBus`), the AXI types,
-  and the block design with the processor (`tools/board.tcl` there, run as it is by `make bitstream`).
+- **Copied from openllm-clash** (commit 425b9d6, see [results](results.md#independent-of-openllm-clash)): the memory ports
+  (`OpenVLM.Board.MemoryPorts`: a burst is cut into pieces of 16 beats, which go to the four ports in turn; all writes go through
+  port 0), the register bus (`OpenVLM.Board.RegisterBus`), the AXI types (`OpenVLM.Board.Axi`), and the block design with the
+  processor (`tools/board.tcl`, run by `make bitstream`).
 - **Here:** the registers (`OpenVLM.Board.Registers`), their addresses (`OpenVLM.Board.RegisterMap`), and the design that joins
-  them to the chip (`OpenVLM.Board`). The chip's memory types have the same fields as those of openllm-clash.
+  them to the chip (`OpenVLM.Board`). The memory ports take the chip's memory types (`OpenVLM.Memory`) directly.
 
 ## Registers
 

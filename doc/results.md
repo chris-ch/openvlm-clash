@@ -48,6 +48,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-25 | **Reconfiguring the FPGA: left at the estimate, decided after measuring on the board** | Decided by the user. The estimate gives 37.7 s, 32.4 s or 25.3 s instead of 38.5, depending on the work; the real memory speed of the board decides whether the faster cases gain anything. See [the estimate](#reconfiguring-the-fpga-between-the-two-halves-the-estimate) |
 | 2026-12-26 | **Nothing more until the board** | Decided by the user. Four options are left, listed in the [plan](plan.md): a smaller picture, short JSON answers, the 200 MHz path, 3-bit weights. The first two need no new hardware and could bring one answer to about 15–20 s (estimate) |
 | 2026-12-27 | **The two halves are called vision encoder and language decoder,** together the two stages | Decided by the user. The names are the usual ones and say what each stage does, see [new names](#new-names-for-the-two-stages) |
+| 2026-12-29 | **This project becomes independent of openllm-clash,** and takes its fix for wide products in Vivado 2025.2 | Decided by the user. It replaces the rule to use the sister project's Haskell code as a library without copying it: what is needed is copied from its commit 425b9d6 (branch split-multipliers, not main, which has the bug), under OpenVLM names. See [independence](#independent-of-openllm-clash) |
 
 ## Choice of model
 
@@ -1918,6 +1919,60 @@ chip's picture run of 2026-12-24 and the memory ports' +6% and +11% of `make boa
   board-package` takes it again: `temp/kr260/openvlm`, version 4d0dd20, 3.4 GB.
 - **The README** was brought up to date: 72% of the LUTs (the last bitstream) instead of 74%, the two windows of memory as solved, and
   the work without a board as done.
+
+## Independent of openllm-clash
+
+2026-12-29. Decided by the user: openllm-clash (`../Qwen3-1.7B.clash`) was meant as a reference, not as a library for good. Nothing
+here may need that folder, its container image or its Docker volumes. What was needed is copied from its commit **425b9d6** (branch
+split-multipliers, which has the fix below; its main does not), under the MIT licence (Copyright (c) 2025-2026 Christophe Alexandre),
+with that commit noted at the top of each copied file.
+
+- **Haskell, copied under `OpenVLM` names:** `Arithmetic`, `VectorUnit`, `Exponential`, `Engine.Lane`, `Candidates`, `Board.Axi`,
+  `Board.MemoryPorts`, `Board.RegisterBus`. The transformer of openllm-clash is not copied: `Board.hs` only needed its record types,
+  and the memory ports now take `OpenVLM.Memory`'s own types, so the converters between the two are gone. Their tests are copied too:
+  `CandidatesSpec`, `ExponentialSpec`, `VectorUnitSpec`, the memory-port part of its `BoardSpec` (`MemoryPortsSpec`), with
+  `Reference`, `VectorFiles` and its vectors in `haskell/test/vectors/openllm/` (written by its `python/vectors.py`, not again here).
+- **Vivado:** `tools/board.tcl` and `tools/synth.tcl` copied; `board.tcl` and `board-again.tcl` write `openvlm.bit` and `openvlm.xsa`
+  themselves, so the copy steps in the Makefile are gone.
+- **Container:** its own `.devcontainer/Dockerfile` (copied), `make image`, image `openvlm-haskell:local`, volumes
+  `openvlm-cabal-state` and `openvlm-haskell-cache`; `tools/container.sh` mounts nothing else. The old image and volumes are left
+  alone: openllm-clash uses them. **Not built yet** (asked to wait).
+- **Python:** `python/rounding.py` (GPTQ, the 4-bit groups, the 8-bit scales, simulated INT8) and `python/integer.py` (rounding,
+  saturation, conversion to INT8, the norm's square root, the exponential and their tables), only the functions used, unchanged. The
+  `sys.path` to the sister folder is gone.
+- **Data:** `make setup-compare` downloads Qwen3-1.7B (revision 70d244cc, as there) into `data/qwen3-1.7b`, for `make compare`. Not
+  run yet: asked first.
+
+**The fix for Vivado 2025.2.** Vivado can build a product too wide for one DSP slice (27 x 18 bits) wrongly when registers follow it: it
+spreads it over several slices, and in some the input from the neighbouring slice loses its register (AREG=0 or BREG=0), so parts of two
+different numbers are added. No simulation and no timing report shows it; on openllm-clash's first board all candidates were wrong.
+`wideProduct` (two slices, up to 35 x 27 bits, 4 cycles) and `sliceProduct` (one slice, 3 cycles) now split by hand, in the same number
+of cycles. Our own blocks had six such products:
+
+| Block | Product | Now |
+| --- | --- | --- |
+| Converter | 32 x 18 bits | `wideProduct`, plus the same register as before |
+| Attention scores | 28 x 23 | `wideProduct` |
+| Attention value sums | 36 x 20 | three slices, as in openllm-clash |
+| Short convolution | 16 of 32 x 16 | `wideProduct` each |
+| Gates | speed x rate, 31 x 17 unsigned | `wideProduct`; the rounding moves behind its last register, so the cycles stay the same. The other six products of the gates (at most 18 x 17) go through `sliceProduct` |
+| Vector unit of the vision encoder | 32 x 32, as two halves of 16 bits | two `wideProduct`s; the delay line behind them is two cycles shorter |
+
+The other products fit one slice (engine 26 x 17, state unit 27 x 18 and smaller, curves 14 x 13). `board.tcl` and `board-again.tcl`
+now stop if any DSP slice has a cascaded input without its register; `synth.tcl` reports their number. CLAUDE.md has the rule.
+
+**Checked (measured):**
+- **`make hardware-test`:** 106 of 106 (the 91 before and 15 copied), without warnings, the blocks bit-exact with the same cycle counts.
+  This ran in openllm-clash's image as a stand-in, without its folder mounted, so the build no longer needs it.
+- **The board in Verilator:** the Verilog of `synth.sh board` (Clash warns once about `integerToInt#`, from the part numbers of the
+  slices; it is not in the Verilog), then `make board-check`: one whole case, 66 passes, memory and words the same as Python's,
+  113,549,462 cycles, as before.
+- **`make host-test`:** 22 of 22. Every Python module imports without the sister folder.
+
+**Not checked yet:**
+- The new image.
+- A bitstream: so the DSP check has not run on this design yet, and the copied Python functions have not written vectors again.
+  They are the same code, so they should give the same numbers.
 
 ## Which device could analyse any image?
 

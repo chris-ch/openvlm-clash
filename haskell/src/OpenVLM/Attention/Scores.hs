@@ -6,8 +6,8 @@ module OpenVLM.Attention.Scores
 
 import Clash.Prelude
 import Data.Maybe (isJust)
-import OpenLLM.Arithmetic (delayLine, flagDelay, roundingShifter)
-import OpenLLM.Exponential (exponential)
+import OpenVLM.Arithmetic (delayLine, flagDelay, roundingShifter, wideProduct)
+import OpenVLM.Exponential (exponential)
 
 -- | Heads of 64 elements for the vision encoder, of 256 for the language decoder.
 data HeadSize = Elements64 | Elements256
@@ -57,7 +57,8 @@ scores size queries input request = (complete, bundle (map exponentialOf (zip (u
   scoreOf query dot1 = roundingShifter wide7 amount7
    where
     factor3 = pipe 0 (pipe 0 (mul <$> pipe 0 (fst <$> query) <*> mantissa1)) :: Signal dom (Unsigned 27)
-    wide7 = resize <$> (pipe 0 . pipe 0 . pipe 0) (mul <$> pipe 0 (delayLine d2 0 dot1) <*> pipe 0 (fromIntegral <$> factor3 :: Signal dom (Signed 28)) :: Signal dom (Signed 51))
+    -- 28 x 23 bits: two DSP slices, split by hand ('wideProduct').
+    wide7 = resize <$> (wideProduct 0 (fromIntegral <$> factor3 :: Signal dom (Signed 28)) (delayLine d2 0 dot1) :: Signal dom (Signed 51))
                 :: Signal dom (Signed 53)
     -- The square root of the size, 8 or 16, is part of the shift. The shift is never negative for ordinary scales.
     amount1 = pipe 0 ((\s (_, e) k -> fromIntegral (max 0 ((if s == Elements64 then 19 else 20) + extend e + extend (power k) :: Signed 8))) <$> size <*> query <*> key0)

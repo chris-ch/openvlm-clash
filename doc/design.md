@@ -34,13 +34,13 @@ ARM processor ─> │                              │ ─> multiplexers ─> m
 | State unit | yes, here, alone | | linear attention | connect it: it takes q, k, v from the conversion and its factors from the gates |
 | Short convolution | yes, here | | q, k, v of linear attention | built 2026-12-22: 4 channels per cycle, 1,196 LUTs and 32 DSPs; the three values before come from the sequencer |
 | Gates | yes, here | | beta, decay and the factors a, b, n of the state unit | built 2026-12-22: one head per cycle, 1,709 LUTs and 12 DSPs; sigmoid and softplus come from the vector unit |
-| 20 best words | yes, in openllm-clash | | the next word | none: used as a library; connected in the language sequencer 2026-12-23 |
-| Memory ports, registers | yes, in openllm-clash | | | none: used as a library |
+| 20 best words | yes, in openllm-clash | | the next word | none: copied (`OpenVLM.Candidates`); connected in the language sequencer 2026-12-23 |
+| Memory ports, registers | yes, in openllm-clash | | | none: copied (`OpenVLM.Board.*`) |
 
 ## Decisions in this design
 
 - **The calculating blocks are those built here,** not those of openllm-clash: they already take a scale for every 128 inputs, which is now the
-  standard of the language decoder. openllm-clash is used as a library for its vector unit inside ours, the 20 best words, the memory ports and the registers.
+  standard of the language decoder. From openllm-clash come, copied since 2026-12-29, its vector unit inside ours, the 20 best words, the memory ports and the registers.
 - **Two sequencers, not one.** The encoder's is built and bit-exact. The language decoder gets its own, in the same style: steps fixed in hardware.
   Multiplexers in front of the shared blocks pick the one that is working: about 2,000 LUTs (estimate).
 - **Attention in rounds of the four query heads of one K and V head, for one position.** Then the four queries of a round share one last position,

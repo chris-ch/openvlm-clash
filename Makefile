@@ -6,8 +6,8 @@ FETCH  := uv run --project python hf download
 # Nothing is fetched while a model runs, not even ready-made GPU kernels.
 OFFLINE := HF_HUB_OFFLINE=1 USE_HUB_KERNELS=0 TRITON_DEFAULT_FP_FUSION=1
 
-# Qwen3-1.7B is only read, from the sister project.
-QWEN := ../Qwen3-1.7B.clash/data/qwen3-1.7b
+# Qwen3-1.7B, text only, for `make compare` (make setup-compare).
+QWEN := data/qwen3-1.7b
 
 # Fixed versions, so that results can be repeated.
 REVISION_1B := 9191dbccf312b537016f041b25d61c72e7c5c9f3
@@ -17,6 +17,10 @@ REVISION_QWEN_VL := 89644892e4d85e24eaac8bacfd4f463576704203
 REVISION_QWEN_VL_4B := ebb281ec70b05090aa6165b016eac8ec08e71b17
 REVISION_QWEN35_2B := 15852e8c16360a2fea060d615a32b45270f8a8fc
 REVISION_QWEN35_4B := 851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a
+REVISION_QWEN3_1B7 := 70d244cc86ccca08cf5af4e1e306ecf908b1ad5e
+
+# The container with GHC and Clash, built by `make image`; tools/container.sh uses the same name.
+HASKELL_IMAGE := openvlm-haskell:local
 
 # For `make describe`; override on the command line, e.g. make describe IMAGE=~/photo.jpg QUESTION="Is there a person?"
 MODEL    := qwen3-vl-2b
@@ -36,7 +40,7 @@ SET := trial
 unexport VIRTUAL_ENV
 
 .DEFAULT_GOAL := help
-.PHONY: help setup setup-tests setup-4b setup-qwen35 describe compare scenes rows chip-model chip-describe chip-scenes chip-causes chip-compare chip35-together board-package board-copy \
+.PHONY: help setup setup-tests setup-4b setup-qwen35 setup-compare image describe compare scenes rows chip-model chip-describe chip-scenes chip-causes chip-compare chip35-together board-package board-copy \
         chip35-model chip35-language chip35-language-memory chip35-scenes chip35-state chip35-inputs chip35-encoder chip35-encoder-scenes chip35-encoder-integers hardware-test hardware-test-language hardware-simulator hardware-simulate hardware-picture hardware-chip-simulator hardware-chip-picture hardware-board-simulator host-test board-check board-memory describe-board hardware-size hardware-paths bitstream bitstream-again hardware-parts hardware-vectors
 
 help: ## List the targets
@@ -58,6 +62,15 @@ setup-4b: ## Download Qwen3-VL-4B and Qwen3.5-4B, only needed to repeat their te
 setup-qwen35: ## Download Qwen3.5-2B (5 GB)
 	$(FETCH) Qwen/Qwen3.5-2B --revision $(REVISION_QWEN35_2B) --local-dir data/qwen3.5-2b
 
+setup-compare: ## Download Qwen3-1.7B, the text model that `make compare` and `make chip-compare` also ask (4 GB)
+	$(FETCH) Qwen/Qwen3-1.7B --revision $(REVISION_QWEN3_1B7) --local-dir $(QWEN)
+
+image: ## Build the container with GHC and Clash, for every hardware target (once; an hour or more, downloads a few GB)
+	docker build \
+		--build-arg PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+		--build-arg USER_UID=$$(id -u) --build-arg USER_GID=$$(id -g) \
+		--tag $(HASKELL_IMAGE) .devcontainer
+
 describe: ## Ask one question about one image (IMAGE= QUESTION=, for InternVL also MODEL= TILES=)
 	$(OFFLINE) $(PYTHON) python/describe.py --model data/$(MODEL) --image "$(IMAGE)" --question "$(QUESTION)" --tiles $(TILES)
 
@@ -70,7 +83,7 @@ scenes: ## Describe the 50 general scenes and answer their questions (MODEL=inte
 rows: ## Measure how well image vectors fit the chip's embedding rows (MODEL=internvl3.5-2b|qwen3-vl-2b)
 	$(OFFLINE) $(PYTHON) python/rows.py --model data/$(MODEL)
 
-chip-model: ## Round Qwen3-VL-2B to the 4-bit weights of the chip (needs openllm-clash next to this project)
+chip-model: ## Round Qwen3-VL-2B to the 4-bit weights of the chip
 	$(OFFLINE) $(PYTHON) python/chip.py --model data/qwen3-vl-2b --output data/qwen3-vl-2b-chip/weights.safetensors
 
 chip-describe: ## Ask Qwen3-VL-2B about one image as on the planned board, after `make chip-model` (IMAGE= QUESTION=)
@@ -87,7 +100,7 @@ chip-compare: ## The test of `make compare` for Qwen3-VL-2B, unchanged and as on
 
 CHIP35 := data/qwen3.5-4b-chip/weights.safetensors
 
-chip35-model: ## Round Qwen3.5-4B to 4-bit weights for new hardware (needs openllm-clash next to this project)
+chip35-model: ## Round Qwen3.5-4B to 4-bit weights for new hardware
 	$(OFFLINE) $(PYTHON) python/chip35.py --model data/qwen3.5-4b --output $(CHIP35) --examples
 	$(OFFLINE) $(PYTHON) python/chip35.py --model data/qwen3.5-4b --output $(CHIP35)
 
@@ -126,7 +139,7 @@ hardware-vectors: ## Write the test vectors for the hardware, from the integers 
 	$(PYTHON) python/encoder_vectors.py
 	$(PYTHON) python/language_vectors.py
 
-hardware-test: ## Test the hardware against those vectors (Haskell/Clash, in the container of openllm-clash); without the slow layers
+hardware-test: ## Test the hardware against those vectors (Haskell/Clash, in the container of make image); without the slow layers
 	tools/container.sh cabal test openvlm-test --test-show-details=direct --test-option=--skip --test-option=Layers $(ARGS)
 
 MATCH ?= Layers of the language decoder
@@ -207,15 +220,13 @@ hardware-paths: ## Size of one block, and all its paths that are too slow, group
 	  -tclargs "$$(realpath "$$(dirname "$$(find ../../verilog/$(UNIT) -name $(UNIT).v | head -1)")")" $(UNIT) "$$PWD" $(call clock,250) > /dev/null
 	grep -E '^(RESULT|PATHS)' temp/reports/$(UNIT)-$(call clock,250)-paths/vivado.log | head -60
 
-bitstream: ## The whole design for the KR260 with the processor, to temp/board/openvlm.bit, by tools/board.tcl of openllm-clash (needs Vivado and the KR260 board files; about 1 h 15 min; 166.7 MHz by default, asked as MHZ=167; 200 does not route)
+bitstream: ## The whole design for the KR260 with the processor, to temp/board/openvlm.bit, by tools/board.tcl (needs Vivado and the KR260 board files; about 1 h 15 min; 166.7 MHz by default, asked as MHZ=167; 200 does not route)
 	tools/container.sh ./synth.sh board
 	mkdir -p temp/board
 	# That script reads one file: the top first, then the blocks that Clash writes beside it.
 	cd "$$(dirname "$$(find temp/verilog/board -name board.v | head -1)")" && cat board.v $$(ls *.v | grep -v '^board.v$$') > $(CURDIR)/temp/board/design.v
-	vivado -mode batch -nojournal -log temp/board/vivado.log -source ../Qwen3-1.7B.clash/tools/board.tcl \
+	vivado -mode batch -nojournal -log temp/board/vivado.log -source tools/board.tcl \
 	  -tclargs board temp/board/design.v temp/board $(call clock,167) > /dev/null || { tail -5 temp/board/vivado.log; exit 1; }
-	cp temp/board/openllm.bit temp/board/openvlm.bit
-	cp temp/board/openllm.xsa temp/board/openvlm.xsa
 	grep '^RESULT' temp/board/vivado.log
 	grep -E '\| (CLB LUTs|CLB Registers|Block RAM Tile|URAM|DSPs) ' temp/board/utilization.rpt
 	! grep -qE '^RESULT complete chip: .*slack -' temp/board/vivado.log || { echo "too slow for this clock: do not use temp/board/openvlm.bit" >&2; exit 1; }
@@ -223,8 +234,6 @@ bitstream: ## The whole design for the KR260 with the processor, to temp/board/o
 bitstream-again: ## Placing and routing again for the last `make bitstream`, synthesis kept, with other Vivado strategies side by side, the best kept (STRATEGIES="Performance_ExploreWithRemap Congestion_SpreadLogic_low", or strategy:routing; hours)
 	vivado -mode batch -nojournal -log temp/board/vivado.log -source tools/board-again.tcl \
 	  -tclargs temp/board $(or $(STRATEGIES),Performance_ExploreWithRemap Congestion_SpreadLogic_low) > /dev/null || { tail -5 temp/board/vivado.log; exit 1; }
-	cp temp/board/openllm.bit temp/board/openvlm.bit
-	cp temp/board/openllm.xsa temp/board/openvlm.xsa
 	grep '^RESULT' temp/board/vivado.log
 	grep -E '\| (CLB LUTs|CLB Registers|Block RAM Tile|URAM|DSPs) ' temp/board/utilization.rpt
 	! grep -qE '^RESULT complete chip: .*slack -' temp/board/vivado.log || { echo "too slow for this clock: do not use temp/board/openvlm.bit" >&2; exit 1; }

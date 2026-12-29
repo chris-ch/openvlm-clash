@@ -8,7 +8,7 @@ module OpenVLM.State.Combiner
 
 import Clash.Prelude
 import Data.Maybe (isJust)
-import OpenLLM.Arithmetic (delayLine, flagDelay, roundingShifter, saturated)
+import OpenVLM.Arithmetic (delayLine, flagDelay, roundingShifter, saturated)
 import OpenVLM.State.Format
 
 data Purpose = ForChange | ForOutput

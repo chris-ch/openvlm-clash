@@ -4,7 +4,7 @@ module OpenVLM.State.Rows
   ) where
 
 import Clash.Prelude
-import OpenLLM.Arithmetic (delayLine)
+import OpenVLM.Arithmetic (delayLine)
 import OpenVLM.State.Combiner (Change(..))
 import OpenVLM.State.Format
 

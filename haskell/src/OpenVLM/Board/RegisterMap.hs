@@ -8,7 +8,7 @@ module OpenVLM.Board.RegisterMap
   ) where
 
 import Clash.Prelude
-import OpenLLM.Board.RegisterBus (WordAddress)
+import OpenVLM.Board.RegisterBus (WordAddress)
 
 data Register
   = Identification

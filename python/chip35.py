@@ -29,7 +29,7 @@ from transformers.masking_utils import ALL_MASK_ATTENTION_FUNCTIONS, sdpa_mask
 from transformers.models.qwen3_5 import modeling_qwen3_5 as library
 
 from chip import DAMPING, VECTORS, Stop, as_rows, examples, round_encoder_activations, round_encoder_weights
-from chip import encode_scales, gptq, inverse_factor, quantize_groups, round_blocks  # from openllm-clash
+from rounding import encode_scales, gptq, inverse_factor, quantize_groups, round_blocks
 from rows import GROUP
 import state as integer
 

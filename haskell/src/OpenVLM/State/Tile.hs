@@ -9,7 +9,7 @@ module OpenVLM.State.Tile
 
 import Clash.Annotations.SynthesisAttributes (Attr(StringAttr), annotate)
 import Clash.Prelude
-import OpenLLM.Arithmetic (delayLine, flagDelay)
+import OpenVLM.Arithmetic (delayLine, flagDelay)
 import OpenVLM.State.Format
 
 -- | One group of one row, with the factors in the cycles in which the lanes need them: `keep` 3 cycles after the

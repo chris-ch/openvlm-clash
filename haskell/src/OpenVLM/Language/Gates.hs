@@ -14,8 +14,8 @@ module OpenVLM.Language.Gates
 
 import Clash.Prelude
 import Data.Maybe (fromMaybe, isJust)
-import OpenLLM.Arithmetic (delayLine, flagDelay)
-import OpenLLM.Exponential (exponential)
+import OpenVLM.Arithmetic (delayLine, flagDelay, sliceProduct, wideProduct)
+import OpenVLM.Exponential (exponential)
 import OpenVLM.State.Format (Factor(..), TokenScales(..))
 import qualified Prelude as P
 
@@ -48,12 +48,18 @@ gates input = (\v s -> if v then Just s else Nothing) <$> flagDelay (SNat @Gates
   head0 = fromMaybe (Head 0 0 (0, 0) (0, 0) 0 0) <$> input
   beta0 = beta <$> head0
 
-  -- 1 cycle into the multiplier, 2 for the product. The largest is speed times rate, 48 bits.
-  times :: (KnownNat a, KnownNat b) => Signal dom (Unsigned a) -> Signal dom (Unsigned b) -> Signal dom (Unsigned 48)
-  times x y = pipe 0 (pipe 0 ((\a b -> resize a * resize b) <$> pipe 0 x <*> pipe 0 y))
+  -- 1 cycle into the multiplier, 2 for the product, in one DSP slice ('sliceProduct'): at most 18 x 17 bits.
+  times :: (KnownNat a, KnownNat b, KnownNat (1 + a), KnownNat (1 + b), KnownNat ((1 + a) + (1 + b)))
+        => Integer -> Signal dom (Unsigned a) -> Signal dom (Unsigned b) -> Signal dom (Unsigned 48)
+  times part x y = (\p -> bitCoerce (resize p :: Signed 48)) <$> sliceProduct part (positive <$> x) (positive <$> y)
+  positive :: (KnownNat n, KnownNat (1 + n)) => Unsigned n -> Signed (1 + n)
+  positive v = bitCoerce (0 :: Bit, v)
 
-  -- The decay: the distance rate * speed, rounded, then the exponential of the softmax, 13 cycles.
-  distance4 = pipe 0 ((\p e -> clipped (shiftRounded p (extend e))) <$> times (speed <$> head0) (fst . rate <$> head0) <*> delayLine d3 0 (snd . rate <$> head0))
+  -- The decay: the distance rate * speed, rounded, then the exponential of the softmax, 13 cycles. Speed times rate has 31 x 17
+  -- bits, two DSP slices ('wideProduct'), 4 cycles; the exponential takes the rounded distance into its first register.
+  distance4 = (\p e -> clipped (shiftRounded (bitCoerce (resize p :: Signed 48)) (extend e)))
+              <$> (wideProduct 10 (positive . speed <$> head0) (positive . fst . rate <$> head0) :: Signal dom (Signed 50))
+              <*> delayLine d4 0 (snd . rate <$> head0)
   clipped d = truncateB (min d 1048575) :: Unsigned 20   -- from 12.5 on the exponential is 0
   decay18 = pipe 0 (min 131072 <$> exponential distance4)
 
@@ -62,22 +68,22 @@ gates input = (\v s -> if v then Just s else Nothing) <$> flagDelay (SNat @Gates
   key4 = reciprocalRoot (keySquares <$> head0)
 
   -- a = scale of V * beta / |k|: the scale of V is mantissa / 2^(power + 16), beta has 16 fraction bits.
-  scaled6 = normalising (times (fst . valueScale <$> head0) beta0) (delayLine d3 0 ((\(_, p) -> extend p + 32) . valueScale <$> head0))
+  scaled6 = normalising (times 0 (fst . valueScale <$> head0) beta0) (delayLine d3 0 ((\(_, p) -> extend p + 32) . valueScale <$> head0))
   key6 = delayLine d2 (0, 0) key4
-  a12 = normalising (times (mantissa <$> scaled6) (fst <$> key6)) (delayLine d3 0 ((\s (_, e) -> scaling s + e) <$> scaled6 <*> key6))
+  a12 = normalising (times 1 (mantissa <$> scaled6) (fst <$> key6)) (delayLine d3 0 ((\s (_, e) -> scaling s + e) <$> scaled6 <*> key6))
 
   -- 1 / |k|^2
-  square10 = normalising (times (fst <$> key4) (fst <$> key4)) (delayLine d3 0 ((\(_, e) -> 2 * e) <$> key4))
+  square10 = normalising (times 2 (fst <$> key4) (fst <$> key4)) (delayLine d3 0 ((\(_, e) -> 2 * e) <$> key4))
 
   -- b = decay * beta / |k|^2: the decay has 17 fraction bits.
-  gated24 = normalising (times decay18 (delayLine d18 0 beta0)) (pure 33)
+  gated24 = normalising (times 3 decay18 (delayLine d18 0 beta0)) (pure 33)
   square24 = delayLine d14 (Factor 0 far) square10
-  b30 = normalising (times (mantissa <$> gated24) (mantissa <$> square24)) (delayLine d3 0 ((\g s -> scaling g + scaling s) <$> gated24 <*> square24))
+  b30 = normalising (times 4 (mantissa <$> gated24) (mantissa <$> square24)) (delayLine d3 0 ((\g s -> scaling g + scaling s) <$> gated24 <*> square24))
 
   -- n = 1 / (|q| sqrt 128), times 2^8: 46341 / 2^16 is 1 / sqrt 2.
   n8 = pipe (Factor 0 far) ((\p (_, e) -> let m = truncateB (shiftRounded p 16) :: Unsigned 17
                                           in if m == 0 then Factor 0 far else Factor m (e + 3 - 8))
-                            <$> times (fst <$> query4) (pure (46341 :: Unsigned 16)) <*> delayLine d3 (0, 0) query4)
+                            <$> times 5 (fst <$> query4) (pure (46341 :: Unsigned 16)) <*> delayLine d3 (0, 0) query4)
 
   scales30 = TokenScales <$> delayLine d18 (Factor 0 far) a12 <*> b30 <*> delayLine d22 (Factor 0 far) n8 <*> delayLine d12 0 decay18
 

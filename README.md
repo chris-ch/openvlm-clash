@@ -100,7 +100,7 @@ The tests are small, and the descriptions were judged by an AI assistant; see th
 | [Order of work in the encoder](doc/encoder-order.md) | The sequencer that drives those blocks from the colours to the image vectors; built, and bit-exact in simulation for a whole picture (Verilator). Placed by Vivado: 36% of the LUTs at 250 MHz (up to 256 MHz); 4.08 s per picture in simulated cycles |
 | [Order of work in the language decoder](doc/language-order.md) | Which block works when in a pass, where values wait, and the first estimate of the time; built, and bit-exact in simulation for a whole scene (Verilator) |
 | [One design for both stages](doc/design.md) | How the encoder and the language decoder share the FPGA: designed on paper, then built; bit-exact in Verilator, a bitstream at 166.7 MHz |
-| [The chip for the board](doc/board.md) | The design with the processor's ports: memory ports and register bus of openllm-clash, our registers; how software drives it |
+| [The chip for the board](doc/board.md) | The design with the processor's ports: memory ports and register bus from openllm-clash, our registers; how software drives it |
 | [Setting up the board](doc/board-setup.md) | From the box to a description: Ubuntu, copying the package, `./openvlm setup`, the first checks (not tried on a board yet) |
 | [Start prompt](doc/start-prompt.md) | How the project began: the first prompt for Claude Code, kept as history |
 
@@ -115,7 +115,7 @@ make describe IMAGE=~/photo.jpg QUESTION="Is there a person?"
 The answers come from Qwen3-VL-2B, at the image's own resolution. In our test 14 of 50 descriptions still contained a mistake. To repeat the tests, `make setup-tests` downloads the
 other models; the test images have to be fetched from the links in `images/`.
 
-Run `make` to list the commands. The hardware tests (`make hardware-test`) also need Docker and openllm-clash next to this project. The Python parts need [uv](https://docs.astral.sh/uv/) and an NVIDIA GPU with 8 GB.
+Run `make` to list the commands. The hardware tests (`make hardware-test`) also need Docker, and the container built once by `make image`. The Python parts need [uv](https://docs.astral.sh/uv/) and an NVIDIA GPU with 8 GB.
 
 ## Licence
 

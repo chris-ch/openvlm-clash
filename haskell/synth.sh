@@ -3,7 +3,6 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
-sister=../../Qwen3-1.7B.clash/haskell
 case ${1:-} in
   state_unit)          top=stateUnitTop;         source=src/OpenVLM/State/Unit.hs ;;
   encoder_vector_unit) top=encoderVectorUnitTop; source=src/OpenVLM/Vision/VectorUnit.hs ;;
@@ -30,5 +29,5 @@ mkdir -p "$OUT" ../temp/clash
 mapfile -t EXTENSIONS < <(awk '/default-extensions:/ {on = 1; next} /^ *[a-z-]+:/ {on = 0} on && NF {print "-X" $1}' openvlm.cabal)
 
 cabal build -v1 lib:openvlm
-cabal exec -- clash --verilog "$limit" -isrc -i"$sister/src" -hidir ../temp/clash -odir ../temp/clash \
+cabal exec -- clash --verilog "$limit" -isrc -hidir ../temp/clash -odir ../temp/clash \
   "${EXTENSIONS[@]}" -main-is "$top" -outputdir "$OUT" "$source"

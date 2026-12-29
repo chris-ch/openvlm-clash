@@ -9,7 +9,7 @@ module OpenVLM.State.Unit
 
 import Clash.Prelude
 import Data.Maybe (fromMaybe, isJust)
-import OpenLLM.Arithmetic (delayLine, flagDelay)
+import OpenVLM.Arithmetic (delayLine, flagDelay)
 import OpenVLM.State.Combiner (Purpose(..), combiner, combinerCycles)
 import OpenVLM.State.Format
 import OpenVLM.State.Rows (RowFactors(..), rowFactors, rowLatency)

@@ -9,7 +9,7 @@ module OpenVLM.Attention.ValueSum
 import Clash.Annotations.SynthesisAttributes (Attr(StringAttr), annotate)
 import Clash.Prelude
 import Data.Maybe (isJust)
-import OpenLLM.Arithmetic (delayLine, divider, flagDelay, roundingShifter, saturated)
+import OpenVLM.Arithmetic (delayLine, divider, flagDelay, roundingShifter, saturated, sliceProduct, wideProduct)
 import OpenVLM.Attention.Scores (HeadSize(..), KeyScale(..), noScale)
 
 -- | 64 elements of V. The beats of a longer vector follow each other, with the same scale and exponentials.
@@ -136,5 +136,9 @@ valueSum size input = (ready, output)
     partial3 = pipe 0 (asyncRam d64 (element <$> place2) (Just <$> bundle (element <$> place4, total4)))
     total4 = pipe 0 ((\s i a b -> if s && part i /= 0 then a + b else a) <$> isShort <*> pipe 0 place2 <*> pipe 0 picked2 <*> partial3) :: Signal dom (Signed 48)
     shifted7 = roundingShifter (resize <$> total4 :: Signal dom (Signed 50)) n :: Signal dom (Signed 36)
-    scaled12 = (pipe 0 . pipe 0 . pipe 0 . pipe 0) (mul <$> pipe 0 shifted7 <*> pipe 0 r) :: Signal dom (Signed 56)
+    -- Three DSP slices, as in openllm-clash: the lowest 17 bits, and two for the other 19.
+    scaled12 = pipe 0 ((\h l -> (resize h `shiftL` 17) + resize l)
+                       <$> (wideProduct 0 ((\v -> unpack (slice d35 d17 v)) <$> shifted7 :: Signal dom (Signed 19)) r :: Signal dom (Signed 39))
+                       <*> pipe 0 (sliceProduct 2 ((\v -> unpack (0 ++# slice d16 d0 v)) <$> shifted7 :: Signal dom (Signed 18)) r))
+                 :: Signal dom (Signed 56)
     roundedResult v = saturated ((resize v + (1 `shiftL` 18) :: Signed 58) `shiftR` 19)

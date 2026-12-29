@@ -16,7 +16,7 @@ from chip import (
     SIDE, round_activations, round_encoder_activations, round_encoder_weights, round_image_vectors, round_weights,
 )
 from describe import load_image
-from int8 import round_blocks
+from rounding import round_blocks
 from scenes import DESCRIBE
 
 

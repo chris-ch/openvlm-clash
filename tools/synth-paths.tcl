@@ -1,4 +1,4 @@
-# tools/synth-paths.tcl -- place and route one generated block for the KR260, as tools/synth.tcl of openllm-clash does but with
+# tools/synth-paths.tcl -- place and route one generated block for the KR260, as tools/synth.tcl does but with
 # more effort on timing, and group all the paths that are too slow by where they start and end. The names come from the Verilog of Clash, so they point at the signals
 # of the Haskell code. The placed design is kept in placed.dcp, to ask more questions later without placing again.
 #

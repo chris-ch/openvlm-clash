@@ -9,7 +9,7 @@ module OpenVLM.Language.Convolution
 
 import Clash.Prelude
 import Data.Maybe (fromMaybe, isJust)
-import OpenLLM.Arithmetic (flagDelay, saturated)
+import OpenVLM.Arithmetic (flagDelay, saturated, wideProduct)
 
 -- | Four channels.
 data Window = Window
@@ -29,9 +29,10 @@ convolution input = (\v y -> if v then Just y else Nothing) <$> flagDelay (SNat 
   pipe = delay
 
   window0 = fromMaybe (Window (repeat (repeat 0)) (repeat (repeat 0))) <$> input
-  -- A number at the end of a name is the cycle after the input. 1 cycle into the multipliers, 3 for the products.
-  products4 = (pipe (repeat (repeat 0)) . pipe (repeat (repeat 0)) . pipe (repeat (repeat 0)))
-    (zipWith (zipWith mul) <$> pipe (repeat (repeat 0)) (values <$> window0) <*> pipe (repeat (repeat 0)) (weights <$> window0))
+  -- A number at the end of a name is the cycle after the input. 4 cycles for the products of 32 x 16 bits, each in two DSP
+  -- slices, split by hand ('wideProduct').
+  products4 = bundle (zipWith (\vs ws -> bundle (zipWith (wideProduct 0) (unbundle vs) (unbundle ws)))
+                              (unbundle (values <$> window0)) (unbundle (weights <$> window0)))
     :: Signal dom (Vec 4 (Vec 4 (Signed 48)))
   pairs5 = pipe (repeat (repeat 0)) (map (\p -> zipWith (\a b -> resize a + resize b) (takeI p) (dropI p)) <$> products4)
     :: Signal dom (Vec 4 (Vec 2 (Signed 49)))

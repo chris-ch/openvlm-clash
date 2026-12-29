@@ -13,7 +13,7 @@ module OpenVLM.Vision.Curves
   ) where
 
 import Clash.Prelude
-import OpenLLM.Arithmetic (delayLine)
+import OpenVLM.Arithmetic (delayLine)
 import qualified Prelude as P
 
 data Function = Gelu | Silu | Sigmoid | Softplus

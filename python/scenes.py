@@ -57,7 +57,7 @@ def main() -> None:
         scenes = [json.loads(line) for line in Path("images/scenes.jsonl").read_text().splitlines()]
     name = arguments.model.name
     if arguments.chip35:
-        import chip35  # needs openllm-clash
+        import chip35  # only when needed: it loads more
 
         model, processor = chip35.loaded(arguments.model, arguments.chip35), AutoProcessor.from_pretrained(arguments.model, local_files_only=True)
         name += "-chip"
@@ -72,7 +72,7 @@ def main() -> None:
     else:
         model, processor = loaded(arguments.model)
     if arguments.chip:
-        from chip import apply_formats  # needs openllm-clash
+        from chip import apply_formats  # only when needed: it loads more
 
         apply_formats(model, arguments.chip)
         name += "-chip"

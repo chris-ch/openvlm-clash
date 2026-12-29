@@ -2,7 +2,7 @@
 
 Weights get 4 bits, with an 8-bit scale for every 32 of them (GPTQ). Activations, queries and the KV cache get 8 bits,
 image vectors 4-bit rows. The vision encoder stays in 16 bits, or gets 8 bits for the ARM processor. Rounding and INT8
-come from openllm-clash.
+came from openllm-clash (python/rounding.py).
 
 GPTQ needs examples of what the model works on: questions about the building-site images, answered by the unchanged
 model. The 50 general scenes are not among them.
@@ -10,7 +10,6 @@ model. The 50 general scenes are not among them.
 
 import argparse
 import json
-import sys
 import time
 from itertools import chain
 from pathlib import Path
@@ -26,10 +25,7 @@ from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS
 from describe import load_image
 from rows import GROUP, best_scales
 
-sys.path.append("../Qwen3-1.7B.clash/python")
-from gptq import STAGES, gptq, inverse_factor  # noqa: E402
-from int8 import enable, round_blocks  # noqa: E402
-from quantize import encode_scales, quantize_groups  # noqa: E402
+from rounding import STAGES, enable, encode_scales, gptq, inverse_factor, quantize_groups, round_blocks
 
 QUESTIONS = (
     "What is happening in this picture?",

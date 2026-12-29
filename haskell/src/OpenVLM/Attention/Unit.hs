@@ -8,7 +8,7 @@ module OpenVLM.Attention.Unit
 
 import Clash.Prelude
 import Data.Maybe (fromMaybe, isJust)
-import OpenLLM.Arithmetic (delayLine, flagDelay)
+import OpenVLM.Arithmetic (delayLine, flagDelay)
 import OpenVLM.Attention.Scores
 import OpenVLM.Attention.ValueSum (ValueBeat(..), valueSum)
 import OpenVLM.Engine (Beat, SumCycles)

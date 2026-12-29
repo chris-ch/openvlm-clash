@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Place and route one generated block alone for the KR260: name, then one or more clocks in MHz. All clocks run at the same
-# time (about 4 GB of memory each). Reports go to temp/reports/<block>-<MHz>. The Vivado script is that of openllm-clash.
+# time (about 4 GB of memory each). Reports go to temp/reports/<block>-<MHz>. The Vivado script is tools/synth.tcl.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 unit=$1; shift
-script=$(realpath ../Qwen3-1.7B.clash/tools/synth.tcl)
+script=$(realpath tools/synth.tcl)
 rtl=$PWD/$(dirname "$(find "temp/verilog/$unit" -name "$unit.v" | head -1)")
 for mhz in "$@"; do
   out=$PWD/temp/reports/$unit-$mhz

@@ -7,9 +7,9 @@ module OpenVLM.Board.Registers
 
 import Clash.Prelude
 import Data.Maybe (isJust)
-import OpenLLM.Board.Axi (LiteIn, LiteOut)
-import OpenLLM.Board.MemoryPorts (Page, PortErrors(..))
-import OpenLLM.Board.RegisterBus (WordAddress, registerBus)
+import OpenVLM.Board.Axi (LiteIn, LiteOut)
+import OpenVLM.Board.MemoryPorts (Page, PortErrors(..))
+import OpenVLM.Board.RegisterBus (WordAddress, registerBus)
 import OpenVLM.Board.RegisterMap (encoderBit, finishedBit, identification, languageBit, version, wordAddress)
 import OpenVLM.Memory (Address)
 import qualified OpenVLM.Board.RegisterMap as Map

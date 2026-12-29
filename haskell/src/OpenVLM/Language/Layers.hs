@@ -21,8 +21,8 @@ module OpenVLM.Language.Layers
 import Clash.Annotations.SynthesisAttributes (Attr(StringAttr), annotate)
 import Clash.Prelude
 import Data.Maybe (fromMaybe, isJust)
-import OpenLLM.Arithmetic (delayLine, saturated)
-import OpenLLM.Candidates (Candidate(..), candidates)
+import OpenVLM.Arithmetic (delayLine, saturated)
+import OpenVLM.Candidates (Candidate(..), candidates)
 import OpenVLM.Attention.Scores (KeyScale(KeyScale), QueryScale)
 import qualified OpenVLM.Attention.Scores as Scores
 import OpenVLM.Attention.Unit (HeadBeat(..))

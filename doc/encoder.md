@@ -108,7 +108,7 @@ extra beat only where the scales fill their beats completely.
     ->  x mantissa of the block  ->  added up in 48 bits  ->  shifted right  ->  + bias  ->  clipped to S16.16
 ```
 
-The first line is done by the multipliers of openllm-clash, used as a library. In its own engine the mantissa comes at the end of a row; here it comes after every beat, which allows a different one for every 128
+The first line is done by the multipliers that came from openllm-clash (`OpenVLM.Engine.Lane`). In its own engine the mantissa comes at the end of a row; here it comes after every beat, which allows a different one for every 128
 inputs. If all mantissas are equal, the result is the same as before, bit for bit. So the language decoder can keep one scale per vector.
 
 **Q times K** uses the same multipliers: 64 elements of K per beat, for four queries. Then there is no mantissa and no bias, and the plain sum comes out.

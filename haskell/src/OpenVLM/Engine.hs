@@ -16,8 +16,8 @@ module OpenVLM.Engine
 import Clash.Annotations.SynthesisAttributes (Attr(StringAttr), annotate)
 import Clash.Prelude
 import Data.Maybe (fromMaybe, isJust)
-import OpenLLM.Arithmetic (delayLine, flagDelay, roundingShifter, saturated)
-import OpenLLM.Engine.Lane (Control(..), idle, lanePair)
+import OpenVLM.Arithmetic (delayLine, flagDelay, roundingShifter, saturated)
+import OpenVLM.Engine.Lane (Control(..), idle, lanePair)
 
 data Mode = Weights | KeyQuery
   deriving (Generic, NFDataX, Show, Eq)
