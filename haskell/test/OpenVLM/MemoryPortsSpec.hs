@@ -1,5 +1,6 @@
 -- Copied from openllm-clash, commit 425b9d6 (branch split-multipliers), haskell/test/OpenLLM/BoardSpec.hs (its part on the memory ports), under the MIT licence:
--- Copyright (c) 2025-2026 Christophe Alexandre. Changed here: the module names, and the types of the requests, which are OpenVLM.Memory's.
+-- Copyright (c) 2025-2026 Christophe Alexandre. Changed here: the module names, the types of the requests, which are OpenVLM.Memory's,
+-- and the two windows of memory: bursts anywhere, which cross pages and the end of the upper window.
 module OpenVLM.MemoryPortsSpec (spec) where
 
 import Clash.Prelude hiding (generate)
@@ -80,19 +81,28 @@ memory4 :: HiddenClockResetEnable dom => Int -> Bool -> Vec 4 (Signal dom Master
 memory4 latency pauses = zipWith port (1 :> 22 :> 333 :> 4444 :> Nil)
  where port seed m = p where p = register (Port [] Nothing [] [] [] [] (False, False, False) (Nothing, Nothing, Nothing) seed) (nextPort latency pauses <$> p <*> m)
 
-beatAt :: Integer -> Integer -> Beat
-beatAt base a = pack (reverse (map (\i -> contentOf (base * 4096 + a * 64 + 16 * i)) (0 :> 1 :> 2 :> 3 :> Nil)))
+-- | Where a beat of the chip is, in beats of DRAM.
+placeOf :: Windows -> Integer -> Integer
+placeOf (Windows lower upper border) a
+  | a < toInteger border = toInteger upper * 64 + a
+  | otherwise            = toInteger lower * 64 + a - toInteger border
 
+beatAt :: Windows -> Integer -> Beat
+beatAt w a = pack (reverse (map (\i -> contentOf (placeOf w a * 64 + 16 * i)) (0 :> 1 :> 2 :> 3 :> Nil)))
+
+-- | Anywhere, so that many cross the end of a page.
 randomBurst :: Gen Burst
 randomBurst = do
   n <- P.max 1 . P.min 64 <$> choose (-20, 90 :: Int)
-  block <- choose (0, 2 P.^ (20 :: Int) - 1 :: Int)
-  from <- choose (0, 64 - n)
-  pure (Burst (P.fromIntegral (block * 64 + from)) (P.fromIntegral n))
+  a <- choose (0, 2 P.^ (26 :: Int) - 65 :: Int)
+  pure (Burst (P.fromIntegral a) (P.fromIntegral n))
+
+expected :: Windows -> [Burst] -> [Beat]
+expected w bursts = [beatAt w (toInteger a + i) | Burst a n <- bursts, i <- [0 .. toInteger n - 1]]
 
 -- | Beats in the order in which they arrive, and the cycles this took.
-beatsRead :: Int -> Bool -> Unsigned 28 -> [Burst] -> ([Beat], Int)
-beatsRead latency pauses base bursts = (catMaybes outs, P.length outs)
+beatsRead :: Int -> Bool -> Windows -> [Burst] -> ([Beat], Int)
+beatsRead latency pauses windows bursts = (catMaybes outs, P.length outs)
  where
   total = P.sum (P.map (P.fromIntegral . count) bursts) :: Int
   outs = untilAll total (P.take (200 * total + 5000) (sample (withClockResetEnable @System clockGen resetGen enableGen simulation)))
@@ -106,26 +116,38 @@ beatsRead latency pauses base bursts = (catMaybes outs, P.length outs)
     offered = (\case { (b : _) -> Just b; _ -> Nothing }) <$> list
     noise = register (99 :: Unsigned 31) ((\x -> x * 1103515245 + 12345) <$> noise)
     beatTaken = (\b x -> isJust b && (not pauses || slice d12 d10 x /= 0)) <$> incoming mem <*> noise
-    (mem, outs', _) = memoryPorts (pure base) (Requests offered beatTaken (pure Nothing)) (map (fmap portOutput) ports)
+    (mem, outs', _) = memoryPorts (pure windows) (Requests offered beatTaken (pure Nothing)) (map (fmap portOutput) ports)
     ports = memory4 latency pauses outs'
 
 spec :: Spec
 spec = describe "Memory ports" $ do
-  it "deliver random bursts in order, with random delays and pauses" $ do
+  it "deliver random bursts in order, cut at pages and at the end of the upper window, with random delays and pauses" $ do
     bursts <- generate (vectorOf 400 randomBurst)
-    base <- generate arbitraryBoundedIntegral
-    let base' = base `div` 2
-    P.fst (beatsRead 30 True base' bursts) == [beatAt (toInteger base') (toInteger a + i) | Burst a n <- bursts, i <- [0 .. toInteger n - 1]] `shouldBe` True
+    lower <- generate (choose (0, 2 P.^ (27 :: Int) - 1 :: Int))
+    upper <- generate (choose (0, 2 P.^ (27 :: Int) - 1 :: Int))
+    border <- generate (choose (0, 2 P.^ (26 :: Int) - 1 :: Int))
+    let w = Windows (P.fromIntegral lower) (P.fromIntegral upper) (P.fromIntegral border)
+        -- And bursts that cross the border, or start right at it.
+        across = [Burst (P.fromIntegral (P.max 0 (border - k))) 64 | k <- [1, 17, 63, 0]]
+        bursts' = bursts P.++ across
+    (P.fst (beatsRead 30 True w bursts') == expected w bursts') `shouldBe` True
+
+  it "a burst that crosses the end of the upper window goes on at the start of the lower one" $ do
+    let w = Windows 0x58000 0x800000 1000
+        bursts = [Burst 990 30, Burst 1000 64, Burst 1030 40, Burst 0 64, Burst 999 1]
+    (P.fst (beatsRead 30 True w bursts) == expected w bursts) `shouldBe` True
 
   it "read long stretches at nearly one beat per cycle, at a latency of 100 cycles" $ do
-    let (found, cycles) = beatsRead 100 False 0x800000 [Burst (64 * i) 64 | i <- [0 .. 99]]
+    let (found, cycles) = beatsRead 100 False (Windows 0x800000 0 0) [Burst (64 * i) 64 | i <- [0 .. 99]]
     P.putStrLn ("      6400 beats in " P.++ show cycles P.++ " cycles")
     P.length found `shouldBe` 6400
     cycles `shouldSatisfy` (< 6650)
 
-  it "write each byte once, and report when everything is visible" $ do
-    writes <- generate (vectorOf 60 (Write <$> arbitraryBoundedIntegral <*> arbitraryBoundedIntegral <*> arbitraryBoundedIntegral))
-    let base = 0x812345
+  it "write each byte once, to the lower window, and report when everything is visible" $ do
+    addresses <- generate (vectorOf 60 (choose (1000, 2 P.^ (26 :: Int) - 1 :: Int)))
+    writes <- P.zipWith (\p (mask, v) -> Write (P.fromIntegral p) mask v) addresses
+                <$> generate (vectorOf 60 ((,) <$> arbitraryBoundedIntegral <*> arbitraryBoundedIntegral))
+    let w = Windows 0x812345 0x800000 1000
         (port, answered) = P.last (sampleN 12000 (withClockResetEnable @System clockGen resetGen enableGen simulation))
         simulation :: HiddenClockResetEnable System => Signal System (Port, (Bool, Int))
         simulation = bundle (head ports, bundle ((&&) <$> written mem <*> (P.null <$> list), wrong))
@@ -133,10 +155,10 @@ spec = describe "Memory ports" $ do
           list = register writes ((\ok l -> if ok then P.drop 1 l else l) <$> writeAccepted mem <*> list)
           offered = (\case { (b : _) -> Just b; _ -> Nothing }) <$> list
           -- "written" may never be shown while the memory still has something to do.
-          wrong = register 0 ((\w p n -> if w && not (P.null (answers p) && P.null (places p) && P.null (parts p)) then n + 1 else n) <$> written mem <*> head ports <*> wrong)
-          (mem, outs', _) = memoryPorts (pure base) (Requests (pure Nothing) (pure False) offered) (map (fmap portOutput) ports)
+          wrong = register 0 ((\x p n -> if x && not (P.null (answers p) && P.null (places p) && P.null (parts p)) then n + 1 else n) <$> written mem <*> head ports <*> wrong)
+          (mem, outs', _) = memoryPorts (pure w) (Requests (pure Nothing) (pure False) offered) (map (fmap portOutput) ports)
           ports = memory4 30 True outs'
-        expected = [ (toInteger base * 4096 + toInteger p * 64 + 16 * i, P.fromInteger (toInteger v `div` 2 P.^ (128 * i)), P.fromInteger (toInteger mask `div` 2 P.^ (16 * i)))
-                   | Write p mask v <- writes, i <- [0 .. 3] ]
+        stores = [ (placeOf w (toInteger p) * 64 + 16 * i, P.fromInteger (toInteger v `div` 2 P.^ (128 * i)), P.fromInteger (toInteger mask `div` 2 P.^ (16 * i)))
+                 | Write p mask v <- writes, i <- [0 .. 3] ]
     answered `shouldBe` (True, 0)
-    (stored port == expected) `shouldBe` True
+    (stored port == stores) `shouldBe` True

@@ -1,8 +1,8 @@
 -- Copied from openllm-clash, commit 425b9d6 (branch split-multipliers), haskell/test/OpenLLM/Reference.hs, under the MIT licence:
--- Copyright (c) 2025-2026 Christophe Alexandre. Changed here: the module names.
+-- Copyright (c) 2025-2026 Christophe Alexandre. Changed here: the module names; only the steps that the tests here use.
 -- | doc/qwen3-numerics.md in plain integers, for tests with random inputs.
 module OpenVLM.Reference
-  ( rounded, saturatedTo, quantised, exponential, weightedValues, attentionWeights, rmsnorm, silu, rotated
+  ( rounded, saturatedTo, exponential, rmsnorm, rotated
   ) where
 
 import Data.Bits (shiftL, shiftR, (.&.))
@@ -19,17 +19,6 @@ bitLength :: Integer -> Int
 bitLength 0 = 0
 bitLength x = 1 + bitLength (x `div` 2)
 
--- | Elements, mantissa and exponent, for a mantissa of the given number of bits.
-quantised :: Int -> [Integer] -> ([Integer], Integer, Int)
-quantised bits xs = ([max (-127) (min 127 (rounded (x * r) (bits + 15 - e))) | x <- xs], m, e)
- where
-  peak = maximum (4 : map abs xs)
-  e0 = bits + 7 - bitLength peak
-  mantissa e' = (peak `shiftL` (e' + 16) + 127 `shiftL` 15) `div` (127 `shiftL` 16)
-  e = if mantissa e0 >= 1 `shiftL` bits then e0 - 1 else e0
-  m = mantissa e
-  r = (1 `shiftL` (bits + 15)) `div` m
-
 -- | Needs the table 2^-x.
 exponential :: [Integer] -> Integer -> Integer
 exponential table d = rounded (y0 - rounded ((y0 - y1) * rest) 10) (3 + fromInteger (t `shiftR` 18))
@@ -39,22 +28,6 @@ exponential table d = rounded (y0 - rounded ((y0 - y1) * rest) 10) (3 + fromInte
   rest = t .&. 1023
   y0 = table !! index
   y1 = table !! (index + 1)
-
--- | Steps 1 to 4 of "Attention": the exponentials for one query.
-attentionWeights :: [Integer] -> ([Integer], Integer, Int) -> [([Integer], Integer, Int)] -> [Integer]
-attentionWeights table (q, mq, eq) ks = map (exponential table . (maximum scores -)) scores
- where
-  scores = [saturatedTo 32 (rounded (sum (zipWith (*) q k) * rounded (mq * 46341) 16 * mk) (eq + ek + 19)) | (k, mk, ek) <- ks]
-
--- | Steps 5 to 8, from one exponential for each V vector.
-weightedValues :: [Integer] -> [([Integer], Integer, Int)] -> [Integer]
-weightedValues es vs = [saturatedTo 32 (rounded (rounded total g * r) 19) | total <- totals]
- where
-  ws = [min (1 `shiftL` 26 - 1) (rounded (e * mv) (16 + ev)) | (e, (_, mv, ev)) <- zip es vs]
-  totals = foldr1 (zipWith (+)) [map (w *) v | (w, (v, _, _)) <- zip ws vs]
-  divisor = sum es
-  g = bitLength divisor - 18
-  r = (1 `shiftL` 35) `div` rounded divisor g
 
 -- | Needs the two tables of 1/sqrt(x), from 1 to 2 and from 2 to 4. Arguments: elements, weights.
 rmsnorm :: ([Integer], [Integer]) -> [Integer] -> [Integer] -> [Integer]
@@ -71,17 +44,6 @@ rmsnorm (low, high) xs ws = [saturatedTo 32 (rounded (saturatedTo 32 (rounded (x
   y0 = table !! index
   y = y0 - rounded ((y0 - table !! (index + 1)) * (top .&. 1023)) 10
   half = (p - 2 + odd') `div` 2
-
--- | Needs the table of x * sigmoid(x).
-silu :: [Integer] -> Integer -> Integer
-silu table x
-  | x >= limit = saturatedTo 18 (rounded x 8)
-  | x < negate limit = 0
-  | otherwise = saturatedTo 18 (rounded (y0 * 4096 + (table !! (index + 1) - y0) * ((x + limit) .&. 4095)) 16)
- where
-  limit = 16 * 65536
-  index = fromInteger ((x + limit) `shiftR` 12)
-  y0 = table !! index
 
 -- | One pair of elements, with cos and sin.
 rotated :: (Integer, Integer) -> (Integer, Integer) -> (Integer, Integer)

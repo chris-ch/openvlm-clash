@@ -19,12 +19,12 @@ from transformers import AutoModelForImageTextToText, AutoProcessor, logging
 
 from chip import VECTORS, as_rows
 from rounding import quantize_groups
-from integer import EXP_FRACTION, KV_BITS, Integer, bit_length, rounded, saturate, shift
+from integer import EXP_FRACTION, KV_BITS, bit_length, rounded, saturate, shift, shift_down
 from rows import GROUP
 
 BLOCK = 128  # inputs of a matrix with a scale of their own
 HEADS, HEAD, WIDTH = 16, 64, 1024
-MEASURED = 2048  # the vector unit divides the sum of the squares by this; the weights of the norms make up for it
+MEASURED = 2048  # the vector unit divides the sum of the squares by this, a power of two; the weights of the norms take the factor
 PIXEL = (round(2**22 / 127.5), 6)  # scale of a colour value: mantissa / 2^exponent in units of 2^-16, like all scales
 GELU_LIMIT = 8  # beyond it, GELU(x) is x or 0
 
@@ -54,7 +54,7 @@ class Matrix:
         return cut(head, 8 * len(scales) + 32) + cut(body, 4 * len(weights))
 
 
-class Encoder(Integer):
+class Encoder:
     """`model` is the unchanged one, for norms, biases and positions; `weights` the 4-bit weights of encoder35.py."""
 
     def __init__(self, model, weights: Path) -> None:
@@ -87,12 +87,64 @@ class Encoder(Integer):
         return Matrix(torch.cat((first, second), 1), torch.cat((scales, small), 1), proj.bias.cuda().double() + weight.double().sum(1) / 255)
 
     def tables(self) -> None:
-        super().tables()
+        # As in openllm-clash: the square root of the norms, and the exponential up to a distance of 16.
+        d = self.device
+        steps = torch.arange(257, dtype=torch.float64, device=d) / 256
+        self.rsqrt = torch.stack([rounded(2 ** 17 / (1 + steps).sqrt()),        # 1 to 2
+                                  rounded(2 ** 17 / (2 + 2 * steps).sqrt())])   # 2 to 4
+        self.exp2 = rounded(2.0 ** (20 - steps))
+        # All results of exponential() up to a distance of 16, where it has long reached 0.
+        self.exp_table = self.exponential(torch.arange(2 ** 20, device=d)).double()
+        assert self.exp_table[-1] == 0
         self.amounts = (torch.tensor(99, device=self.device), torch.tensor(-99, device=self.device))  # by which sums are shifted
         x = torch.arange(513, dtype=torch.float64, device=self.device) / 32 - GELU_LIMIT
         self.gelu_table = rounded(functional.gelu(x, approximate="tanh") * 2**16)
 
     # --- steps -----------------------------------------------------------------------------------
+
+    # The conversion to INT8, RMSNorm and the exponential came from openllm-clash, unchanged.
+
+    def quantise(self, x, bits=16):
+        """x (S16.16) -> INT8, scale mantissa and exponent: x is about q * mantissa / 2**exponent."""
+        peak = x.abs().amax(-1, keepdim=True).clamp_min(4)
+        exponent = bits + 7 - bit_length(peak)
+
+        def mantissa(e):
+            return ((peak << (e + 16)) + (127 << 15)) // (127 << 16)
+        exponent = exponent - (mantissa(exponent) >= 2 ** bits).long()
+        m = mantissa(exponent)
+        if "quantise" in self.exact:
+            return rounded(x.double() * 127 / peak).clamp(-127, 127), m, exponent
+        reciprocal = 2 ** (bits + 15) // m
+        return shift(x * reciprocal, bits + 15 - exponent).clamp(-127, 127), m, exponent
+
+    def rmsnorm(self, x, name):
+        weight, n = self.norms[name], x.shape[-1]
+        log_n = n.bit_length() - 1
+        if "rmsnorm" in self.exact:
+            v = x.double() / 2 ** 16
+            v = v / (v.square().mean(-1, keepdim=True) + 1e-6).sqrt() * weight / 2 ** 20
+            return rounded(v * 2 ** 16)
+        total = ((x * x + 512) >> 10).sum(-1, keepdim=True) + round(1e-6 * n * 2 ** 22)  # U42.22
+        length = bit_length(total)
+        exponent = length - 22 - log_n             # mean square = fraction (0.5 to 1) * 2**exponent
+        odd = exponent & 1
+        top = shift_down(total, length - 19)       # leading one, 8 index bits, 10 interpolation bits
+        index, rest = (top >> 10) & 255, top & 1023
+        table = self.rsqrt[1 - odd, index]
+        following = self.rsqrt[1 - odd, index + 1]
+        y = table - (((table - following) * rest + 512) >> 10)
+        half = (exponent - 2 + odd) >> 1
+        unit = saturate(shift(x * y, 8 + half), 32)                                    # S7.25
+        return saturate(shift(unit * weight, 29), 32, self.saturated, "norm")          # S16.16
+
+    def exponential(self, distance):
+        """exp(-distance), S16.16 -> U1.f, by table and interpolation."""
+        power = shift(distance * 94548, 14)                                            # log2(e), 18 bits
+        index, rest = (power >> 10) & 255, power & 1023
+        a, b = self.exp2[index], self.exp2[index + 1]
+        return shift(a - (((a - b) * rest + 512) >> 10), 20 - EXP_FRACTION + (power >> 18))
+
 
     def blocks(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """INT8 with a scale for every 128 values: 16-bit mantissas and one exponent for the whole vector."""

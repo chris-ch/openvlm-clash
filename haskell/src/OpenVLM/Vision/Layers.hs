@@ -20,8 +20,8 @@ import OpenVLM.Attention.Unit (HeadBeat(..))
 import qualified OpenVLM.Attention.Unit as Attention
 import qualified OpenVLM.Converter as Converter
 import qualified OpenVLM.Blocks as Blocks
-import OpenVLM.Vision.VectorUnit (Function(..), Operation(..), Size(..))
-import qualified OpenVLM.Vision.VectorUnit as Vector
+import OpenVLM.VectorUnit (Function(..), Operation(..), Size(..))
+import qualified OpenVLM.VectorUnit as Vector
 import OpenVLM.Engine (Beat, Mode(..), Row(..))
 import qualified OpenVLM.Engine as Engine
 import OpenVLM.Memory (Address, Burst(..), Memory(..), Reception(..), Requests(..), Write(..), reader, writeQueue)

@@ -84,7 +84,6 @@ library
       OpenVLM.VectorUnit
       OpenVLM.Vision.Curves
       OpenVLM.Vision.Layers
-      OpenVLM.Vision.VectorUnit
   hs-source-dirs:
       src
   -- Clash needs clash-lib to write attributes into the Verilog.
@@ -113,7 +112,6 @@ test-suite openvlm-test
       OpenVLM.MemoryPortsSpec
       OpenVLM.Reference
       OpenVLM.StateSpec
-      OpenVLM.VectorFiles
       OpenVLM.VectorUnitSpec
       OpenVLM.Vectors
       OpenVLM.VisionSpec

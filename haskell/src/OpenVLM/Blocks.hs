@@ -12,8 +12,8 @@ import OpenVLM.Attention.Unit (HeadBeat, attention)
 import qualified OpenVLM.Attention.Unit as Attention
 import OpenVLM.Converter (converter)
 import qualified OpenVLM.Converter as Converter
-import OpenVLM.Vision.VectorUnit (vectorUnit)
-import qualified OpenVLM.Vision.VectorUnit as Vector
+import OpenVLM.VectorUnit (vectorUnit)
+import qualified OpenVLM.VectorUnit as Vector
 import OpenVLM.Engine (Beat, Block, Mode(..), Results, Row(..), engine)
 import qualified OpenVLM.Engine as Engine
 

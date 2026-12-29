@@ -49,6 +49,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-26 | **Nothing more until the board** | Decided by the user. Four options are left, listed in the [plan](plan.md): a smaller picture, short JSON answers, the 200 MHz path, 3-bit weights. The first two need no new hardware and could bring one answer to about 15–20 s (estimate) |
 | 2026-12-27 | **The two halves are called vision encoder and language decoder,** together the two stages | Decided by the user. The names are the usual ones and say what each stage does, see [new names](#new-names-for-the-two-stages) |
 | 2026-12-29 | **This project becomes independent of openllm-clash,** and takes its fix for wide products in Vivado 2025.2 | Decided by the user. It replaces the rule to use the sister project's Haskell code as a library without copying it: what is needed is copied from its commit 425b9d6 (branch split-multipliers, not main, which has the bug), under OpenVLM names. See [independence](#independent-of-openllm-clash) |
+| 2026-12-29 | **openllm-clash runs on the real board,** so the pause of 2026-12-21 ends | Its corrected chip gives the same candidates as its Python model on a KR260, and its memory delivers 15.47 GB/s (measured there, not here). See [what it tells us](#openllm-clash-on-a-real-board-what-it-tells-us) |
 
 ## Choice of model
 
@@ -1973,6 +1974,76 @@ now stop if any DSP slice has a cascaded input without its register; `synth.tcl`
 - The new image.
 - A bitstream: so the DSP check has not run on this design yet, and the copied Python functions have not written vectors again.
   They are the same code, so they should give the same numbers.
+
+## Without the adapters
+
+2026-12-29, asked by the user: the blocks and steps that only existed to fit openllm-clash's code go, now that the code is ours.
+Nothing here changes a number that the chip computes.
+
+- **The memory ports place the bursts themselves.** They take the two windows (`Windows`: the starts of both and the border) and
+  cut each burst where a page of 4 KiB ends (the AXI rule) or where the upper window ends; writes go to the lower window. So
+  `pageCutter` and `windows` in front of them are gone, and the chip connects to them directly. Their tests now send bursts
+  anywhere, which cross pages and the border.
+- **`board.tcl` reads the folder of Verilog files** that Clash writes, so `make bitstream` no longer joins them into one.
+- **The board simulator:** there was no code for talking like openllm-clash's simulator, only the comment; it is corrected.
+- **Python:** the base class `Integer` came from openllm-clash only to be inherited; its conversion to INT8, RMSNorm and
+  exponential are now methods of the vision encoder's model (`python/encoder.py`). `python/integer.py` keeps the rounding functions.
+- **One vector unit for both stages,** `OpenVLM.VectorUnit`. The norms, the rotation and the addition of openllm-clash's unit
+  work inside it on our own operations, without a second unit, a translation of the operations, or its SiLU, which this chip never
+  used (our functions have their own way). The size 512, only for small test models, is gone too.
+- **Tests:** the random tests of openllm-clash's vector unit (any sequence of norms, rotations and additions, with and without
+  gaps, and the largest vector) run on the merged unit. The vectors of Qwen3-1.7B (`test/vectors/openllm/`) are gone, and with them
+  the three cases that used them and the second test helper. The tables of the square root and the exponential, and the
+  exponential at 216 distances, are written by `python/encoder_vectors.py` into `test/vectors/tables.txt`: the same numbers as
+  openllm-clash's file. Our own vectors cover the norms of all our sizes, the rotation and the functions.
+
+- **Norms of 1,024 and 2,560 values stay told 2,048,** with the factor in their weights. Decided with the user: it is our design,
+  not a workaround. The unit's division stays a shift, which costs nothing in hardware. A size of 1,024 would have changed the
+  rounding of the encoder's norms, and every result checked against Python would have had to be written and measured again,
+  for no gain that could be seen (estimate). 2,560 is not a power of two, so it would have needed a multiplier. Only the docs and
+  comments are reworded.
+
+**Measured:**
+- `make hardware-test`: 98 of 98, without warnings. The 8 vector files written again by `make hardware-vectors` after the change
+  in Python are byte for byte the same.
+- The memory ports, through the whole simulated board (`make board-check`): memory and words the same as Python's, 113,549,462
+  cycles, the same as before.
+- Vivado, the vector unit alone at 250 MHz (`make hardware-size UNIT=vector_unit MHZ=250`), against the two units of the branch
+  `independent` built the same way:
+
+  | | Two units | One unit |
+  | - | - | - |
+  | LUTs | 6,257 | 5,914 |
+  | Registers | 7,759 | 7,251 |
+  | DSPs | 49 | 45 |
+  | Block RAM tiles | 10.5 | 8.5 |
+  | Fastest clock | 299 MHz | 275 MHz |
+  | DSP slices that may have lost a register | 0 | 0 |
+
+  The fastest clock is lower; its worst path now ends at the address of a block RAM. 275 MHz is far above the 166.7 MHz of the chip.
+- `board.tcl` reading the folder: the wrapper with the ports, written by its first part with `tclsh`, is the same as that of
+  the last bitstream. Vivado itself has not run it yet.
+
+- The merged vector unit through the whole simulated board as well (`make board-check`): the same memory and words as Python's,
+  113,549,462 cycles.
+
+**Not checked yet:** a bitstream, and so the whole chip with the DSP check of `board.tcl`.
+
+## openllm-clash on a real board: what it tells us
+
+2026-12-29. Read from openllm-clash on GitHub (commit e1b01d4, its doc/qwen3-results.md). **Measured on its chip, not ours:** this
+project's chip has still not run on a board. A tester ran it on their own KR260, with Linux.
+
+- **The fix for wide products works:** its first chip gave 280 wrong candidates of 280, the corrected one (425b9d6, the fix
+  copied here) 0 of 280, all 28 layers. The wide products were the only change, so they explain the whole failure.
+- **Memory:** 2 GB filled and read back three times without a wrong beat. A long read of weights gives 15.47 GB/s, 81% of the
+  19.2 GB/s peak. Reading K and V of 100, 1,000 and 8,192 positions gives 52%, 76% and 79% of the peak.
+- **For this chip (estimate):** at 166.7 MHz the 512-bit beat needs 10.7 GB/s, below the 15.47 measured, so long reads should
+  not wait for the memory. At 200 MHz it would need 12.8 GB/s, also below. Short reads, like K and V of a few positions, run at
+  about half the peak there, so our steps with short bursts may take longer than simulated. The simulation assumes a full beat
+  every cycle after 100 cycles.
+- **What this does not tell us:** whether our memory ports, now changed (the windows, all writes through port 0), our two
+  windows and `mem=1408M` work on the board. The board stage of the plan can begin; it needs a KR260 for this chip.
 
 ## Which device could analyse any image?
 

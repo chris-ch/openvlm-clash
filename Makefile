@@ -209,7 +209,7 @@ board-check: ## One case through the whole simulated board, as the software driv
 
 UNIT := state_unit
 
-hardware-size: ## Size and speed of one block on the KR260, needs Vivado (UNIT=state_unit|encoder_vector_unit|matrix_engine|attention|converter|convolution|gates|encoder|language|chip MHZ="300 250")
+hardware-size: ## Size and speed of one block on the KR260, needs Vivado (UNIT=state_unit|vector_unit|matrix_engine|attention|converter|convolution|gates|encoder|language|chip MHZ="300 250")
 	tools/container.sh ./synth.sh $(UNIT)
 	tools/synth-unit.sh $(UNIT) $(MHZ)
 
@@ -223,10 +223,8 @@ hardware-paths: ## Size of one block, and all its paths that are too slow, group
 bitstream: ## The whole design for the KR260 with the processor, to temp/board/openvlm.bit, by tools/board.tcl (needs Vivado and the KR260 board files; about 1 h 15 min; 166.7 MHz by default, asked as MHZ=167; 200 does not route)
 	tools/container.sh ./synth.sh board
 	mkdir -p temp/board
-	# That script reads one file: the top first, then the blocks that Clash writes beside it.
-	cd "$$(dirname "$$(find temp/verilog/board -name board.v | head -1)")" && cat board.v $$(ls *.v | grep -v '^board.v$$') > $(CURDIR)/temp/board/design.v
 	vivado -mode batch -nojournal -log temp/board/vivado.log -source tools/board.tcl \
-	  -tclargs board temp/board/design.v temp/board $(call clock,167) > /dev/null || { tail -5 temp/board/vivado.log; exit 1; }
+	  -tclargs board "$$(dirname "$$(find temp/verilog/board -name board.v | head -1)")" temp/board $(call clock,167) > /dev/null || { tail -5 temp/board/vivado.log; exit 1; }
 	grep '^RESULT' temp/board/vivado.log
 	grep -E '\| (CLB LUTs|CLB Registers|Block RAM Tile|URAM|DSPs) ' temp/board/utilization.rpt
 	! grep -qE '^RESULT complete chip: .*slack -' temp/board/vivado.log || { echo "too slow for this clock: do not use temp/board/openvlm.bit" >&2; exit 1; }

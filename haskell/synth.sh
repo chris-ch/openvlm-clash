@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 case ${1:-} in
   state_unit)          top=stateUnitTop;         source=src/OpenVLM/State/Unit.hs ;;
-  encoder_vector_unit) top=encoderVectorUnitTop; source=src/OpenVLM/Vision/VectorUnit.hs ;;
+  vector_unit) top=vectorUnitTop; source=src/OpenVLM/VectorUnit.hs ;;
   matrix_engine)       top=matrixEngineTop;      source=src/OpenVLM/Engine.hs ;;
   attention)           top=attentionTop;         source=src/OpenVLM/Attention/Unit.hs ;;
   converter)           top=converterTop;         source=src/OpenVLM/Converter.hs ;;
@@ -18,7 +18,7 @@ case ${1:-} in
   chip)                top=chipTop;              source=src/OpenVLM/Chip.hs; limit=-fclash-spec-limit=100 ;;
   chip_simulation)     top=chipSimulationTop;    source=src/OpenVLM/Chip.hs; limit=-fclash-spec-limit=100 ;;
   board)               top=boardTop;             source=src/OpenVLM/Board.hs; limit=-fclash-spec-limit=100 ;;
-  *) echo "usage: synth.sh state_unit|encoder_vector_unit|matrix_engine|attention|converter|convolution|gates|encoder|encoder_simulation|language|language_simulation|chip|chip_simulation|board" >&2; exit 1 ;;
+  *) echo "usage: synth.sh state_unit|vector_unit|matrix_engine|attention|converter|convolution|gates|encoder|encoder_simulation|language|language_simulation|chip|chip_simulation|board" >&2; exit 1 ;;
 esac
 OUT=../temp/verilog/$1
 limit=${limit:--fclash-spec-limit=20}  # the default of Clash; the whole encoder needs more

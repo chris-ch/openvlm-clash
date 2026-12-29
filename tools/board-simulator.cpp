@@ -1,6 +1,5 @@
 // The board in simulation: the design "board" (OpenVLM.Board) with its four memory ports, simulated with Verilator. A program
-// drives it through the registers, as on the real board, with one command per line on standard input. The register commands are
-// those of openllm-clash's simulator, so that a program can talk to either:
+// drives it through the registers, as on the real board, with one command per line on standard input (host/chip.py):
 //
 //   put <address> <value>          write a register                                    -> ok
 //   get <address>                  read a register                                     -> value <number>
@@ -17,7 +16,7 @@
 // The memory is one window, or two, as the board's two windows of 2 GB (at 0 and at 0x8_0000_0000).
 // Each memory port delivers 16 bytes per cycle, 100 cycles after a request; a write reaches the memory when it is answered, 100
 // cycles after it is complete. With "random", the ports also pause and answer later at random. Only port 0 may write, as the
-// memory ports of openllm-clash do.
+// memory ports send all writes through it.
 #include <sys/mman.h>
 #include <cstdio>
 #include <cstring>

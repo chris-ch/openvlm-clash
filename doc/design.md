@@ -46,7 +46,8 @@ ARM processor ─> │                              │ ─> multiplexers ─> m
 - **Attention in rounds of the four query heads of one K and V head, for one position.** Then the four queries of a round share one last position,
   and the sequencer sends K and V only up to it: the attention unit needs no change. For four positions per pass, K and V of a head are read four times; with the few hundred
   words of a picture and its question, that is about 2.5 ms per pass (estimate), against about 140 ms for the weights.
-- **Norms of 2,560 values: the vector unit is told 2,048,** a size it has. The weights of the norm are multiplied by √(2,560 / 2,048) beforehand.
+- **Norms of sizes the vector unit does not divide by** (1,024 and 2,560) are told 2,048, and the factor goes into their weights, multiplied
+  by √(1,024 / 2,048) and √(2,560 / 2,048): the division stays a shift, and no hardware is needed for it.
   Measured on the 50 scenes on 2026-12-22, with SiLU in steps of 1/32: see results.md.
 - **The state, the last three values of the convolution, and K and V stay in DRAM** between passes: 25 MB of state for 24 layers, 2.4 MB for the
   convolution, about 16 MB for K and V of a thousand positions. Each pass reads and writes the state of every layer once: about 3 ms (estimate).

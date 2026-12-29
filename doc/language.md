@@ -56,7 +56,7 @@ Attention is causal here: a word looks only at itself and the words before.
 
 ## New rules
 
-**Norms of 2,560 values.** The vector unit is told 2,048, a size it has: it divides the sum of the squares by 2,048 instead of 2,560.
+**Norms of 2,560 values.** The vector unit divides only by powers of two, so it is told 2,048: it divides the sum of the squares by 2,048 instead of 2,560.
 The weights of the norm are multiplied by √(2,560 / 2,048) beforehand, as in the encoder. Its small constant is the one of 2,048 values. Qwen3.5 stores most weights of norms as w - 1; the 1 is added
 beforehand.
 
@@ -85,7 +85,7 @@ mantissas are rounded back to 17 bits after each multiplication.
 significant bits, and the norm right behind scales them up again. So the factor n is made 2^8 times larger, which costs nothing, and the
 norm takes values with 24 fraction bits. Its small constant under the root is made 2^16 times larger to match: the difference comes in
 as one more group of four values (c, 0, 0, 0) at the end of the sum of the squares, with c = √(difference · 2^10), so nothing changes in
-the vector unit of openllm-clash.
+the vector unit.
 
 **The gated norm:** RMSNorm of each head of 128, times SiLU(z).
 

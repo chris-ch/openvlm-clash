@@ -1,26 +1,26 @@
 -- Copied from openllm-clash, commit 425b9d6 (branch split-multipliers), haskell/src/OpenLLM/Board/MemoryPorts.hs, under the MIT licence:
--- Copyright (c) 2025-2026 Christophe Alexandre. Changed here: the module names, and the types of the requests, which are
--- OpenVLM.Memory's (the same fields; openllm-clash takes them from its transformer, which this project does not need).
--- | Connects the single 512-bit memory port of the model to four 128-bit AXI ports.
+-- Copyright (c) 2025-2026 Christophe Alexandre. Changed here: the module names, the types of the requests, which are
+-- OpenVLM.Memory's, and the two windows of memory, with the cutting at pages and at the end of the upper window.
+-- | Connects the single 512-bit memory port of the chip to four 128-bit AXI ports.
 --
--- A burst is cut into pieces of at most 16 beats (1 KiB), which go to the ports in turn. Each port collects its
--- data in a buffer of 64 beats, and the buffers are emptied in the same turn, so the data keeps its order. A
--- piece is only requested when the buffer has room for it, so the ports never have to wait for the model.
+-- The chip's addresses count beats of 64 bytes in two windows of DRAM ('Windows'): the beats before 'border' (the weights) are in
+-- the upper window, the others in the lower one, counted from 'border'. Writes always go to the lower window.
+--
+-- A burst is cut into pieces of at most 16 beats (1 KiB), which go to the ports in turn. A piece also ends where a page of 4 KiB
+-- (64 beats) ends, by the rule of AXI, and where the upper window ends. Each port collects its data in a buffer of 64 beats, and
+-- the buffers are emptied in the same turn, so the data keeps its order. A piece is only requested when the buffer has room for
+-- it, so the ports never have to wait for the chip.
 --
 -- Writes are single beats and rare. They all go through port 0.
---
--- The caller must keep every burst within one page of 4 KiB (64 beats); nothing here checks it. Otherwise the pieces
--- after the end of the page wrap to its start, and a piece that crosses the end breaks the AXI rule against bursts
--- across 4 KiB.
 module OpenVLM.Board.MemoryPorts
-  ( Page, PortErrors(..), memoryPorts
+  ( Page, Windows(..), PortErrors(..), memoryPorts
   ) where
 
 import Clash.Prelude
 import Data.Maybe (isJust, isNothing, fromMaybe)
 import OpenVLM.Board.Axi
 import OpenVLM.Engine (Beat)
-import OpenVLM.Memory (Burst(..), Memory(..), Requests(..), Write(..))
+import OpenVLM.Memory (Address, Burst(..), Memory(..), Requests(..), Write(..))
 
 -- | A physical address divided by 4,096.
 type Page = Unsigned 28
@@ -31,24 +31,35 @@ data PortErrors = PortErrors
   , writeError :: Bool
   } deriving (Generic, NFDataX, Show, Eq)
 
--- | Part of a burst that is not requested yet. A burst stays within one page.
+-- | Where the chip's memory is: the lower window from page 'lower', and the beats before 'border' in the upper window from page
+-- 'upper'. With 'border' 0, everything is in the lower window.
+data Windows = Windows
+  { lower  :: Page
+  , upper  :: Page
+  , border :: Address
+  } deriving (Generic, NFDataX, Show, Eq)
+
+-- | A physical address divided by 64: one beat.
+type Place = Unsigned 34
+
+-- | Part of a burst that is not requested yet: where it goes on, the beats left in this window, and the beats after them, from
+-- the start of the lower window.
 data Remaining = Remaining
-  { page :: Page
-  , from :: Unsigned 6
-  , left :: Unsigned 7
+  { onward :: Place
+  , left  :: Unsigned 7
+  , later :: Unsigned 7
   } deriving (Generic, NFDataX, Show, Eq)
 
 data Request = Request (Unsigned 40) (Unsigned 5)  -- ^ byte address, beats of 64 bytes (1 to 16)
   deriving (Generic, NFDataX, Show, Eq)
 
--- | Every burst must stay within one page of 4 KiB, see above.
 memoryPorts
   :: forall dom. HiddenClockResetEnable dom
-  => Signal dom Page                     -- ^ where the model image starts
+  => Signal dom Windows
   -> Requests dom
   -> Vec 4 (Signal dom MasterIn)
   -> (Memory dom, Vec 4 (Signal dom MasterOut), Signal dom PortErrors)
-memoryPorts image Requests{burst = burst, taken = taken, writeRequest = writeRequest} ports =
+memoryPorts places Requests{burst = burst, taken = taken, writeRequest = writeRequest} ports =
   ( Memory { burstAccepted = isNothing <$> remaining, incoming = fmap snd <$> output
            , writeAccepted = writeFree, written = allWritten }
   , zipWith3 master indicesI requests ports
@@ -58,14 +69,23 @@ memoryPorts image Requests{burst = burst, taken = taken, writeRequest = writeReq
   -- Cutting bursts into pieces
 
   remaining :: Signal dom (Maybe Remaining)
-  remaining = register Nothing (next <$> burst <*> image <*> pieceEnable <*> remaining)
-  next b base enable now = case now of
-    Nothing -> (\(Burst a n) -> Remaining (base + resize (a `shiftR` 6)) (truncateB a) n) <$> b
-    Just (Remaining p f n)
-      | not enable    -> now
-      | n <= 16   -> Nothing
-      | otherwise -> Just (Remaining p (f + 16) (n - 16))
-  piece (Remaining p f n) = Request (unpack (pack p ++# pack f ++# (0 :: BitVector 6))) (if n > 16 then 16 else truncateB n)
+  remaining = register Nothing (next <$> burst <*> places <*> pieceEnable <*> remaining)
+  next b w enable now = case now of
+    Nothing -> placed w <$> b
+    Just r@(Remaining a n after)
+      | not enable          -> now
+      | size r < n          -> Just (Remaining (a + resize (size r)) (n - size r) after)
+      | after == 0          -> Nothing
+      | otherwise           -> Just (Remaining (start (lower w)) after 0)
+  -- A burst in the upper window may go on in the lower one.
+  placed w (Burst a n)
+    | a < border w = let inside = if border w - a < resize n then truncateB (border w - a) else n
+                     in Remaining (start (upper w) + resize a) inside (n - inside)
+    | otherwise    = Remaining (start (lower w) + resize (a - border w)) n 0
+  start page' = resize page' `shiftL` 6 :: Place
+  -- At most 16 beats, and not beyond the end of the page.
+  size (Remaining a n _) = minimum (16 :> n :> 64 - resize (truncateB a :: Unsigned 6) :> Nil) :: Unsigned 7
+  piece r = Request (unpack (pack (onward r) ++# (0 :: BitVector 6))) (truncateB (size r))
 
   turn :: Signal dom (Unsigned 2)
   turn = register 0 ((\enable t -> if enable then t + 1 else t) <$> pieceEnable <*> turn)
@@ -96,10 +116,10 @@ memoryPorts image Requests{burst = burst, taken = taken, writeRequest = writeReq
   -- Writes: an address, four parts of the data, and an answer once the data is visible
 
   port0 = head ports
-  writeAddress = register Nothing ((\w base free ready a -> case w of
-      Just (Write p _ _) | free -> Just (unpack (pack (base + resize (p `shiftR` 6) :: Page) ++# (truncateB (pack p) :: BitVector 6) ++# (0 :: BitVector 6)))
+  writeAddress = register Nothing ((\w ws free ready a -> case w of
+      Just (Write p _ _) | free -> Just (unpack (pack (start (lower ws) + resize (p - border ws)) ++# (0 :: BitVector 6)))
       _ | ready     -> Nothing
-        | otherwise -> a) <$> writeRequest <*> image <*> writeFree <*> (awready <$> port0) <*> writeAddress) :: Signal dom (Maybe (Unsigned 40))
+        | otherwise -> a) <$> writeRequest <*> places <*> writeFree <*> (awready <$> port0) <*> writeAddress) :: Signal dom (Maybe (Unsigned 40))
   partsLeft = register 0 ((\w free ready n -> if isJust w && free then 4 else if ready && n /= 0 then n - 1 else n)
                           <$> writeRequest <*> writeFree <*> (wready <$> port0) <*> partsLeft) :: Signal dom (Unsigned 3)
   parts = delay (0, 0) ((\w free ready (m, d) -> case w of

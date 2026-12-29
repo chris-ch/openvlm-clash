@@ -1,10 +1,11 @@
 # Plan
 
-> **Paused on 2026-12-21** until openllm-clash runs on the real board (expected in February 2027), see [decisions](results.md#decisions).
+> **Paused from 2026-12-21 to 2026-12-29,** until openllm-clash ran on the real board. It did on 2026-12-29, see
+> [what it tells us](results.md#openllm-clash-on-a-real-board-what-it-tells-us).
 
 ## What remains before the real board
 
-Status on 2026-12-25. The board stage begins once openllm-clash runs on the real board (expected in February 2027).
+Status on 2026-12-29. openllm-clash runs on the real board, so the board stage can begin; it needs a KR260 for this chip.
 
 **Done, without a board:**
 - the model chosen (Qwen3.5-4B) and its small number formats tested on 50 scenes;
@@ -96,7 +97,7 @@ any hardware:
 
 Still to do, rewritten on 2026-12-22 for Qwen3.5-4B with the vision encoder on the FPGA:
 
-- [ ] openllm-clash runs on the real board (in that project, expected in February 2027)
+- [x] openllm-clash runs on the real board (in that project, 2026-12-29)
 - [x] Check on paper that the vision encoder and the language decoder fit on the KR260 together: as two separate stages no (111% of the DSPs); sharing the matrix engine, the
       attention and the conversion to INT8, about 61% of the LUTs, 64% of the DSPs and 84% of the block RAM (estimate), see
       [results](results.md#do-the-image-encoder-and-the-language-part-fit-on-the-kr260-together)
@@ -152,7 +153,7 @@ Still to do, rewritten on 2026-12-22 for Qwen3.5-4B with the vision encoder on t
 
 The list written before, for Qwen3-VL-2B with the vision encoder on the ARM processor, is replaced by the one above:
 
-- [ ] openllm-clash runs on the real board
+- [x] openllm-clash runs on the real board (2026-12-29)
 - [x] Number format for the vision encoder: 8 bits, with a scale for every 128 values. 25 descriptions with a mistake where 23 were allowed; finer
       values do not help further, see [results](results.md#with-finer-values-in-the-encoder)
 - [ ] Measure the vision encoder on the ARM processor. All periods depend on this number, today an estimate of 15 to 40 s
@@ -223,7 +224,7 @@ model on states such as open gates and blocked doors. Neither is agreed yet.
 
 ## Step 3: on the chip
 
-Only after openllm-clash runs on the real board (expected in February 2027). Open questions:
+openllm-clash runs on the real board since 2026-12-29. Open questions:
 
 - How image vectors get into the chip: a second table with its own exponent, see
   [results](results.md#what-each-model-needs-on-the-chip). 4 bits are enough

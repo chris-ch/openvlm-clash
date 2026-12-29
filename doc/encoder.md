@@ -46,9 +46,11 @@ the scores are divided by 8, which is a shift.
 **LayerNorm.** Subtract the mean, then do the same as RMSNorm, then add the bias. The mean is a sum of 1,024 values shifted right by 10. It can be added up while the vector before is
 written, so it needs no pass of its own.
 
-The vector unit of openllm-clash has no size for 1,024 values. It is told 2,048, so it divides the sum of the squares by twice too much, and the result is √2 too large. The weights of the norm are
-divided by √2 beforehand. The small constant that avoids a division by zero is then twice as large, 0.000002, which does not matter: the smallest mean square seen is 0.02. The language decoder can use
-the same trick for its 2,560 values.
+**Sizes of norms.** The vector unit divides the sum of the squares only by the sizes 128, 256 and 2,048, so the division stays a
+shift; a norm of another size is told 2,048, and the factor goes into its weights, which costs nothing in hardware.
+The encoder's norms of 1,024 values are told 2,048: the sum is divided by twice too much, the result is √2 too large, so the weights are
+divided by √2 beforehand. The small constant that avoids a division by zero is then twice as large, 0.000002, which does not matter:
+the smallest mean square seen is 0.02. The language decoder does the same for its 2,560 values.
 
 **GELU.** A table of 512 steps from -8 to 8 with straight lines in between, 16 fraction bits. Above 8 the result is x, below -8 it is 0. The same table serves the last network after the 24
 layers, although the model has a slightly different GELU there; the difference is below 0.0005.
@@ -71,7 +73,7 @@ Once for each size of picture: the learned positions, stretched to its grid (S16
 It takes four values per cycle, any operation in any cycle, and gives the results 23 cycles later in the same order.
 
 ```text
-values - mean  ->  vector unit of openllm-clash (LayerNorm, rotation, addition)  ->  + bias  ->  results
+values - mean  ->  norms, rotation, addition (from openllm-clash)               ->  + bias  ->  results
                ->  GELU table                                                    ->                  |
                                                                     mean of the vector  <-  sums of an addition
 ```

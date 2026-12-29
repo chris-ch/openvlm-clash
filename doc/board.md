@@ -8,8 +8,8 @@ processor --AXI-Lite--> registers --settings, starts--> chip (both stages) --bur
     '------------------------------------------ interrupt: finished --------------------------------------------------------'
 ```
 
-- **Between the chip and the memory ports:** `pageCutter`, because a burst of the chip may cross a page of 4 KiB or the end of a
-  window, then `windows`, which sends each piece to the window of memory that holds it (below).
+- **The chip connects to the memory ports directly.** They place each burst in the window of memory that holds it (below), and
+  cut it where a page of 4 KiB or the upper window ends.
 - **Copied from openllm-clash** (commit 425b9d6, see [results](results.md#independent-of-openllm-clash)): the memory ports
   (`OpenVLM.Board.MemoryPorts`: a burst is cut into pieces of 16 beats, which go to the four ports in turn; all writes go through
   port 0), the register bus (`OpenVLM.Board.RegisterBus`), the AXI types (`OpenVLM.Board.Axi`), and the block design with the
@@ -71,8 +71,9 @@ each word of the answer, and choose the next word in software.
 
 - `make hardware-test`: the registers alone on the bus, with a stand-in for the chip: identification, a setting read back, a start of
   each stage with its setting, the busy and finished bits, a start ignored while a stage works, one of the 20 best words.
-- `make hardware-test`: `pageCutter`, which cuts the sequencers' bursts where a page of 4 KiB ends, because openllm-clash's memory
-  ports keep a burst within one page, and where the upper window ends; `windows`, which sends each piece to its window.
+- `make hardware-test`: the memory ports with four AXI ports that pause at random: bursts anywhere arrive in order and never cross a
+  page of 4 KiB; a burst that crosses the end of the upper window goes on at the start of the lower one; writes go to the lower
+  window.
 - `make board-check`: the whole design in Verilator (`make hardware-board-simulator`) with four AXI ports to a memory 100 cycles
   late, driven only through the registers by `host/check.py`: the small picture case gives the same memory and words as Python.
 - `make describe-board`: the software of `host/` from a JPEG to a description, on the simulated board, with all layers.

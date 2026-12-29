@@ -30,7 +30,7 @@ import state as unit
 WIDTH, HEADS, KV_HEADS, HEAD = 2560, 16, 4, 256
 LINEAR_HEADS, KEY_HEADS, LINEAR_HEAD = 32, 16, 128
 ROTATED = 64  # of the 256 values of a head
-TOLD = {2560: 2048}  # sizes the vector unit does not have: it is told a smaller one, and the weights of the norms make up for it
+TOLD = {2560: 2048}  # the vector unit divides only by powers of two: it is told 2,048, and the factor goes into the weights of the norms
 LIMIT = 16  # tables of SiLU, sigmoid and softplus cover -16 to 16
 TABLE_STEPS = {"silu": 32, "sigmoid": 16, "softplus": 16}  # steps per unit: SiLU needs 1/32, the others 1/16
 CONV_FRACTION = 12  # weights of the short convolution: S4.12
@@ -162,7 +162,7 @@ class Language(Encoder):
         return math.isqrt(missing << 10)
 
     def rmsnorm(self, x: torch.Tensor, name: str, extra: int = 0) -> torch.Tensor:
-        """RMSNorm of the vector unit of openllm-clash, which is told a size it has (TOLD), for x with 16 + `extra` fraction bits."""
+        """RMSNorm of the vector unit, which is told a size it divides by (TOLD), for x with 16 + `extra` fraction bits."""
         weight, size = self.norms[name], TOLD.get(x.shape[-1], x.shape[-1])
         if "rmsnorm" in self.exact:
             v = x.double() / 2 ** (16 + extra)

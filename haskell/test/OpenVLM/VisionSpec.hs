@@ -6,7 +6,7 @@ import Clash.Prelude
 import qualified Clash.Prelude as C
 import qualified Data.List as L
 import Data.Maybe (catMaybes, mapMaybe)
-import OpenVLM.Vision.VectorUnit
+import OpenVLM.VectorUnit
 import OpenVLM.Vectors
 import Test.Hspec
 import qualified Prelude as P
@@ -67,7 +67,7 @@ spec = parallel $ do
 
 -- | The norm is told one of the sizes it has.
 sizeOf :: Integer -> Size
-sizeOf = \case { 128 -> Elements128; 256 -> Elements256; 512 -> Elements512; _ -> Elements2048 }
+sizeOf = \case { 128 -> Elements128; 256 -> Elements256; _ -> Elements2048 }
 
 -- | A field of one number.
 single :: String -> Case -> Integer

@@ -2,27 +2,18 @@
 -- field after field, then starts one stage; the finished bit, and the interrupt, rise when that stage is idle again. Their addresses
 -- are in "OpenVLM.Board.RegisterMap".
 module OpenVLM.Board.Registers
-  ( Windows(..), registers, encoderSetting, languageSetting
+  ( registers, encoderSetting, languageSetting
   ) where
 
 import Clash.Prelude
 import Data.Maybe (isJust)
 import OpenVLM.Board.Axi (LiteIn, LiteOut)
-import OpenVLM.Board.MemoryPorts (Page, PortErrors(..))
+import OpenVLM.Board.MemoryPorts (PortErrors(..), Windows(..))
 import OpenVLM.Board.RegisterBus (WordAddress, registerBus)
 import OpenVLM.Board.RegisterMap (encoderBit, finishedBit, identification, languageBit, version, wordAddress)
-import OpenVLM.Memory (Address)
 import qualified OpenVLM.Board.RegisterMap as Map
 import qualified OpenVLM.Vision.Layers as Vision
 import qualified OpenVLM.Language.Layers as Language
-
--- | Where the chip's memory is: the lower window from 'lower', and the beats before 'border' in the upper window from 'upper'
--- (see "OpenVLM.Board"). Starts divided by 4,096.
-data Windows = Windows
-  { lower :: Page
-  , upper :: Page
-  , border :: Address
-  } deriving (Generic, NFDataX, Show, Eq)
 
 registers
   :: forall dom. HiddenClockResetEnable dom

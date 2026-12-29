@@ -37,7 +37,7 @@ official Qwen3.5 model. Here they take turns on one set of calculating blocks of
 
 ## What remains
 
-The work without a board is done. The project waits until openllm-clash runs on the real board (expected in February 2027). Then:
+The work without a board is done. openllm-clash runs on the real board since 2026-12-29, so this chip can go on one next. Then:
 
 1. Set up the board and run the first checks ([guide](doc/board-setup.md)).
 2. Measure the time per picture and the real speed of the memory, and choose the sampling period.

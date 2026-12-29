@@ -182,6 +182,11 @@ def main() -> None:
     written(arguments.output, cases)
     written(arguments.output.with_name("attention.txt"), heads(encoder, generator, sample))
     written(arguments.output.with_name("converter.txt"), conversions(encoder, noise, sample))
+    # The tables of the square root and the exponential, and the exponential at distances from 0 to 16 and at its edges.
+    distance = torch.cat((torch.arange(0, 2**20, 5003), torch.tensor([0, 1, 2, 45426, 45427, 2**20 - 1])))
+    written(arguments.output.with_name("tables.txt"), {
+        "tables": {"rsqrt_1_to_2": encoder.rsqrt[0], "rsqrt_2_to_4": encoder.rsqrt[1], "exp2": encoder.exp2},
+        "exponential": {"distance": distance, "y": encoder.exponential(distance)}})
     print(f"values that overflow, on purpose: { {name: int(count) for name, count in encoder.saturated.items() if count} }")
 
 

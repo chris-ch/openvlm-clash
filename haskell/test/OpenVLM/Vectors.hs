@@ -1,6 +1,6 @@
 -- | Reading the test vectors that the Python programs write.
 module OpenVLM.Vectors
-  ( Case, cases, field, chunks, vec, shouldMatch
+  ( Case, cases, named, field, chunks, vec, shouldMatch
   ) where
 
 import Clash.Prelude
@@ -18,6 +18,12 @@ cases = P.map (P.map parsed) . blocks . P.lines
   blocks ls = case P.dropWhile P.null ls of
     []  -> []
     ls' -> let (b, rest) = P.break P.null ls' in b : blocks rest
+
+-- | The case written with this name.
+named :: String -> [Case] -> Case
+named name all' = case [ rest | (title, _) : rest <- all', title == "name " P.++ name ] of
+  [c] -> c
+  _ -> P.error ("not exactly one case named " P.++ name)
 
 field :: String -> Case -> [Integer]
 field name = fromMaybe (P.error ("no field " P.++ name)) . P.lookup name

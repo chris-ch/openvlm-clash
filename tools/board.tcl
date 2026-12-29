@@ -1,12 +1,12 @@
 # Copied from openllm-clash, commit 425b9d6 (branch split-multipliers), tools/board.tcl, under the MIT licence
-# (Copyright (c) 2025-2026 Christophe Alexandre). Changed here: the names of the design and of the files it writes, openvlm.bit and openvlm.xsa.
+# (Copyright (c) 2025-2026 Christophe Alexandre). Changed here: the names of the design and of the files it writes, openvlm.bit and openvlm.xsa; it reads the folder
+# of Verilog files that Clash writes.
 # tools/board.tcl -- build a complete chip for the KR260: processor, design and the connections between them. The design
 # is the top module that Clash wrote, "board" (haskell/src/OpenVLM/Board.hs).
 #
-#   vivado -mode batch -source tools/board.tcl -tclargs <design> <its Verilog file> <output dir> [MHz]
+#   vivado -mode batch -source tools/board.tcl -tclargs <design> <the folder of its Verilog files> <output dir> [MHz]
 #
-# It reads one Verilog file. Clash can write several for one design, one per separately named block: join them into
-# one first.
+# Clash writes one file per separately named block; the design's own module is in <design>.v.
 #
 # The registers are at physical address 0xA000_0000. The four memory ports reach all the memory; the design itself keeps
 # to its two windows.
@@ -21,7 +21,7 @@ file mkdir $OUT_DIR
 create_project -force board $OUT_DIR/project -part xck26-sfvc784-2LV-c
 set_property board_part [lindex [lsort [get_board_parts *:kr260_som:*]] end] [current_project]
 # The block designer cannot parse the generated file, but accepts a module with the same ports around it.
-set file [open $RTL]
+set file [open [file join $RTL $DESIGN.v]]
 set text [read $file]
 close $file
 set begin [string first "module $DESIGN" $text]
@@ -37,7 +37,7 @@ set file [open $OUT_DIR/design_ports.v w]
 puts $file "module design_ports (\n  [join $ports ",\n  "]\n);"
 puts $file "$DESIGN inner (\n  [join [lmap name $names { string cat . $name ( $name ) }] ",\n  "]\n);\nendmodule"
 close $file
-add_files -norecurse [list $RTL $OUT_DIR/design_ports.v]
+add_files -norecurse [concat [glob -directory $RTL *.v] [list $OUT_DIR/design_ports.v]]
 update_compile_order -fileset sources_1
 
 create_bd_design system
