@@ -2027,7 +2027,24 @@ Nothing here changes a number that the chip computes.
 - The merged vector unit through the whole simulated board as well (`make board-check`): the same memory and words as Python's,
   113,549,462 cycles.
 
-**Not checked yet:** a bitstream, and so the whole chip with the DSP check of `board.tcl`.
+- **The bitstream** (2026-12-30, `make bitstream`, 2 h 30 min, measured by Vivado): both branches together, the copied
+  blocks with the wide products split and the chip without the adapters.
+
+  | | Last bitstream (2026-12-29) | Now |
+  | - | - | - |
+  | Clock | 166.665 MHz, slack +0.035 ns, hold +0.010 ns | 166.665 MHz, slack +0.018 ns, hold +0.008 ns |
+  | LUTs | 83,993 (72%) | 88,818 (76%) |
+  | Registers | 112,693 | 111,283 |
+  | Block RAM tiles | 135.5 | 134.5 |
+  | UltraRAMs | 44 | 44 |
+  | DSPs | 823 | 819 |
+  | Power | 4.4 W | 4.6 W |
+  | DSP slices that may have lost a register | not checked | 0 |
+
+  Timing is met, with a smaller margin. The worst path is now in the sum of values of the attention, between two of its
+  split products. The LUTs grew by 4,825; the most likely cause is splitting the wide products (each split adds
+  a sum outside the DSPs, and copies Vivado must keep). One vector unit instead of two saved about 340 (measured alone above),
+  so it cannot be the cause. Not checked block by block. 76% is still below the comfortable 80%.
 
 ## openllm-clash on a real board: what it tells us
 
