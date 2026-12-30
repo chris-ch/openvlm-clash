@@ -1,121 +1,158 @@
 # OpenVLM Clash
 
-From an image to a structured answer in text, on a small FPGA board, without a cloud.
+**A picture goes in, a short description or a JSON answer comes out: on a small FPGA board, with no cloud, and with the
+hardware written in Haskell.**
+
+This project turns the vision-language model [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) into a hardware design for the
+AMD Kria KR260, a board of about $350. Both stages of the model run on the board's FPGA: the vision encoder that turns the
+picture into vectors, and the language decoder that reads them and writes the answer. The hardware is written in
+[Clash](https://clash-lang.org/), which compiles Haskell to Verilog. On these pages, "the chip" means the FPGA with this design
+loaded.
+
+<p align="center">
+  <a href="https://commons.wikimedia.org/wiki/File:Martin_Annis_Crossing_(1).jpg"><img
+    src="https://upload.wikimedia.org/wikipedia/commons/thumb/9/92/Martin_Annis_Crossing_%281%29.jpg/960px-Martin_Annis_Crossing_%281%29.jpg"
+    width="480" alt="A path covered with autumn leaves leads to a railway level crossing, with a sign at the top and tall buildings behind"></a>
+</p>
+
+> A quiet railroad crossing at Martin Annis Crossing is shown, with a paved walkway leading to the tracks and a signpost
+> displaying the crossing name. The scene is set in an urban environment with tall apartment buildings visible in the background,
+> surrounded by bare trees and fallen leaves on the ground.
+
+<p align="center">
+  <sub>The chip's description of this picture, word for word, on the simulated board: 58 words in 38.5 s of chip time.
+  Picture: "Martin Annis Crossing (1)" by Peacearth, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</sub>
+</p>
+
+> **Status, 30 December 2026: ready for a first board, not yet run on one.** Everything is built and checked in simulation,
+> bit for bit against our model in Python, and the bitstream meets its clock. The sister project
+> [openllm-clash](https://github.com/chris-ch/openllm-clash), whose first blocks this chip started from, runs on a real KR260.
+>
+> **Do you have a KR260?** Please try it: see the [tester's guide](doc/board-testers.md) and the
+> [ready-made package](https://github.com/chris-ch/openvlm-clash/releases). Even the memory test alone helps.
 
 ## What it is for
 
-A small box with a camera. You put it somewhere: a workshop, a field, a warehouse, a shop window. Every minute or two it looks, and
-tells you in plain words what it sees. You can also ask it a question about the scene: "Is the gate open?", "How many boxes are on
-the shelf?", "Is anything blocking the path?", and it answers in a form other software can use directly.
+A small box with a camera. You put it somewhere: a workshop, a field, a warehouse, a shop window. Every minute or two it looks,
+and tells you in plain words what it sees. You can also ask a question about the scene, such as "Is the gate open?" or "Is
+anything blocking the path?", and get an answer that other software can use directly.
 
-The pictures never leave the box. No internet, no subscription, nobody else sees what it sees. It does not recognise or identify
-people.
+The pictures never leave the box: no internet, no subscription, nobody else sees what it sees. It does not recognise or
+identify people. It suits things that change slowly: it is not an alarm or a video camera, since it takes about 40 seconds
+per picture.
 
-It suits watching things that change slowly. It is not an alarm or a video camera: it takes about 40 seconds to think about
-each picture.
+## Results
 
-## Where the work stands
-
-Status on 2026-12-27. **Nothing has run on a real board yet:** all speeds below come from simulation, all sizes from Vivado.
-
-The model is **Qwen3.5-4B**, in 4-bit weights and integer arithmetic. It works in two stages, one after the other:
-
-| Stage | What it does | Time for the street picture (estimate) |
+| | | |
 | --- | --- | --- |
-| **Vision encoder** | Turns the picture, 512 by 512 pixels, into 256 image vectors | 6.5 s |
-| **Language decoder** | Reads the image vectors and the question | 17.2 s |
-| | Writes the answer, one word after the other (58 words) | 14.7 s |
-| **Total** | | **38.5 s**, measured on the simulated board |
+| One description of 58 words | **38.5 s** | Measured on the simulated board |
+| Of which | 6.5 s for the picture, 17.2 s for reading it and the question, 14.7 s for the words | Estimated from the cycles of each step |
+| Picture | 512 × 512 pixels, 256 image vectors | |
+| Numbers | 4-bit weights, 8-bit activations, integers only | |
+| Quality | The chip's integers move the model's predictions on the 50 test scenes no more than chance, against the 4-bit model in floating point | Measured in Python |
+| Clock | 166.7 MHz | Met after place and route |
+| LUTs | 88,818 (76%) | After place and route |
+| DSPs | 819 (66%) | After place and route |
+| Block RAM, UltraRAM | 134.5 (93%), 44 (69%) | After place and route |
+| Power of the FPGA chip | 4.6 W | Vivado's estimate |
 
-The language decoder is a decoder-only model: the image vectors take the place of words in its prompt. Both stages are part of the
-official Qwen3.5 model. Here they take turns on one set of calculating blocks of the FPGA, each driven by its own sequencer.
+The times come from the clock cycles of the simulated board, whose memory brings 64 bytes in every cycle. On the real board the
+memory is shared with Linux and may be slower; [`./openvlm memory-test`](doc/board.md#the-memory-test) measures it there.
 
-- **The hardware is built** for the KR260: a bitstream at 166.7 MHz, with 72% of the LUTs, 94% of the block RAM and 66% of the DSPs.
-- **The software is built,** from a JPEG file to a description, in `host/`.
-- **Everything agrees:** the simulated board (Verilator) and the integers in Python give the same 58 words for the street picture.
-- **The target** is one picture every 2 minutes, or every minute. It is not meant for alarms or video.
+## How it works
 
-## What remains
+```text
+ ARM processor, Linux, Python                       FPGA, Haskell/Clash
++------------------------------+   picture,       +-------------------------------------+
+| JPEG to colours and patches  |   question       | encoder sequencer   language        |
+| question to words and back   | ---------------> |                     sequencer       |
+| choice of the next word      |                  |      shared blocks:                 |
+| text or JSON out             | <--------------- | matrix engine (4-bit weights),      |
++------------------------------+  20 best words   | attention, state unit, vector unit, |
+                                                  | convolution, gates, converter       |
+                                                  +-------------------------------------+
+                                                                    |
+                                                  DDR4 memory: weights, image vectors, cache
+```
 
-The work without a board is done. openllm-clash runs on the real board since 2026-12-29, so this chip can go on one next. Then:
-
-1. Set up the board and run the first checks ([guide](doc/board-setup.md), or with a ready-made package: [testers](doc/board-testers.md)).
-2. Measure the time per picture and the real speed of the memory, and choose the sampling period.
-3. Test one use with slow changes, on its own pictures.
-
-**What could still go wrong on the board:**
-
-- **The speed of the memory.** For every pass, the language decoder reads 1.96 GB of weights. The simulated memory delivers 64 bytes
-  in every cycle, 10.7 GB/s; the real one, shared with the ARM processor, has not been measured. If it is slower, so is every picture.
-- **The memory for Linux.** Linux has to stay in the first 1.4 GB. Ubuntu for the Kria boards may reserve memory above that.
-- **A full device.** At 200 MHz the design with its memory ports did not route, so there is little room for additions.
-
-**Ideas for later,** not decided: a smaller picture (about 27 s instead of 38.5), short JSON answers (about 28 s), a faster clock or
-one bitstream for each stage, 3-bit weights. The times are estimates; see the [plan](doc/plan.md#what-remains-before-the-real-board).
-
-## What we found
-
-The question was whether a vision-language model of about 2 billion parameters, small enough for an AMD Kria KR260, understands images well
-enough. The language decoder was meant to run on the chip design of [openllm-clash](https://github.com/chris-ch/openllm-clash), which
-runs Qwen3-1.7B on that board in simulation. Everything below was measured on a laptop, not on a board.
-
-- **Good:** InternVL3.5-2B and Qwen3-VL-2B understand most scenes. They answered 44 and 47 of 50 simple questions correctly, and nearly always saw
-  whether a person or a fire was there.
-- **Not good enough for a device that works alone:** 21 and 16 of their 50 descriptions contained a mistake; at most 10 were allowed. On 32 images of building sites,
-  warehouses and entrances, no way of asking passed the limits. They judge states badly, such as an open gate or a blocked door.
-- **More detail helps:** at full resolution, which should take the board minutes per image, Qwen3-VL-2B answered 49 of 50 questions, and 14
-  descriptions had a mistake. Checked with the same care, the reduced images gave 22, not the 16 first counted.
-- **The number formats of the chip show no visible loss:** with simulated 4-bit weights and INT8, Qwen3-VL-2B answered 47 of 50
-  questions, and 20 descriptions had a mistake, against those 22.
-- **For Qwen3-VL-2B, the vision encoder in 8 bits may cost some quality:** in the best 8-bit format, 47 of 50 questions were right and 25 descriptions had a mistake; 23 were allowed.
-- **Larger models:** of two with 4 billion parameters, Qwen3-VL-4B was hardly better than the 2B (20 against 23 descriptions with a mistake, judged together). Qwen3.5-4B was
-  clearly better (14, twice), but needs a kind of layer that the chip does not have. The smaller Qwen3.5-2B had 20.
-  In simulated 4-bit weights and 8-bit values Qwen3.5-4B shows no visible loss. Models above that do not fit the 4 GB of the board; we did not test them.
-- **Decided: Qwen3.5-4B, on new hardware, with the vision encoder on the FPGA too.** On paper, the language decoder fits the KR260 and needs 35 to 65 s per image;
-  with the encoder on the FPGA, the whole picture takes about 30 s (estimate). Its least certain part, the state unit, is [built and tested](doc/state-unit.md) in simulation and fits easily.
-- **The vision encoder of Qwen3.5-4B survives 4-bit weights:** 18 descriptions with a mistake, against 19 with 8-bit weights.
-- **The vision encoder is built** in Clash: the matrix engine, the attention, the vector operations, the conversion to INT8 and the sequencer that drives them. A whole picture in
-  simulation (Verilator) is bit-exact with the integers in Python and takes 1,019 million cycles: **4.08 s at 250 MHz**, against 7 to 9 s estimated on paper. Placed by Vivado:
-  42,585 LUTs (36%) and 617 DSPs (49%) of the KR260.
-- **The language decoder takes its matrix inputs with a scale for every 128 values,** like the encoder: the distance from the unrounded model falls from 0.1373 to 0.0945.
-- **The language decoder in the integers of the hardware passes** on the 50 scenes: 0.0966 against 0.0946 simulated, nothing overflows. The vector unit of the
-  encoder now serves both stages; attention needed no change; the short convolution and the gates are new. All are bit-exact against Python and each
-  reaches 250 MHz alone in Vivado.
-- **Both stages fit on the KR260, on one set of calculating blocks:** the language sequencer is built, and a picture goes to its first words
-  bit-exact in simulation (3,752 million cycles). Placed and routed by Vivado: 67% of the LUTs, 94% of the block RAM, 66% of the DSPs, 200 MHz alone;
-  as a bitstream with the memory ports, 72% of the LUTs at **166.7 MHz**, 38.5 s for one description in simulation.
-
-- **The integers of both stages together** move the predictions no more than chance on the 50 scenes: 0.1126 from the unrounded model, against
-  0.1099 with the simulated 4-bit encoder. The 4-bit weights of the encoder cost more, 0.0133, which was known and accepted.
-
-The tests are small, and the descriptions were judged by an AI assistant; see the results for the limits. All tests can be repeated with `make`.
+The two stages take turns on one set of calculating blocks, each driven by its own sequencer. Three of every four layers of the
+language decoder have linear attention, with a state of fixed size instead of a cache; the state unit is the block built for
+them. The ARM processor starts each step through a few registers and reads back the 20 best words.
 
 | Document | Contents |
 | --- | --- |
-| [Plan](doc/plan.md) | Steps, and what decides whether to go on |
-| [Results](doc/results.md) | Findings, measurements and decisions |
-| [State unit](doc/state-unit.md) | Hardware for the linear attention of Qwen3.5: arithmetic and order of work |
-| [Vision encoder](doc/encoder.md) | Integer arithmetic for the vision encoder of Qwen3.5; its four calculating blocks are built |
-| [Language decoder](doc/language.md) | Integer arithmetic for the language decoder of Qwen3.5; checked on the 50 scenes; its blocks are built; its sequencer runs both kinds of layer and gives the 20 best words |
-| [Order of work in the encoder](doc/encoder-order.md) | The sequencer that drives those blocks from the colours to the image vectors; built, and bit-exact in simulation for a whole picture (Verilator). Placed by Vivado: 36% of the LUTs at 250 MHz (up to 256 MHz); 4.08 s per picture in simulated cycles |
-| [Order of work in the language decoder](doc/language-order.md) | Which block works when in a pass, where values wait, and the first estimate of the time; built, and bit-exact in simulation for a whole scene (Verilator) |
-| [One design for both stages](doc/design.md) | How the encoder and the language decoder share the FPGA: designed on paper, then built; bit-exact in Verilator, a bitstream at 166.7 MHz |
-| [The chip for the board](doc/board.md) | The design with the processor's ports: memory ports (copied from openllm-clash, now placing the two windows) and register bus, our registers; how software drives it |
-| [Setting up the board](doc/board-setup.md) | From the box to a description: Ubuntu, copying the package, `./openvlm setup`, the first checks (not tried on a board yet) |
+| [Plan](doc/plan.md) | What is done, and what comes next on the board |
+| [Results](doc/results.md) | Every measurement, analysis and decision, with its date |
+| [One design for both stages](doc/design.md) | How the encoder and the language decoder share the FPGA |
+| [Vision encoder](doc/encoder.md), [its order of work](doc/encoder-order.md) | Integer arithmetic, and the sequencer that drives the blocks |
+| [Language decoder](doc/language.md), [its order of work](doc/language-order.md) | The same for the language part |
+| [State unit](doc/state-unit.md) | Hardware for the linear attention of Qwen3.5 |
+| [The chip for the board](doc/board.md) | Memory ports, registers, the memory test, and how the software drives the chip |
+| [Board guide](doc/board-setup.md) | From the box to a description on the KR260 |
+| [Tester's guide](doc/board-testers.md) | Try it on your own KR260, without building anything |
 
-## Try it
+## How the model was chosen
 
-`make setup` once, then ask about any image. Everything runs on your own computer:
+Smaller models came first, all measured on a laptop with 50 general scenes and 32 pictures of building sites, warehouses and
+entrances ([results](doc/results.md)):
 
-```sh
-make describe IMAGE=~/photo.jpg QUESTION="Is there a person?"
+- InternVL3.5-2B and Qwen3-VL-2B answered most simple questions, but 16 to 21 of their 50 descriptions had a mistake, against
+  at most 10 allowed. They judge states such as an open gate badly.
+- **Qwen3.5-4B made clearly fewer mistakes** (14) and shows no visible loss with 4-bit weights and 8-bit activations. It needs
+  linear attention, which openllm-clash's chip did not have, so new hardware was designed for it.
+
+The tests are small, and the descriptions were judged by an AI assistant; see the results for the limits.
+
+## Getting started
+
+Run everything from the repository root; `make` alone lists all targets. The Haskell tools run in a container, so the host
+needs only Docker and `make` for them. The Python parts need [uv](https://docs.astral.sh/uv/) and an NVIDIA GPU with 8 GB.
+Vivado 2025.2 is needed only for place and route.
+
+```shell
+make image                     # build the container with GHC and Clash, once
+make hardware-test             # the hardware tests, against vectors from the Python model
+make host-test                 # the software for the ARM processor
+
+make setup                     # the Python packages (and Qwen3-VL-2B)
+make setup-4b                  # download Qwen3.5-4B (and Qwen3-VL-4B)
+make chip35-model              # round its language decoder to 4-bit weights
+make chip35-encoder            # the same for its vision encoder
+make board-memory              # the board's memory before the first picture (2.5 GB)
+
+make hardware-board-simulator  # the whole board in Verilator
+make board-check               # one case through the simulated board, compared with Python (about 7 minutes)
+make memory-test               # the memory test on the simulated board
+make bitstream                 # the chip for the KR260, about 2 h 30 min
+make bitstream-memory-test     # the memory test for the KR260
+make board-package             # everything the board needs, then: make board-copy BOARD=ubuntu@<address>
+make board-download            # the same as a download for testers
 ```
 
-The answers come from Qwen3-VL-2B, at the image's own resolution. In our test 14 of 50 descriptions still contained a mistake. To repeat the tests, `make setup-tests` downloads the
-other models; the test images have to be fetched from the links in `images/`.
+## Repository
 
-Run `make` to list the commands. The hardware tests (`make hardware-test`) also need Docker, and the container built once by `make image`. The Python parts need [uv](https://docs.astral.sh/uv/) and an NVIDIA GPU with 8 GB.
+| Folder | Contents |
+| --- | --- |
+| [`haskell/src/OpenVLM`](haskell/src/OpenVLM) | The hardware |
+| [`haskell/test`](haskell/test) | Its tests, with vectors from the Python model |
+| [`host`](host) | The software on the ARM processor: picture, words, driving the chip, text or JSON out |
+| [`python`](python) | Model tests, quantisation and the exact integer model |
+| [`board`](board) | Set-up and commands on the board |
+| [`tools`](tools) | Simulation with Verilator, Vivado scripts, packaging |
+| [`images`](images) | The test pictures: their links, authors and free licences (the files are downloaded) |
+
+## Board
+
+The target is the **AMD Kria KR260** (`xck26-sfvc784-2LV-c`): 117,120 LUTs, 1,248 DSPs, 144 block RAMs, 64 UltraRAMs, 4 GB of
+DDR4 and an ARM processor that runs Linux. Vivado 2025.2 supports this part without a licence, up to and including the
+bitstream. The KV260 carries the same K26 module, but nobody has tried this design on it.
+
+## Author
+
+Created by Christophe Alexandre ([chris-ch](https://github.com/chris-ch)). Questions, test reports and ideas are welcome in the
+[issues](https://github.com/chris-ch/openvlm-clash/issues).
 
 ## Licence
 
-[MIT](LICENSE). The models have their own licences. Much of the work is done with Claude, an AI assistant by Anthropic.
+[MIT](LICENSE). Qwen3.5-4B has its own licence (Apache 2.0), from the Qwen team; this project is not affiliated with or endorsed
+by the Qwen team or AMD. Much of the code was written with Claude, an AI assistant by Anthropic.
