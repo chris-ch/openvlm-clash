@@ -2,9 +2,10 @@
 # Everything to do on the KR260, in the folder that `make board-copy` puts there (doc/board-setup.md):
 #
 #   ./openvlm setup               once: install the chip, keep Linux below 0x5800_0000; then restart the board
+#   ./openvlm memory-test         check the memory through the chip's ports and measure its speed (overwrites the model in memory)
 #   ./openvlm check               one small case through the chip, compared with Python bit for bit (a few seconds)
 #   ./openvlm describe PICTURE    a JPEG to its description; --json for one line of JSON, --question "..." for another question
-#   ./openvlm report              the check and the street picture, with the times, into report.txt
+#   ./openvlm report              the memory test, the check and the street picture, with the times, into report.txt
 #   ./openvlm undo                remove the chip and give Linux all its memory back; then restart the board
 #
 # Not tried on a real board yet.
@@ -13,11 +14,12 @@ set -euo pipefail
 cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 # Only root may use the chip's registers and memory, through /dev/mem.
 run() { sudo PYTHONPATH=packages python3 "$@"; }
+# The chip, or the memory test (openvlm-memory-test).
 load() {
   sudo xmutil unloadapp >/dev/null 2>&1 || true  # nothing may be loaded yet
   # xmutil also answers when nothing was loaded, and using a chip that is not there can freeze the board.
   local answer
-  answer=$(sudo xmutil loadapp openvlm 2>&1)
+  answer=$(sudo xmutil loadapp "${1:-openvlm}" 2>&1)
   if [[ ! $answer =~ "Loaded with slot_handle "[0-9] ]]; then
     echo "error: the chip is not loaded: $answer" >&2
     exit 1
@@ -35,14 +37,16 @@ shift || true
 case $command in
   setup)
     sudo mkdir -p /lib/firmware/xilinx
-    sudo cp -r firmware/openvlm /lib/firmware/xilinx/
+    sudo cp -r firmware/openvlm firmware/openvlm-memory-test /lib/firmware/xilinx/
     sudo board/setup.sh
     ;;
+  memory-test) load openvlm-memory-test; run host/memory_test.py --board "$@" ;;
   check) load; run host/check.py --board "data/results/$(cat data/results/CASE)" ;;
   describe) load; run host/describe.py --board "$@" ;;
   report)
     result=0
     { about &&
+      echo "--- memory-test" && ./openvlm memory-test &&
       echo "--- check" && ./openvlm check &&
       echo "--- describe data/images/street-1.jpg" && ./openvlm describe data/images/street-1.jpg &&
       echo "--- all done" || { echo "--- stopped: the last step failed"; false; }; } 2>&1 | tee report.txt || result=1
@@ -51,8 +55,8 @@ case $command in
     ;;
   undo)
     sudo xmutil unloadapp >/dev/null 2>&1 || true
-    sudo rm -rf /lib/firmware/xilinx/openvlm
+    sudo rm -rf /lib/firmware/xilinx/openvlm /lib/firmware/xilinx/openvlm-memory-test
     sudo board/setup.sh --undo
     ;;
-  *) sed -n '2,10p' openvlm; exit 2 ;;
+  *) sed -n '2,11p' openvlm; exit 2 ;;
 esac

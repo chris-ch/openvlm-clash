@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Collects everything the KR260 needs in one folder (make board-package): the chip as Linux loads it, the software of host/ with
-# its Python packages, the memory image of make board-memory, the tokenizer, a picture, and one small case to check the chip.
+# Collects everything the KR260 needs in one folder (make board-package): the chip and the memory test as Linux loads them, the
+# software of host/ with its Python packages, the memory image of make board-memory, the tokenizer, a picture, and one small case
+# to check the chip.
 #
 #   tools/package-board.sh <folder>
 set -euo pipefail
@@ -11,13 +12,17 @@ case=language-memory-picture-1-264-0  # the case of make board-check
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-grep -q '^RESULT complete chip' temp/board/vivado.log && ! grep -qE '^RESULT complete chip: .*slack -' temp/board/vivado.log \
-  || { echo "error: temp/board has no chip that meets its clock: make bitstream first" >&2; exit 1; }
-[[ temp/board/openvlm.bit -nt haskell/src/OpenVLM/Board.hs ]] || { echo "error: temp/board/openvlm.bit is older than the design" >&2; exit 1; }
+# A folder of make bitstream or make bitstream-memory-test, its make target, and the design's source.
+built() {
+  grep -q '^RESULT complete chip' "$1/vivado.log" 2>/dev/null && ! grep -qE '^RESULT complete chip: .*slack -' "$1/vivado.log" \
+    || { echo "error: $1 has no chip that meets its clock: make $2 first" >&2; exit 1; }
+  [[ $1/openvlm.bit -nt $3 && $1/openvlm.bit -nt haskell/src/OpenVLM/Board/MemoryPorts.hs ]] \
+    || { echo "error: $1/openvlm.bit is older than the design: make $2" >&2; exit 1; }
+}
+built temp/board bitstream haskell/src/OpenVLM/Board.hs
+built temp/board-memory-test bitstream-memory-test haskell/src/OpenVLM/Board/MemoryTest.hs
 [[ -f data/board/model.bin && -f data/board/layout.txt ]] || { echo "error: no data/board: make board-memory first" >&2; exit 1; }
 [[ -f data/results/$case/before.bin ]] || { echo "error: no data/results/$case, the case of make board-check" >&2; exit 1; }
-clock=$(sed -n 's/^RESULT clock: \([0-9]*\) Hz$/\1/p' temp/board/vivado.log)
-[[ -n $clock ]] || { echo "error: no clock in temp/board/vivado.log" >&2; exit 1; }
 
 # bootgen and dtc come with Vivado.
 if ! command -v bootgen >/dev/null || ! command -v dtc >/dev/null; then
@@ -26,17 +31,26 @@ if ! command -v bootgen >/dev/null || ! command -v dtc >/dev/null; then
 fi
 
 rm -rf "$folder"
-mkdir -p "$folder"/{firmware/openvlm,host,board,data/board,data/images,data/qwen3.5-4b,data/results}
+mkdir -p "$folder"/{host,board,data/board,data/images,data/qwen3.5-4b,data/results}
 
-# The chip: the bitstream as Linux's FPGA manager takes it, the overlay with the clock that Vivado measured, and the description
-# that xmutil wants.
-sed "s/<CLOCK>/<$clock>/" board/overlay.dts >"$work/openvlm.dts"
-dtc -@ -q -I dts -O dtb -o "$folder/firmware/openvlm/openvlm.dtbo" "$work/openvlm.dts"
-echo "all:{[destination_device = pl] $PWD/temp/board/openvlm.bit}" >"$work/openvlm.bif"
-(cd "$work" && bootgen -arch zynqmp -process_bitstream bin -image openvlm.bif -o openvlm.bit.bin -w on >bootgen.txt) \
-  || { cat "$work/bootgen.txt"; exit 1; }
-mv "$(find "$work" temp/board -maxdepth 1 -name 'openvlm.bit.bin' | head -1)" "$folder/firmware/openvlm/openvlm.bit.bin"
-echo '{"shell_type": "XRT_FLAT", "num_slots": "1"}' >"$folder/firmware/openvlm/shell.json"
+# A chip as xmutil loads it, from the folder of its build: the bitstream as Linux's FPGA manager takes it, the overlay with the
+# clock that Vivado measured, and the description that xmutil wants.
+firmware() {
+  local from=$1 name=$2 clock
+  clock=$(sed -n 's/^RESULT clock: \([0-9]*\) Hz$/\1/p' "$from/vivado.log")
+  [[ -n $clock ]] || { echo "error: no clock in $from/vivado.log" >&2; exit 1; }
+  mkdir -p "$folder/firmware/$name" "$work/$name"
+  sed -e "s/<CLOCK>/<$clock>/" -e "s/\"openvlm.bit.bin\"/\"$name.bit.bin\"/" board/overlay.dts >"$work/$name/$name.dts"
+  dtc -@ -q -I dts -O dtb -o "$folder/firmware/$name/$name.dtbo" "$work/$name/$name.dts"
+  echo "all:{[destination_device = pl] $PWD/$from/openvlm.bit}" >"$work/$name/$name.bif"
+  (cd "$work/$name" && bootgen -arch zynqmp -process_bitstream bin -image "$name.bif" -o "$name.bit.bin" -w on >bootgen.txt) \
+    || { cat "$work/$name/bootgen.txt"; exit 1; }
+  # bootgen may write the file next to the bitstream instead.
+  mv "$(find "$work/$name" "$from" -maxdepth 1 -name '*.bit.bin' | head -1)" "$folder/firmware/$name/$name.bit.bin"
+  echo '{"shell_type": "XRT_FLAT", "num_slots": "1"}' >"$folder/firmware/$name/shell.json"
+}
+firmware temp/board openvlm
+firmware temp/board-memory-test openvlm-memory-test
 
 # The software, and what it reads.
 cp host/*.py "$folder/host/"

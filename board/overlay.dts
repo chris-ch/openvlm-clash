@@ -1,5 +1,6 @@
-// What Linux on the KR260 does when it loads our chip (sudo xmutil loadapp openvlm): load the bitstream, set the chip's clock,
-// set the width of the memory ports, then release the chip from reset. tools/package-board.sh fills in CLOCK.
+// What Linux on the KR260 does when it loads our chip (sudo xmutil loadapp openvlm, or openvlm-memory-test): load the bitstream,
+// set the chip's clock, set the width of the memory ports, then release the chip from reset. tools/package-board.sh fills in CLOCK,
+// and the file name for the memory test.
 //
 // The chip itself is not described, so that no driver claims its registers: host/chip.py uses them directly through /dev/mem.
 /dts-v1/;

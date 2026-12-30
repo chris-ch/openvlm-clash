@@ -12,13 +12,14 @@ The steps follow openllm-clash's guide for the same board (`doc/board-setup.md` 
 ## 1. On the PC, before the board arrives
 
 ```shell
-make bitstream        # the chip for the board, about 2 h 30 min (needs Vivado)
-make board-memory     # the memory image of the model, 2.5 GB (needs the GPU)
-make board-check      # the small case on the simulated board, about 7 minutes: it has to say "the same as Python's"
-make board-package    # collects everything in temp/kr260/openvlm (3.4 GB)
+make bitstream             # the chip for the board, about 2 h 30 min (needs Vivado)
+make bitstream-memory-test # the memory test for the board (needs Vivado)
+make board-memory          # the memory image of the model, 2.5 GB (needs the GPU)
+make board-check           # the small case on the simulated board, about 7 minutes: it has to say "the same as Python's"
+make board-package         # collects everything in temp/kr260/openvlm (3.4 GB)
 ```
 
-`make board-package` turns the bitstream into the file Linux loads, and writes the overlay that sets the chip's clock (166.665
+`make board-package` turns both bitstreams into the files Linux loads, and writes the overlay that sets the chip's clock (166.665
 MHz, as Vivado measured it) and the width of the memory ports. Python's packages come along for the board, which needs no
 internet for this project.
 
@@ -62,20 +63,20 @@ little, and `./openvlm setup` stops if it finds it.
 
 | Command | What it does | What to expect |
 | --- | --- | --- |
+| `./openvlm memory-test` | Fills both windows of the chip's memory and reads them back, checks that the chip and the software find the beats around the border in the same place, and measures the speed | "0 wrong beats; the border agrees"; the speed of long reads and of short bursts. It overwrites the model in memory: the next description loads it again |
 | `./openvlm check` | The small case of `make board-check` through the real chip, compared with Python bit for bit | "memory and words are the same as Python's"; about 0.7 s of chip time |
 | `./openvlm describe data/images/street-1.jpg` | The street picture to its description | The same 58 words as on the simulated board; about 38.5 s of chip time, more if the memory is slower than simulated |
 | `./openvlm describe PICTURE --json` | Any JPEG; one line of JSON with the description and the chip's time | |
 | `./openvlm describe PICTURE --question "..."` | Another question about the picture | |
-| `./openvlm report` | The check and the street picture, with the board's details, into `report.txt` | Send `report.txt` back: it has no name, address or serial number |
+| `./openvlm report` | The memory test, the check and the street picture, with the board's details, into `report.txt` | Send `report.txt` back: it has no name, address or serial number |
 
 The first description loads the 2.5 GB model from the SD card, which takes a while (perhaps a minute; not measured). The model then
 stays in the chip's memory until the board is switched off: the next descriptions see that it is there and skip the loading.
 `./openvlm check` overwrites it, so the next description loads it again.
 
 **To measure what decides the speed** (step 9 of the [plan](plan.md)): the time per picture is printed after each description:
-the chip's time from its cycle counter, and the time on the board. The memory's speed can be measured with openllm-clash's
-memory test (`./openllm memory-test` in its package) on the same board. Careful: its `./openllm setup` sets its own `mem=2047M`;
-afterwards run its `./openllm undo`, then `./openvlm setup` again, and restart.
+the chip's time from its cycle counter, and the time on the board. `./openvlm memory-test` measures the memory's speed through
+the chip's own memory ports, for long reads and for short bursts.
 
 ## If something goes wrong
 

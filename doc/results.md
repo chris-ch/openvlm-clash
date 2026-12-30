@@ -51,6 +51,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-29 | **This project becomes independent of openllm-clash,** and takes its fix for wide products in Vivado 2025.2 | Decided by the user. It replaces the rule to use the sister project's Haskell code as a library without copying it: what is needed is copied from its commit 425b9d6 (branch split-multipliers, not main, which has the bug), under OpenVLM names. See [independence](#independent-of-openllm-clash) |
 | 2026-12-29 | **openllm-clash runs on the real board,** so the pause of 2026-12-21 ends | Its corrected chip gives the same candidates as its Python model on a KR260, and its memory delivers 15.47 GB/s (measured there, not here). See [what it tells us](#openllm-clash-on-a-real-board-what-it-tells-us) |
 | 2026-12-30 | **The documents reviewed:** `doc/start-prompt.md` dropped, the others brought up to date; the plan's old sections for Qwen3-VL and InternVL, with their open questions, made a short history | Asked by the user. The start prompt was the first request for step 1, done since 2026-12-21; git keeps it. The others had figures of the bitstream before 2026-12-30, steps marked to do that are done, and openllm-clash named where its blocks are now copied here |
+| 2026-12-30 | **Our own memory test,** in place of openllm-clash's | Asked by the user, so that the board stage needs nothing of openllm-clash. Its jobs fit our memory ports and two windows; see [our own memory test](#our-own-memory-test) |
 
 ## Choice of model
 
@@ -1938,12 +1939,12 @@ with that commit noted at the top of each copied file.
   themselves, so the copy steps in the Makefile are gone.
 - **Container:** its own `.devcontainer/Dockerfile` (copied), `make image`, image `openvlm-haskell:local`, volumes
   `openvlm-cabal-state` and `openvlm-haskell-cache`; `tools/container.sh` mounts nothing else. The old image and volumes are left
-  alone: openllm-clash uses them. **Not built yet** (asked to wait).
+  alone: openllm-clash uses them. Built on 2026-12-30 (8.4 GB), see below.
 - **Python:** `python/rounding.py` (GPTQ, the 4-bit groups, the 8-bit scales, simulated INT8) and `python/integer.py` (rounding,
   saturation, conversion to INT8, the norm's square root, the exponential and their tables), only the functions used, unchanged. The
   `sys.path` to the sister folder is gone.
-- **Data:** `make setup-compare` downloads Qwen3-1.7B (revision 70d244cc, as there) into `data/qwen3-1.7b`, for `make compare`. Not
-  run yet: asked first.
+- **Data:** `make setup-compare` downloads Qwen3-1.7B (revision 70d244cc, as there) into `data/qwen3-1.7b`, for `make compare`.
+  Downloaded on 2026-12-30 (3.8 GB); `make compare` has not run with it yet.
 
 **The fix for Vivado 2025.2.** Vivado can build a product too wide for one DSP slice (27 x 18 bits) wrongly when registers follow it: it
 spreads it over several slices, and in some the input from the neighbouring slice loses its register (AREG=0 or BREG=0), so parts of two
@@ -1971,10 +1972,12 @@ now stop if any DSP slice has a cascaded input without its register; `synth.tcl`
   113,549,462 cycles, as before.
 - **`make host-test`:** 22 of 22. Every Python module imports without the sister folder.
 
-**Not checked yet:**
-- The new image.
-- A bitstream: so the DSP check has not run on this design yet, and the copied Python functions have not written vectors again.
-  They are the same code, so they should give the same numbers.
+**Checked later (2026-12-30, measured):**
+- **The new image** `openvlm-haskell:local`, built by `make image`: `make hardware-test` 101 of 101 in it, without warnings (the 98 of
+  [without the adapters](#without-the-adapters) and the 3 of the [memory test](#our-own-memory-test)), its packages built afresh
+  into its own volumes. Nothing of openllm-clash is used any more: neither its folder, nor its image, nor its volumes.
+- **A bitstream,** with the DSP check: 0 slices that may have lost a register, see [without the adapters](#without-the-adapters).
+- **The copied Python functions** wrote the vectors again (`make hardware-vectors`): byte for byte the same.
 
 ## Without the adapters
 
@@ -2062,6 +2065,40 @@ project's chip has still not run on a board. A tester ran it on their own KR260,
   every cycle after 100 cycles.
 - **What this does not tell us:** whether our memory ports, now changed (the windows, all writes through port 0), our two
   windows and `mem=1408M` work on the board. The board stage of the plan can begin; it needs a KR260 for this chip.
+
+## Our own memory test
+
+2026-12-30. Asked by the user, so that the board stage needs nothing of openllm-clash: until now the memory's speed, which decides
+step 9, could only be measured with openllm-clash's memory test, from its own package on the board. **Measured in simulation and by
+Vivado; not run on a board.**
+
+- **What:** a design of its own, `OpenVLM.Board.MemoryTest` (`memory_test`), with the chip's connections and our memory ports,
+  `host/memory_test.py` to drive it, `./openvlm memory-test` on the board ([board.md](board.md#the-memory-test)). The idea and the
+  pattern come from openllm-clash's test (commit e1b01d4, the one that ran on its board); its jobs could not be copied, because they
+  use its model's reader. Ours read bursts of any length and distance, and know our two windows.
+- **What it checks:** each window filled and read back with three seeds; the upper window is filled as a lower window with Window 0,
+  because the memory ports write only to the lower one. Then the beats around the border, read by the chip with the windows of the
+  model, against the same memory read by the software through `/dev/mem`: the same sum shows that both place every beat alike.
+  That is what the model needs, and what no test on the PC can show for the real board. Then the speed of long and short reads.
+- **`make hardware-test`:** 3 new tests on the model of DRAM, with and without pauses: the fill writes the pattern; checks in bursts
+  of 64, 16, 4 and 1 beats, of 5 every 9 and of 64 every 100 find it, with the right sum; one changed bit is counted.
+- **`make memory-test`** (Verilator, 2 MB per window, 2 s): 0 wrong beats, the border agrees. Simulated speed:
+
+  | Read | Memory without pauses | With random pauses (`ARGS=--random`) |
+  | --- | --- | --- |
+  | One long read | 99.5% of the cycles bring a beat | 74.3% |
+  | Bursts of 16 beats | 99.5% | 74.2% |
+  | Bursts of 4 beats | 99.6% | 66.4% |
+  | Bursts of 1 beat | **49.9%** | 49.8% |
+
+  Bursts of one beat take two cycles each in our memory ports, even when the memory answers at once. Our chip reads single beats
+  for the scales of K and V and the exponents of each layer; not counted how often.
+- **`make bitstream-memory-test`** (Vivado, 4 minutes): 166.7 MHz met with slack +0.818 ns, 6,949 LUTs (6%), 8,282 registers, no
+  block RAM and no DSP, 0 DSP slices that may have lost a register, 2.8 W. `make board-package` now takes both bitstreams, and
+  `./openvlm report` runs the memory test first.
+- **`make board-package`:** 3.4 GB with both chips, each overlay naming its own file. It first refused the chip's bitstream as older
+  than `Board.hs`: switching to main had only renewed the files' dates. Clash wrote the chip's Verilog again, all 12 files the same
+  as what Vivado built, so the bitstream's date was renewed by hand.
 
 ## Which device could analyse any image?
 

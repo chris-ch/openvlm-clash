@@ -103,13 +103,14 @@ def require_free_memory(places: Places, path: str = "/proc/iomem") -> None:
 
 
 class SimulatedBoard:
-    """The board in Verilator (tools/board-simulator.cpp, after `make hardware-board-simulator`). Files given to load and save must
+    """The board in Verilator (tools/board-simulator.cpp, after `make hardware-board-simulator`; the design "memory_test" after
+    `make hardware-memory-test-simulator`). Files given to load and save must
     be inside the repository, which the simulator's container sees at the same path."""
 
-    def __init__(self, places: Places, random: bool = False) -> None:
+    def __init__(self, places: Places, random: bool = False, design: str = "board") -> None:
         self.places = places
         arguments = [str(a) for start, bytes_ in places.windows() for a in (bytes_, start)] + ["random"] * random
-        self.process = subprocess.Popen([ROOT / "tools" / "simulator.sh", "board", "run", *arguments], text=True, bufsize=1,
+        self.process = subprocess.Popen([ROOT / "tools" / "simulator.sh", design, "run", *arguments], text=True, bufsize=1,
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 
     def reply(self, command: str, kind: str) -> list[str]:

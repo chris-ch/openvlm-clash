@@ -56,8 +56,8 @@ This project no longer depends on openllm-clash: what it needed is copied here, 
   stages write more than its model; the ports now place the bursts in the two windows themselves, not proven on a board.
 
 **Then on the board:**
-- measure the time per picture (38.5 s for 58 words on the simulated board), the encoder alone, and the real delays of the memory
-  shared with the ARM processor;
+- measure the time per picture (38.5 s for 58 words on the simulated board), the encoder alone, and the memory shared with the
+  ARM processor: `./openvlm memory-test` checks it and measures its speed for long and short reads;
 - set the sampling period from the measured time, by the [rule](results.md#how-often-can-the-board-look) (target to decide:
   1 minute, or 2);
 - choose one use with slow changes, and test it on its own pictures with limits agreed before, more than 50 if possible.

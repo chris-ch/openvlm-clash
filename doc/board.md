@@ -67,6 +67,41 @@ once the stage that was started is idle again, and falls at the next start or wh
 start the language decoder for each pass of up to four positions, read the 20 best words after the last pass of the prompt and after
 each word of the answer, and choose the next word in software.
 
+## The memory test
+
+A design of its own, `OpenVLM.Board.MemoryTest` (design `memory_test`), with the same connections as the chip, so it is built
+(`make bitstream-memory-test`), packaged and loaded (`./openvlm memory-test`) in the same way. It reads and writes through the
+chip's memory ports, with the same two windows. The idea and the pattern come from openllm-clash's memory test (commit e1b01d4);
+the jobs are ours. **Not run on a board yet.**
+
+A job fills beats with a pattern of the seed and the beat's address, or reads them back in bursts of a given length and distance,
+counts the beats that are not the pattern and adds up all their words. `host/memory_test.py` then:
+
+1. fills each window and reads it back, with three seeds; the upper window is reached as a lower window with Window 0, because
+   the memory ports write only to the lower window;
+2. reads the beats around the border with the windows set as for the model, and compares their sum with the same memory read by
+   the software through `/dev/mem`: both must find each beat in the same place;
+3. measures the speed: one long read, as the weights, and bursts of 16, 4 and 1 beats, as K, V, scales and states.
+
+Registers, where the chip has the same one at the same address with the same bits:
+
+| Address | Register | Meaning |
+| --- | --- | --- |
+| 0x000 | Identification | "OVMT" (0x4F564D54) |
+| 0x004 | Version | 1 |
+| 0x008 | Control | write bit 0 to start a job |
+| 0x00C | Status | bit 0 busy, 1 finished (write 1 to clear it), 2 read error, 3 write error |
+| 0x010, 0x020, 0x024 | Image, Window, Upper | as for the chip |
+| 0x014, 0x018 | Cycles, Beats | of the last job |
+| 0x040 | Operation | 0 fill, 1 check |
+| 0x044, 0x048 | First, Count | the first beat and the number of beats |
+| 0x04C, 0x050 | Length, Stride | beats in each burst of a check (1 to 64), and from the start of one burst to the next |
+| 0x054 | Seed | of the pattern |
+| 0x058 | Delay | cycles of the last job until its first beat |
+| 0x05C | Wrong | beats of the last check that were not the pattern |
+| 0x060 | Sum | of all words of 32 bits read by the last check, modulo 2^32 |
+| 0x070 | Waiting | four registers: for each port, the cycles in which it had data to deliver and delivered none |
+
 ## Checked
 
 - `make hardware-test`: the registers alone on the bus, with a stand-in for the chip: identification, a setting read back, a start of
@@ -77,6 +112,8 @@ each word of the answer, and choose the next word in software.
 - `make board-check`: the whole design in Verilator (`make hardware-board-simulator`) with four AXI ports to a memory 100 cycles
   late, driven only through the registers by `host/check.py`: the small picture case gives the same memory and words as Python.
 - `make describe-board`: the software of `host/` from a JPEG to a description, on the simulated board, with all layers.
+- `make hardware-test`: the memory test's jobs on the model of DRAM, with and without pauses; `make memory-test`: the memory
+  test on the simulated board.
 - Not checked yet: a memory that pauses at random (`ARGS=--random`), and anything on a real board.
 
 ## Built

@@ -5,6 +5,7 @@ module OpenVLM.Board.RegisterMap
   ( Register(..), wordAddress, byteAddress, identification, version
   , encoderBit, languageBit, busyBit, finishedBit, readErrorBit, writeErrorBit, encoderBusyBit, languageBusyBit
   , settingCount, candidateCount, candidateStride, validBit
+  , TestRegister(..), testAddress, testIdentification, testVersion, fillCode, checkCode
   ) where
 
 import Clash.Prelude
@@ -77,3 +78,61 @@ candidateStride = 256
 -- | Set in the row of a candidate if there is one.
 validBit :: Int
 validBit = 31
+
+-- | The registers of the memory test ("OpenVLM.Board.MemoryTest"), a design of its own with the same connections. Where both
+-- have a register, it has the same address and the same bits as above.
+data TestRegister
+  = TestIdentification
+  | TestVersion
+  | TestControl    -- ^ write bit 0 to start a job
+  | TestStatus     -- ^ the bits of 'Status': busy, finished, read error, write error
+  | TestImage      -- ^ as 'Image'
+  | TestCycles     -- ^ of the last job
+  | TestBeats      -- ^ read by the last job
+  | TestWindow     -- ^ as 'Window'
+  | TestUpper      -- ^ as 'Upper'
+  | TestOperation  -- ^ 'fillCode' or 'checkCode'
+  | TestFirst      -- ^ the first beat
+  | TestCount      -- ^ beats in all
+  | TestLength     -- ^ beats in each burst of a check, 1 to 64
+  | TestStride     -- ^ beats from the start of one burst of a check to the next
+  | TestSeed       -- ^ of the pattern
+  | TestDelay      -- ^ cycles of the last job until its first beat came
+  | TestWrong      -- ^ beats of the last check that were not the pattern
+  | TestSum        -- ^ of all words of 32 bits that the last check read, modulo 2^32
+  | TestWaiting    -- ^ the first of four: for each port, the cycles in which it had data to deliver and delivered none
+  deriving (Show, Eq, Enum, Bounded)
+
+testAddress :: TestRegister -> WordAddress
+testAddress register' = case register' of
+  TestIdentification -> 0
+  TestVersion        -> 1
+  TestControl        -> 2
+  TestStatus         -> 3
+  TestImage          -> 4
+  TestCycles         -> 5
+  TestBeats          -> 6
+  TestWindow         -> 8
+  TestUpper          -> 9
+  TestOperation      -> 16
+  TestFirst          -> 17
+  TestCount          -> 18
+  TestLength         -> 19
+  TestStride         -> 20
+  TestSeed           -> 21
+  TestDelay          -> 22
+  TestWrong          -> 23
+  TestSum            -> 24
+  TestWaiting        -> 28  -- to 31
+
+-- | "OVMT"
+testIdentification :: BitVector 32
+testIdentification = 0x4F564D54
+
+testVersion :: BitVector 32
+testVersion = 1
+
+-- | The operations: write the pattern, or read and compare with it.
+fillCode, checkCode :: BitVector 32
+fillCode  = 0
+checkCode = 1

@@ -1,4 +1,4 @@
-// The board in simulation: the design "board" (OpenVLM.Board) with its four memory ports, simulated with Verilator. A program
+// The board in simulation: the design "board" (OpenVLM.Board), or "memory_test" (OpenVLM.Board.MemoryTest), with its four memory ports, simulated with Verilator. A program
 // drives it through the registers, as on the real board, with one command per line on standard input (host/chip.py):
 //
 //   put <address> <value>          write a register                                    -> ok

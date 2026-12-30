@@ -195,7 +195,7 @@ board-memory: ## The memory of the board before the first picture, for host/: th
 describe-board: ## A picture to its description by the software of host/, on the simulated board (after board-memory and hardware-board-simulator; IMAGE=, ARGS=--json; many hours)
 	$(HOST) python host/describe.py $(IMAGE) $(ARGS)
 
-board-package: ## Collect the chip, the software, the memory image and a check for the board in temp/kr260/openvlm (after bitstream and board-memory; needs Vivado's bootgen and dtc; about 3.5 GB)
+board-package: ## Collect the chip, the memory test, the software, the memory image and a check for the board in temp/kr260/openvlm (after bitstream, bitstream-memory-test and board-memory; needs Vivado's bootgen and dtc; about 3.5 GB)
 	tools/package-board.sh temp/kr260/openvlm
 
 board-copy: ## Copy that folder to the board (BOARD=ubuntu@kria)
@@ -203,6 +203,13 @@ board-copy: ## Copy that folder to the board (BOARD=ubuntu@kria)
 
 host-test: ## Tests of the software on the ARM processor (host/), without hardware
 	$(HOST) --group dev pytest -q host/tests
+
+hardware-memory-test-simulator: ## Compile the memory test of the board (OpenVLM.Board.MemoryTest) with Verilator, for host/memory_test.py
+	tools/container.sh ./synth.sh memory_test
+	tools/simulator.sh memory_test build
+
+memory-test: ## The memory test on the simulated board: fill, check, the border of the windows, the speed (after hardware-memory-test-simulator; ARGS=--random)
+	$(HOST) python host/memory_test.py $(ARGS)
 
 board-check: ## One case through the whole simulated board, as the software drives it (after hardware-board-simulator; NAME=language-memory-picture-1-264-0 by default, ARGS=--random)
 	$(HOST) python host/check.py data/results/$(or $(NAME),language-memory-picture-1-264-0) $(ARGS)
@@ -220,14 +227,22 @@ hardware-paths: ## Size of one block, and all its paths that are too slow, group
 	  -tclargs "$$(realpath "$$(dirname "$$(find ../../verilog/$(UNIT) -name $(UNIT).v | head -1)")")" $(UNIT) "$$PWD" $(call clock,250) > /dev/null
 	grep -E '^(RESULT|PATHS)' temp/reports/$(UNIT)-$(call clock,250)-paths/vivado.log | head -60
 
-bitstream: ## The whole design for the KR260 with the processor, to temp/board/openvlm.bit, by tools/board.tcl (needs Vivado and the KR260 board files; about 1 h 15 min; 166.7 MHz by default, asked as MHZ=167; 200 does not route)
-	tools/container.sh ./synth.sh board
-	mkdir -p temp/board
-	vivado -mode batch -nojournal -log temp/board/vivado.log -source tools/board.tcl \
-	  -tclargs board "$$(dirname "$$(find temp/verilog/board -name board.v | head -1)")" temp/board $(call clock,167) > /dev/null || { tail -5 temp/board/vivado.log; exit 1; }
-	grep '^RESULT' temp/board/vivado.log
-	grep -E '\| (CLB LUTs|CLB Registers|Block RAM Tile|URAM|DSPs) ' temp/board/utilization.rpt
-	! grep -qE '^RESULT complete chip: .*slack -' temp/board/vivado.log || { echo "too slow for this clock: do not use temp/board/openvlm.bit" >&2; exit 1; }
+bitstream: ## The whole design for the KR260 with the processor, to temp/board/openvlm.bit, by tools/board.tcl (needs Vivado and the KR260 board files; about 2 h 30 min; 166.7 MHz by default, asked as MHZ=167; 200 does not route)
+	$(call vivado-board,board,temp/board)
+
+bitstream-memory-test: ## The memory test for the KR260 (OpenVLM.Board.MemoryTest), to temp/board-memory-test/openvlm.bit, as bitstream (needs Vivado)
+	$(call vivado-board,memory_test,temp/board-memory-test)
+
+# Clash, then Vivado with tools/board.tcl: the design $(1) into the folder $(2), stopped if it is too slow for its clock.
+define vivado-board
+	tools/container.sh ./synth.sh $(1)
+	mkdir -p $(2)
+	vivado -mode batch -nojournal -log $(2)/vivado.log -source tools/board.tcl \
+	  -tclargs $(1) "$$(dirname "$$(find temp/verilog/$(1) -name $(1).v | head -1)")" $(2) $(call clock,167) > /dev/null || { tail -5 $(2)/vivado.log; exit 1; }
+	grep '^RESULT' $(2)/vivado.log
+	grep -E '\| (CLB LUTs|CLB Registers|Block RAM Tile|URAM|DSPs) ' $(2)/utilization.rpt
+	! grep -qE '^RESULT complete chip: .*slack -' $(2)/vivado.log || { echo "too slow for this clock: do not use $(2)/openvlm.bit" >&2; exit 1; }
+endef
 
 bitstream-again: ## Placing and routing again for the last `make bitstream`, synthesis kept, with other Vivado strategies side by side, the best kept (STRATEGIES="Performance_ExploreWithRemap Congestion_SpreadLogic_low", or strategy:routing; hours)
 	vivado -mode batch -nojournal -log temp/board/vivado.log -source tools/board-again.tcl \
