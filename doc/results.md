@@ -2091,8 +2091,14 @@ Vivado; not run on a board.**
   | Bursts of 4 beats | 99.6% | 66.4% |
   | Bursts of 1 beat | **49.9%** | 49.8% |
 
-  Bursts of one beat take two cycles each in our memory ports, even when the memory answers at once. Our chip reads single beats
-  for the scales of K and V and the exponents of each layer; not counted how often.
+  Bursts of one beat take two cycles each in our memory ports, even when the memory answers at once.
+- **How often our chip reads single beats** (2026-12-30, counted from the pieces in `Language/Layers.hs` and `Vision/Layers.hs`,
+  not simulated): a beat costs one cycle more only when the burst before it also had a single beat, so at most one cycle is lost
+  per single-beat burst. The encoder reads none: its shortest pieces are 4 beats. The language decoder reads one at the start of
+  each layer (its constants) and one per word (the word table), so at most 33 cycles of the about 47 million of a word. In the prompt, the
+  scales of K and V take one beat while 32 positions or fewer are visible: at most 8 per pass of 4 positions in each of the 8 layers with a
+  cache, so at most about 70 passes × 8 × 8 ≈ 4,500 cycles, 0.03 ms, against 3,752 million. (The 47 million cycles of a word are
+  estimated from the 38.5 s and 22.5 s of the simulated board.) **It does not matter.**
 - **`make bitstream-memory-test`** (Vivado, 4 minutes): 166.7 MHz met with slack +0.818 ns, 6,949 LUTs (6%), 8,282 registers, no
   block RAM and no DSP, 0 DSP slices that may have lost a register, 2.8 W. `make board-package` now takes both bitstreams, and
   `./openvlm report` runs the memory test first.
