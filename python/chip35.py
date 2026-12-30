@@ -28,9 +28,8 @@ from transformers import AutoModelForImageTextToText, AutoProcessor, logging
 from transformers.masking_utils import ALL_MASK_ATTENTION_FUNCTIONS, sdpa_mask
 from transformers.models.qwen3_5 import modeling_qwen3_5 as library
 
-from chip import DAMPING, VECTORS, Stop, as_rows, examples, round_encoder_activations, round_encoder_weights
+from formats import DAMPING, GROUP, VECTORS, Stop, as_rows, examples, round_encoder_activations, round_encoder_weights
 from rounding import encode_scales, gptq, inverse_factor, quantize_groups, round_blocks
-from rows import GROUP
 import state as integer
 
 ROWS = 8192  # of the embedding table at a time
@@ -264,8 +263,7 @@ def compare_states(folder: Path, weights: Path, settings: list) -> None:
 
     Any small change flips roundings elsewhere and moves the predictions. 24 bits, practically exact, show how much.
     """
-    from causes import examples as scenes, predictions
-    from scenes import loaded as unrounded
+    from scenes import examples as scenes, loaded as unrounded, predictions
 
     processor = AutoProcessor.from_pretrained(folder, local_files_only=True)
     texts = scenes(processor, "scenes-qwen3.5-4b-chip", enable_thinking=False)
@@ -310,8 +308,7 @@ def compare_states(folder: Path, weights: Path, settings: list) -> None:
 
 def compare_inputs(folder: Path, weights: Path) -> None:
     """Matrix inputs with one scale per vector, or one for every 128 values as in the engine of the vision encoder. All else as before."""
-    from causes import examples as scenes, predictions
-    from scenes import loaded as unrounded
+    from scenes import examples as scenes, loaded as unrounded, predictions
 
     processor = AutoProcessor.from_pretrained(folder, local_files_only=True)
     texts = scenes(processor, "scenes-qwen3.5-4b-chip", enable_thinking=False)

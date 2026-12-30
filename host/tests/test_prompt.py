@@ -10,7 +10,7 @@ from prompt import MODEL, VECTORS, Text
 DESCRIBE = "Describe this image in two or three sentences. Mention only what you can clearly see."
 SCENES = json.loads((Path(__file__).parent / "scenes.json").read_text())
 
-pytestmark = pytest.mark.skipif(not (MODEL / "tokenizer.json").exists(), reason="needs the files of Qwen3.5-4B (make setup-qwen35)")
+pytestmark = pytest.mark.skipif(not (MODEL / "tokenizer.json").exists(), reason="needs the files of Qwen3.5-4B (make setup)")
 
 
 @pytest.fixture(scope="module")

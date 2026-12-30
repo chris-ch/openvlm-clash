@@ -20,11 +20,10 @@ from safetensors import safe_open
 from torch.nn import functional
 from transformers import AutoModelForImageTextToText, AutoProcessor, logging
 
-from chip import VECTORS, as_rows
+from formats import GROUP, VECTORS, as_rows
 from rounding import quantize_groups
 from encoder import BLOCK, Encoder, Matrix
 from integer import EXP_FRACTION, KV_BITS, bit_length, rounded, saturate, shift, shift_down
-from rows import GROUP
 import state as unit
 
 WIDTH, HEADS, KV_HEADS, HEAD = 2560, 16, 4, 256
@@ -362,7 +361,7 @@ class Language(Encoder):
     @torch.inference_mode()
     def __call__(self, scenes: list[dict]) -> list[torch.Tensor]:
         """Each scene: words, image vectors (float), places (3, positions) and the positions to predict. Returns the
-        logarithms of the probabilities at those positions, as the predictions of causes.py."""
+        logarithms of the probabilities at those positions, as the predictions of scenes.py."""
         x, cos, sin = [], [], []
         for scene in scenes:
             h = self.embed(scene["words"])
@@ -425,8 +424,7 @@ def references(folder: Path, weights: Path, count: int | None) -> tuple[list, li
     """Predictions of the unrounded model; distances of the simulation of chip35.py, which leaves norms, gates, convolution and
     functions in floating point; and what the integers need: words, image vectors (the same as in the simulation), places."""
     import chip35
-    from causes import examples, predictions
-    from scenes import loaded as unrounded
+    from scenes import examples, loaded as unrounded, predictions
 
     processor = AutoProcessor.from_pretrained(folder, local_files_only=True)
     texts = examples(processor, "scenes-qwen3.5-4b-chip", enable_thinking=False)[:count]

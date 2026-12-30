@@ -277,7 +277,7 @@ def scene(language: Language, folder: Path, index: int, answer: int, positions: 
 def encoded(model: Path, weights: Path, index: int, layers: int | None = None) -> tuple:
     """The integer encoder of encoder.py on the picture of scene `index`, with all its layers or only the first `layers`: its image
     vectors in S16.16, and its layout and memory before and after, for `scene`."""
-    from causes import examples
+    from scenes import examples
     from encoder_memory import memories
 
     processor = AutoProcessor.from_pretrained(model, local_files_only=True)

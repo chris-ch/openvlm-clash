@@ -53,6 +53,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-30 | **The documents reviewed:** `doc/start-prompt.md` dropped, the others brought up to date; the plan's old sections for Qwen3-VL and InternVL, with their open questions, made a short history | Asked by the user. The start prompt was the first request for step 1, done since 2026-12-21; git keeps it. The others had figures of the bitstream before 2026-12-30, steps marked to do that are done, and openllm-clash named where its blocks are now copied here |
 | 2026-12-30 | **Our own memory test,** in place of openllm-clash's | Asked by the user, so that the board stage needs nothing of openllm-clash. Its jobs fit our memory ports and two windows; see [our own memory test](#our-own-memory-test) |
 | 2026-12-30 | **A package for testers** (`make board-download`, [board-testers.md](board-testers.md)), as for openllm-clash | Asked by the user, so that someone with a KR260 can run the board stage without Vivado or a GPU. Publishing it as a GitHub release, and making the repository public, stay with the user |
+| 2026-12-30 | **Only Qwen3.5-4B kept:** the code and make targets of the models tried before it removed (InternVL3.5, Qwen3-VL-2B and -4B, Qwen3.5-2B, the comparison with Qwen3-1.7B), and their 23 GB of downloads deleted; `make setup` and `make describe` now for Qwen3.5-4B | Asked by the user. They were kept only so that every result above could be repeated, which nobody had decided was worth it; they led `make setup` and `make describe` to an old model. The results stay here as history, and can be repeated at commit 4ce9b8b |
 
 ## Choice of model
 
@@ -2111,6 +2112,23 @@ Vivado; not run on a board.**
   in a GitHub release may have at most 2 GiB, so it comes in parts of 1,900 MiB: here two, with a `.sha256` file. **Checked:**
   the guide's steps in a scratch folder, both parts OK, and the unpacked folder identical to the package. Almost all of it is the
   model (2.4 GB) and the check's two memory images (424 MB each), which hardly compress.
+
+## Only Qwen3.5-4B kept
+
+2026-12-30. Asked by the user: everything for the models tried before Qwen3.5-4B is gone. **The results above for those models can
+be repeated at commit 4ce9b8b,** with the targets they name.
+
+- **Removed:** `python/compare.py`, `rows.py`, `causes.py`, the old `chip.py` (Qwen3-VL-2B in the chip's formats) and the old
+  `describe.py`; the targets `setup-tests`, `setup-4b`, `setup-qwen35`, `setup-compare`, `compare`, `rows` and `chip-*`. What the
+  code for Qwen3.5-4B used of them moved: the picture loader, the 4-bit rows, the 8-bit encoder and the GPTQ examples to
+  `python/formats.py`, the examples and predictions of the 50 scenes to `python/scenes.py`, which now knows only Qwen3.5-4B.
+- **Deleted:** the downloads of Qwen3-VL-2B (and its 4-bit copy), Qwen3-VL-4B, Qwen3.5-2B and Qwen3-1.7B, 23 GB.
+- **`make setup`** installs the Python packages and downloads Qwen3.5-4B.
+- **`make describe IMAGE=... [QUESTION=...]`** (new `python/describe.py`): one picture through the integer encoder and the
+  integer language decoder, word after word as the board writes it, for anyone's own pictures. **Measured** on the street
+  picture: **exactly the 58 words of the simulated board**, in 5 min 13 s on this PC (RTX 4060 laptop GPU), at most 4.2 GB of
+  memory. `--question` and `--json` have not been tried yet.
+- **Checked:** all remaining Python modules import, `make host-test` 23 of 23.
 
 ## Which device could analyse any image?
 

@@ -17,10 +17,9 @@ from safetensors.torch import load_file
 from torch.nn import functional
 from transformers import AutoModelForImageTextToText, AutoProcessor, logging
 
-from chip import VECTORS, as_rows
+from formats import GROUP, VECTORS, as_rows
 from rounding import quantize_groups
 from integer import EXP_FRACTION, KV_BITS, bit_length, rounded, saturate, shift, shift_down
-from rows import GROUP
 
 BLOCK = 128  # inputs of a matrix with a scale of their own
 HEADS, HEAD, WIDTH = 16, 64, 1024
@@ -320,9 +319,8 @@ def save_sample(encoder: Encoder) -> None:
 
 def compare(folder: Path, weights: Path, language: Path, only_steps: bool, picture: bool = False) -> None:
     import chip35
-    from causes import examples, predictions
+    from scenes import examples, loaded as unrounded, predictions
     from encoder35 import use_weights
-    from scenes import loaded as unrounded
 
     processor = AutoProcessor.from_pretrained(folder, local_files_only=True)
     source = AutoModelForImageTextToText.from_pretrained(folder, local_files_only=True, dtype=torch.float32, device_map="cpu").eval()

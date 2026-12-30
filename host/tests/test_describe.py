@@ -6,7 +6,7 @@ from describe import Describer
 from memory import ROW_BEATS, X_BEATS
 from prompt import MODEL, Text
 
-pytestmark = pytest.mark.skipif(not (MODEL / "tokenizer.json").exists(), reason="needs the files of Qwen3.5-4B (make setup-qwen35)")
+pytestmark = pytest.mark.skipif(not (MODEL / "tokenizer.json").exists(), reason="needs the files of Qwen3.5-4B (make setup)")
 CONTEXT, WORDS = 320, 248320
 
 

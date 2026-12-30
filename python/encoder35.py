@@ -15,10 +15,8 @@ from PIL import Image
 from safetensors.torch import load_file, save_file
 from transformers import AutoModelForImageTextToText, AutoProcessor, logging
 
-from chip import DAMPING, SIDE, Stop
+from formats import DAMPING, GROUP, SIDE, Stop, load_image
 from rounding import encode_scales, gptq, inverse_factor
-from describe import load_image
-from rows import GROUP
 
 LAYER = ("attn.qkv", "attn.proj", "mlp.linear_fc1", "mlp.linear_fc2")
 MERGER = ("linear_fc1", "linear_fc2")
@@ -92,8 +90,7 @@ def quantise(encoder, images: list[dict[str, torch.Tensor]]) -> dict[str, torch.
 def compare(folder: Path, encoder: Path, weights: Path) -> None:
     """How much do 4 bits change the predictions, against 8 bits? All else is rounded in both cases."""
     import chip35
-    from causes import examples as scenes, predictions
-    from scenes import loaded as unrounded
+    from scenes import examples as scenes, loaded as unrounded, predictions
 
     processor = AutoProcessor.from_pretrained(folder, local_files_only=True)
     texts = scenes(processor, "scenes-qwen3.5-4b-chip", enable_thinking=False)

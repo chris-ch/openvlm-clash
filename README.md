@@ -101,7 +101,8 @@ entrances ([results](doc/results.md)):
 - **Qwen3.5-4B made clearly fewer mistakes** (14) and shows no visible loss with 4-bit weights and 8-bit activations. It needs
   linear attention, which openllm-clash's chip did not have, so new hardware was designed for it.
 
-The tests are small, and the descriptions were judged by an AI assistant; see the results for the limits.
+The tests are small, and the descriptions were judged by an AI assistant; see the results for the limits. The code of the
+earlier models was removed on 2026-12-30; their tests can be repeated at commit 4ce9b8b.
 
 ## Getting started
 
@@ -114,10 +115,10 @@ make image                     # build the container with GHC and Clash, once
 make hardware-test             # the hardware tests, against vectors from the Python model
 make host-test                 # the software for the ARM processor
 
-make setup                     # the Python packages (and Qwen3-VL-2B)
-make setup-4b                  # download Qwen3.5-4B (and Qwen3-VL-4B)
+make setup                     # the Python packages and Qwen3.5-4B (9 GB)
 make chip35-model              # round its language decoder to 4-bit weights
 make chip35-encoder            # the same for its vision encoder
+make describe IMAGE=~/photo.jpg  # your own picture, in the chip's integers (QUESTION="..." for another question)
 make board-memory              # the board's memory before the first picture (2.5 GB)
 
 make hardware-board-simulator  # the whole board in Verilator

@@ -20,7 +20,7 @@ import torch
 from transformers import AutoProcessor, logging
 
 from board_memory import vision
-from causes import examples
+from scenes import examples
 from encoder import Encoder
 from language import SAVED, Language, distance
 from language_memory import best
@@ -59,7 +59,7 @@ def simulated_vectors(model: Path, weights: Path, texts: list) -> list[torch.Ten
     weights of the chip and without 4-bit rows, as encoder.py's comparison "integers, vectors not in 4-bit rows" leaves them."""
     if SIMULATED.exists():
         return torch.load(SIMULATED)
-    from chip import round_encoder_activations, round_encoder_weights
+    from formats import round_encoder_activations, round_encoder_weights
     from encoder35 import use_weights
     import chip35  # noqa: F401  the attention of the simulated encoder
 
