@@ -2,6 +2,8 @@
 
 How to get from the box to a description of a picture. **None of this has run on a real board yet**; expect small corrections.
 The steps follow openllm-clash's guide for the same board (`doc/board-setup.md` there).
+To test with a ready-made package instead, without Vivado or a GPU, see the [tester's guide](board-testers.md); `make
+board-download` makes that package.
 
 ## What you need
 

@@ -40,7 +40,7 @@ SET := trial
 unexport VIRTUAL_ENV
 
 .DEFAULT_GOAL := help
-.PHONY: help setup setup-tests setup-4b setup-qwen35 setup-compare image describe compare scenes rows chip-model chip-describe chip-scenes chip-causes chip-compare chip35-together board-package board-copy \
+.PHONY: help setup setup-tests setup-4b setup-qwen35 setup-compare image describe compare scenes rows chip-model chip-describe chip-scenes chip-causes chip-compare chip35-together board-package board-download board-copy \
         chip35-model chip35-language chip35-language-memory chip35-scenes chip35-state chip35-inputs chip35-encoder chip35-encoder-scenes chip35-encoder-integers hardware-test hardware-test-language hardware-simulator hardware-simulate hardware-picture hardware-chip-simulator hardware-chip-picture hardware-board-simulator host-test board-check board-memory describe-board hardware-size hardware-paths bitstream bitstream-again hardware-parts hardware-vectors
 
 help: ## List the targets
@@ -197,6 +197,9 @@ describe-board: ## A picture to its description by the software of host/, on the
 
 board-package: ## Collect the chip, the memory test, the software, the memory image and a check for the board in temp/kr260/openvlm (after bitstream, bitstream-memory-test and board-memory; needs Vivado's bootgen and dtc; about 3.5 GB)
 	tools/package-board.sh temp/kr260/openvlm
+
+board-download: board-package ## The same as one file for testers, with the licences and their guide, in temp/download (in parts if over 2 GB, for a GitHub release)
+	tools/package-download.sh temp/kr260/openvlm temp/download
 
 board-copy: ## Copy that folder to the board (BOARD=ubuntu@kria)
 	rsync -a --partial --info=progress2 temp/kr260/openvlm $(BOARD):

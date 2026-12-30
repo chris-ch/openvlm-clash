@@ -39,7 +39,7 @@ official Qwen3.5 model. Here they take turns on one set of calculating blocks of
 
 The work without a board is done. openllm-clash runs on the real board since 2026-12-29, so this chip can go on one next. Then:
 
-1. Set up the board and run the first checks ([guide](doc/board-setup.md)).
+1. Set up the board and run the first checks ([guide](doc/board-setup.md), or with a ready-made package: [testers](doc/board-testers.md)).
 2. Measure the time per picture and the real speed of the memory, and choose the sampling period.
 3. Test one use with slow changes, on its own pictures.
 

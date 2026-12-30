@@ -52,6 +52,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-29 | **openllm-clash runs on the real board,** so the pause of 2026-12-21 ends | Its corrected chip gives the same candidates as its Python model on a KR260, and its memory delivers 15.47 GB/s (measured there, not here). See [what it tells us](#openllm-clash-on-a-real-board-what-it-tells-us) |
 | 2026-12-30 | **The documents reviewed:** `doc/start-prompt.md` dropped, the others brought up to date; the plan's old sections for Qwen3-VL and InternVL, with their open questions, made a short history | Asked by the user. The start prompt was the first request for step 1, done since 2026-12-21; git keeps it. The others had figures of the bitstream before 2026-12-30, steps marked to do that are done, and openllm-clash named where its blocks are now copied here |
 | 2026-12-30 | **Our own memory test,** in place of openllm-clash's | Asked by the user, so that the board stage needs nothing of openllm-clash. Its jobs fit our memory ports and two windows; see [our own memory test](#our-own-memory-test) |
+| 2026-12-30 | **A package for testers** (`make board-download`, [board-testers.md](board-testers.md)), as for openllm-clash | Asked by the user, so that someone with a KR260 can run the board stage without Vivado or a GPU. Publishing it as a GitHub release, and making the repository public, stay with the user |
 
 ## Choice of model
 
@@ -2105,6 +2106,11 @@ Vivado; not run on a board.**
 - **`make board-package`:** 3.4 GB with both chips, each overlay naming its own file. It first refused the chip's bitstream as older
   than `Board.hs`: switching to main had only renewed the files' dates. Clash wrote the chip's Verilog again, all 12 files the same
   as what Vivado built, so the bitstream's date was renewed by hand.
+- **`make board-download`** (2026-12-30, 1.5 minutes after the package): the board's folder with the licences (ours, Qwen3.5-4B's,
+  the picture's, the Python packages') and [the tester's guide](board-testers.md), packed as one `.tar.gz` of **2.9 GB**. A file
+  in a GitHub release may have at most 2 GiB, so it comes in parts of 1,900 MiB: here two, with a `.sha256` file. **Checked:**
+  the guide's steps in a scratch folder, both parts OK, and the unpacked folder identical to the package. Almost all of it is the
+  model (2.4 GB) and the check's two memory images (424 MB each), which hardly compress.
 
 ## Which device could analyse any image?
 
