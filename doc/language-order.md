@@ -8,7 +8,9 @@ Qwen3.5-4B. The arithmetic is in [language.md](language.md), the blocks in [desi
 ([encoder-order.md](encoder-order.md)) and of openllm-clash: a sequencer runs a short list of steps, fixed in the hardware, with loops over
 positions, heads and layers.
 
-Times are **estimates**, from the cycles of the built blocks, at 250 MHz and 16 GB/s of memory (64 bytes per cycle). Nothing of this has run.
+Times are **estimates**, from the cycles of the built blocks, at 250 MHz and 16 GB/s of memory (64 bytes per cycle). Nothing of this has run
+on a board. The chip for the board runs at 166.7 MHz: there a description of 58 words takes 38.5 s, measured on the simulated board
+([board.md](board.md)).
 
 ## What decides the order
 
@@ -55,7 +57,7 @@ the MLP, below
 + x -> DRAM.
 
 **At the end of a pass**, for the positions that need a next word: RMSNorm -> INT8 -> engine: the word table, 248,320 rows -> the 20 best words
-(the block of openllm-clash) -> to the ARM processor.
+(the block copied from openllm-clash) -> to the ARM processor.
 
 ## Time
 

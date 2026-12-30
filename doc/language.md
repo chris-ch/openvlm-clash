@@ -1,6 +1,6 @@
 # The language decoder
 
-Integer arithmetic for the language decoder of Qwen3.5-4B, as the planned hardware should calculate it. The same rules in Python:
+Integer arithmetic for the language decoder of Qwen3.5-4B, as the hardware calculates it. The same rules in Python:
 [`python/language.py`](../python/language.py), run with `make chip35-language`. How well it works is in the
 [results](results.md#the-language-part-in-integers).
 

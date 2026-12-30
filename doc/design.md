@@ -6,7 +6,7 @@ How the vision encoder and the language decoder of Qwen3.5-4B share one FPGA. **
 
 > **Built, 2026-12-24:** both sequencers drive one set of blocks (`OpenVLM.Chip`). A picture goes to its first words bit-exact in Verilator,
 > and Vivado places and routes the whole design at 200 MHz with 67% of the LUTs, see [results](results.md#both-halves-on-one-set-of-blocks).
-> With the memory ports of the board it builds as a bitstream at 166.7 MHz, 74% of the LUTs, see [board.md](board.md).
+> With the memory ports of the board it builds as a bitstream at 166.7 MHz, 76% of the LUTs (2026-12-30), see [board.md](board.md).
 > The text below is the design as it was planned; the measured figures are in the results.
 
 ## The idea
@@ -18,9 +18,9 @@ driving them: a register says which one has them.
 ```text
                  ┌─ encoder sequencer (built) ──┐
 ARM processor ─> │                              │ ─> multiplexers ─> matrix engine, attention, conversion to INT8, vector unit
- (registers)     └─ language sequencer (part) ──┘                   state unit, convolution, gates          (language only)
-                                                                    20 best words (openllm-clash)            (language only)
-                                     both read and write DRAM through the memory ports of openllm-clash
+ (registers)     └─ language sequencer (built) ─┘                   state unit, convolution, gates          (language only)
+                                                                    20 best words                            (language only)
+                                     both read and write DRAM through the memory ports (copied from openllm-clash)
 ```
 
 ## Block by block
@@ -34,13 +34,13 @@ ARM processor ─> │                              │ ─> multiplexers ─> m
 | State unit | yes, here, alone | | linear attention | connect it: it takes q, k, v from the conversion and its factors from the gates |
 | Short convolution | yes, here | | q, k, v of linear attention | built 2026-12-22: 4 channels per cycle, 1,196 LUTs and 32 DSPs; the three values before come from the sequencer |
 | Gates | yes, here | | beta, decay and the factors a, b, n of the state unit | built 2026-12-22: one head per cycle, 1,709 LUTs and 12 DSPs; sigmoid and softplus come from the vector unit |
-| 20 best words | yes, in openllm-clash | | the next word | none: copied (`OpenVLM.Candidates`); connected in the language sequencer 2026-12-23 |
-| Memory ports, registers | yes, in openllm-clash | | | none: copied (`OpenVLM.Board.*`) |
+| 20 best words | yes, copied from openllm-clash | | the next word | none: copied (`OpenVLM.Candidates`); connected in the language sequencer 2026-12-23 |
+| Memory ports, registers | yes: the ports and register bus copied from openllm-clash, the registers here | | | the ports place each burst in one of the two windows of memory, see [board.md](board.md) |
 
 ## Decisions in this design
 
 - **The calculating blocks are those built here,** not those of openllm-clash: they already take a scale for every 128 inputs, which is now the
-  standard of the language decoder. From openllm-clash come, copied since 2026-12-29, its vector unit inside ours, the 20 best words, the memory ports and the registers.
+  standard of the language decoder. From openllm-clash come, copied since 2026-12-29, its norms and rotation inside our vector unit, the 20 best words, the memory ports and the registers.
 - **Two sequencers, not one.** The encoder's is built and bit-exact. The language decoder gets its own, in the same style: steps fixed in hardware.
   Multiplexers in front of the shared blocks pick the one that is working: about 2,000 LUTs (estimate).
 - **Attention in rounds of the four query heads of one K and V head, for one position.** Then the four queries of a round share one last position,
@@ -61,15 +61,17 @@ ARM processor ─> │                              │ ─> multiplexers ─> m
 | State, convolution, K and V, image vectors, buffers | about 0.05 GB |
 | **Together** | **about 2.4 GB** |
 
-openllm-clash gives the chip the upper 2 GB of the 4 GB and leaves the lower half to Linux. **That is not enough here.** Linux has to keep to about
-1.5 GB, and the chip gets an area that starts in the lower half. Not tried on the board.
+openllm-clash gives the chip the upper 2 GB of the 4 GB and leaves the lower half to Linux. **That is not enough here.** Built since
+2026-12-25: Linux keeps to 1,408 MB, the weights go into the upper window and the rest into the lower one from 0x5800_0000, see
+[board.md](board.md#two-windows-of-memory). Not tried on the board.
 
 ## Order of the work
 
-1. Vector unit: the table of four functions, the product, the constant of the norms; bit-exact against `language.py`.
+1. Vector unit: the table of four functions, the product, the constant of the norms; bit-exact against `language.py`. Done 2026-12-22.
 2. Attention: nothing, K and V go only up to the position of the round. Conversion: the sums of the squares. Done 2026-12-22.
 3. The two new blocks: short convolution and gates. Done 2026-12-22.
 4. The language sequencer: one layer of each kind, then the whole language decoder, bit-exact against `language.py`, in Clash and in Verilator.
    Done (2026-12-24): bit-exact in Verilator on one whole scene, 152 ms per word.
-5. Both sequencers on the shared blocks: a picture and its description in Verilator; then the size with Vivado.
-6. The memory ports and registers of openllm-clash; then the board, once openllm-clash runs on it.
+5. Both sequencers on the shared blocks: a picture and its description in Verilator; then the size with Vivado. Done 2026-12-24.
+6. The memory ports and registers of openllm-clash: done 2026-12-25, a bitstream at 166.7 MHz. openllm-clash runs on its board
+   since 2026-12-29; ours waits for a KR260.

@@ -50,6 +50,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-27 | **The two halves are called vision encoder and language decoder,** together the two stages | Decided by the user. The names are the usual ones and say what each stage does, see [new names](#new-names-for-the-two-stages) |
 | 2026-12-29 | **This project becomes independent of openllm-clash,** and takes its fix for wide products in Vivado 2025.2 | Decided by the user. It replaces the rule to use the sister project's Haskell code as a library without copying it: what is needed is copied from its commit 425b9d6 (branch split-multipliers, not main, which has the bug), under OpenVLM names. See [independence](#independent-of-openllm-clash) |
 | 2026-12-29 | **openllm-clash runs on the real board,** so the pause of 2026-12-21 ends | Its corrected chip gives the same candidates as its Python model on a KR260, and its memory delivers 15.47 GB/s (measured there, not here). See [what it tells us](#openllm-clash-on-a-real-board-what-it-tells-us) |
+| 2026-12-30 | **The documents reviewed:** `doc/start-prompt.md` dropped, the others brought up to date; the plan's old sections for Qwen3-VL and InternVL, with their open questions, made a short history | Asked by the user. The start prompt was the first request for step 1, done since 2026-12-21; git keeps it. The others had figures of the bitstream before 2026-12-30, steps marked to do that are done, and openllm-clash named where its blocks are now copied here |
 
 ## Choice of model
 

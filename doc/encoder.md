@@ -1,10 +1,10 @@
 # The vision encoder
 
-Integer arithmetic for the vision encoder of Qwen3.5-4B, as the planned hardware should calculate it. The same rules in Python:
+Integer arithmetic for the vision encoder of Qwen3.5-4B, as the hardware calculates it. The same rules in Python:
 [`python/encoder.py`](../python/encoder.py). How well it works is in the
 [results](results.md#the-image-encoder-in-integers).
 
-The order in which the blocks work is designed in [encoder-order.md](encoder-order.md), not built yet.
+The order in which the blocks work is in [encoder-order.md](encoder-order.md), built and bit-exact for a whole picture.
 
 **Built so far:** the [vector unit](#the-vector-unit) in [`haskell/src/OpenVLM/Vision`](../haskell/src/OpenVLM/Vision), the [matrix engine](#the-matrix-engine) in
 [`haskell/src/OpenVLM/Engine.hs`](../haskell/src/OpenVLM/Engine.hs), the [attention](#the-attention) in [`haskell/src/OpenVLM/Attention`](../haskell/src/OpenVLM/Attention), and the

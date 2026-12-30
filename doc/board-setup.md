@@ -12,7 +12,7 @@ The steps follow openllm-clash's guide for the same board (`doc/board-setup.md` 
 ## 1. On the PC, before the board arrives
 
 ```shell
-make bitstream        # the chip for the board, about 1 h 40 min (needs Vivado)
+make bitstream        # the chip for the board, about 2 h 30 min (needs Vivado)
 make board-memory     # the memory image of the model, 2.5 GB (needs the GPU)
 make board-check      # the small case on the simulated board, about 7 minutes: it has to say "the same as Python's"
 make board-package    # collects everything in temp/kr260/openvlm (3.4 GB)
