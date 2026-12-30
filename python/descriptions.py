@@ -106,8 +106,9 @@ def quality(language: Language, saved: dict, kinds: dict) -> None:
 
 
 @torch.inference_mode()
-def described(language: Language, scenes: list, vectors: list, stops: set, limit: int) -> list[list[int]]:
-    """For each scene the words of its description, as the board would choose them, without the stop word."""
+def described(language: Language, scenes: list, vectors: list, stops: set, limit: int, shown=None) -> list[list[int]]:
+    """For each scene the words of its description, as the board would choose them, without the stop word. `shown`, if given,
+    receives each new word of the first scene instead of the progress of all of them."""
     memories = [{} for _ in scenes]
     x, cos, sin, places = [], [], [], []
     for scene, v in zip(scenes, vectors, strict=True):
@@ -119,7 +120,7 @@ def described(language: Language, scenes: list, vectors: list, stops: set, limit
         x.append(h.cpu()), cos.append(c), sin.append(s), places.append(scene["places"][:, prompt - 1])
         assert torch.equal(scene["places"][:, prompt], places[-1] + 1), "after the prompt, each word is one place further"
     assert len({len(h) for h in x}) == 1, "the states are exact for prompts of the same length"
-    last = [h[-1:] for h in language.forward(x, cos, sin, memories)]
+    last = [h[-1:] for h in language.forward(x, cos, sin, memories, quiet=shown is not None)]
     answers, active = [[] for _ in scenes], list(range(len(scenes)))
     while active:
         lists = best(language, torch.cat([last[j] for j in active]), len(language.words))
@@ -128,6 +129,8 @@ def described(language: Language, scenes: list, vectors: list, stops: set, limit
             word = candidates[0][0]
             if word not in stops:
                 answers[j].append(word)
+                if shown is not None and j == 0:
+                    shown(word)
                 if len(answers[j]) < limit:
                     still.append(j)
         active = still
@@ -139,7 +142,8 @@ def described(language: Language, scenes: list, vectors: list, stops: set, limit
                                together=len(active), quiet=True)
         for j, h in zip(active, out, strict=True):
             last[j] = h
-        print(f"word {max(len(a) for a in answers)}: {len(active)} scenes go on", flush=True)
+        if shown is None:
+            print(f"word {max(len(a) for a in answers)}: {len(active)} scenes go on", flush=True)
     return answers
 
 

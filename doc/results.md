@@ -2127,7 +2127,13 @@ be repeated at commit 4ce9b8b,** with the targets they name.
 - **`make describe IMAGE=... [QUESTION=...]`** (new `python/describe.py`): one picture through the integer encoder and the
   integer language decoder, word after word as the board writes it, for anyone's own pictures. **Measured** on the street
   picture: **exactly the 58 words of the simulated board**, in 5 min 13 s on this PC (RTX 4060 laptop GPU), at most 4.2 GB of
-  memory. `--question` and `--json` have not been tried yet.
+  memory.
+- **Its output, corrected the same day:** it first printed the progress of the 50-scene code it reuses ("layer 0 layer 1 ...",
+  "word 1: 1 scenes go on"), which means nothing for one picture. Now three status lines on stderr, then the answer word by word
+  on stdout, as `./openvlm describe` on the board. **Measured again:** the same 58 words, 4 min 56 s.
+- **A question, as JSON** (`QUESTION="What name is on the sign at the top?" ARGS=--json`): one line of JSON, 72 words, 6 min.
+  The answer reads the sign as "MARTIN ANNS CROSSING", not "Martin Annis", and uses Markdown (bold, blank lines). The model, not
+  the integers, is a likely cause; not checked against the unrounded model.
 - **Checked:** all remaining Python modules import, `make host-test` 23 of 23.
 
 ## Which device could analyse any image?

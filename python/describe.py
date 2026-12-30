@@ -58,20 +58,36 @@ def main() -> None:
         [question], add_generation_prompt=True, tokenize=True, return_dict=True, return_tensors="pt", enable_thinking=False,
         processor_kwargs={"images_kwargs": {"do_resize": False}})
 
-    # The progress goes to stderr, so that the answer alone is on stdout.
+    tokenizer = processor.tokenizer
+    written: list[int] = []
+    printed = ""
+    out = sys.stdout  # the answer goes here, while the model library's output goes to stderr
+
+    def shown(word: int) -> None:
+        """Each word as soon as it is chosen, as the board writes it; nothing while a character is incomplete."""
+        nonlocal printed
+        written.append(word)
+        text = tokenizer.decode(written).lstrip()
+        if not arguments.json and not text.endswith("\ufffd"):
+            print(text[len(printed):], end="", flush=True, file=out)
+            printed = text
+
+    status = (lambda line: None) if arguments.json else (lambda line: print(line, file=sys.stderr, flush=True))
+    # Whatever the model library prints goes to stderr, so that the answer alone is on stdout.
     with contextlib.redirect_stdout(sys.stderr):
-        answer = work(arguments, processor, inputs)
-    text = processor.tokenizer.decode(answer).strip()
+        answer = work(arguments, processor, inputs, status, shown)
+    text = tokenizer.decode(answer).strip()
     seconds = time.monotonic() - began
     if arguments.json:
         print(json.dumps({"picture": str(arguments.picture), "question": arguments.question, "answer": text, "words": len(answer),
                           "seconds": round(seconds)}, ensure_ascii=False))
     else:
-        print(f"\n{text}\n\n[{len(answer)} words; {seconds:.0f} s on this PC]")
+        print(text[len(printed):] + f"\n\n[{len(answer)} words; {seconds:.0f} s on this PC]")
 
 
-def work(arguments, processor, inputs) -> list[int]:
+def work(arguments, processor, inputs, status, shown) -> list[int]:
     """The words of the answer, without the stop word."""
+    status("The picture, through the integer encoder ...")
     source = vision(arguments.model)
     encoder = Encoder(source, arguments.encoder)
     encoder.source = source.model.visual.cuda()
@@ -85,9 +101,11 @@ def work(arguments, processor, inputs) -> list[int]:
     image_word = json.loads((arguments.model / "config.json").read_text())["image_token_id"]
     assert int((words == image_word).sum()) == VECTORS, "a picture of 512 by 512 pixels gives 256 image vectors"
     scene = {"words": words, "places": places(words, image_word), "image word": image_word, "predicted": (len(words) - 1, len(words))}
+    status(f"The prompt, {len(words)} positions, through the integer language decoder ...")
     language = Language(arguments.weights, arguments.model)
     stops = {processor.tokenizer.convert_tokens_to_ids(word) for word in STOPS}
-    return described(language, [scene], [vectors], stops, arguments.words)[0]
+    status("The answer, one word after the other:\n")
+    return described(language, [scene], [vectors], stops, arguments.words, shown)[0]
 
 
 if __name__ == "__main__":
