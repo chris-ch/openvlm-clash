@@ -2386,6 +2386,18 @@ memory test stopped with "the clock should run at 166.7 MHz", and the summary sa
 **Not covered:** the chip itself (the stand-in only replays Python's results), the arm64 Python packages (this computer cannot run
 them), `/dev/mem` and `xmutil` themselves, and a real board.
 
+**The release v0.1.1** (2026-12-31), a pre-release like 0.1.0, tagged at 3361d32, the commit the package was built from (its
+`VERSION` says 3361d32):
+- `make board-download`: two parts, 1.99 GB and 1.45 GB, and the `.sha256` file. Unpacked 3.7 GB, so a card needs about 7 GB free
+  for both; the guide says 8. The folder holds exactly the 38 files of the list, outside `packages/`.
+- The two chip files, their overlays and the model are byte for byte those of 0.1.0. The notes of the release say so.
+- **Downloaded again** with `gh release download` into an empty folder: `sha256sum -c` OK for both parts, the `.sha256` file the
+  same as the one built, and the unpacked folder identical to the one built (`diff -r`). `make board-report-test` on that folder:
+  all five cases right, as in the table above.
+- Then the release v0.1.0 was deleted, page and files; its tag stays. That tag points at 4ce9b8b, not at 9778be6 (the commit its
+  package was built from): it was set before the last commit of that package, and is left as it was.
+- The links in the README and the tester's guide now name v0.1.1.
+
 ## Which device could analyse any image?
 
 2026-12-21. Working backwards from the goal: which model is good enough, and what does it run on? **Nothing here was run by us.**
