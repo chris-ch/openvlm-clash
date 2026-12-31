@@ -102,8 +102,8 @@ entrances ([results](doc/results.md)):
 - **Qwen3.5-4B made clearly fewer mistakes**, and shows no visible loss with 4-bit weights and 8-bit activations. It needs
   linear attention, which openllm-clash's chip did not have, so new hardware was designed for it.
 - **But it misses our own target.** About 14 to 22 of 50 descriptions contain a mistake in its unchanged form, depending on the
-  run, and 18 in the version closest to the chip: better than the others, but above our target of 10. The mistakes are mostly
-  small details: misread text on signs, a wrong count, a direction.
+  run, and 18 in the version closest to the chip: better than the others, but above our target of 10. Most are single wrong
+  details in an otherwise correct description: an object that is not there, misread text, a wrong count or colour.
 
 The tests are small, and the descriptions were judged by an AI assistant; see the results for the limits. The code of the
 earlier models was removed on 2026-12-30; their tests can be repeated at commit 4ce9b8b.

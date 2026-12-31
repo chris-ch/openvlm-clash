@@ -898,3 +898,103 @@
 {"id": "public-3", "model": "qwen3.5-4b-chip-again", "question_right": true, "facts": 3, "wrong": "stairs seen from below instead of above"}
 {"id": "public-4", "model": "qwen3.5-4b-chip-again", "question_right": true, "facts": 3, "wrong": ""}
 {"id": "public-5", "model": "qwen3.5-4b-chip-again", "question_right": true, "facts": 3, "wrong": ""}
+{"id": "street-1", "model": "qwen3.5-4b-chip-encoder4", "question_right": false, "facts": null, "wrong": ""}
+{"id": "street-2", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "street-3", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "street-4", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "street-5", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "shop-1", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "shop-2", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "shop-3", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "shop-4", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "shop-5", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "nature-1", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "nature-2", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "nature-3", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "nature-4", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "nature-5", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "home-1", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "home-2", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "home-3", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "home-4", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "home-5", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "machine-1", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "machine-2", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "machine-3", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "machine-4", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "machine-5", "model": "qwen3.5-4b-chip-encoder4", "question_right": false, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "text-1", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "text-2", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "text-3", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "text-4", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "text-5", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "food-1", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "food-2", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "food-3", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "food-4", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "food-5", "model": "qwen3.5-4b-chip-encoder4", "question_right": false, "facts": null, "wrong": ""}
+{"id": "transport-1", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "transport-2", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "transport-3", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "transport-4", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "transport-5", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "damage-1", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "damage-2", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "damage-3", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "damage-4", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "damage-5", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "public-1", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "public-2", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "public-3", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "public-4", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "public-5", "model": "qwen3.5-4b-chip-encoder4", "question_right": true, "facts": null, "wrong": ""}
+{"id": "street-1", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "street-2", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "street-3", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "street-4", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "street-5", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "shop-1", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "shop-2", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "shop-3", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "shop-4", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "shop-5", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "nature-1", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "nature-2", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "nature-3", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "nature-4", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "nature-5", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "home-1", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "home-2", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "home-3", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "home-4", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "home-5", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "machine-1", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "machine-2", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "machine-3", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "machine-4", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "machine-5", "model": "qwen3.5-4b-chip-encoder8", "question_right": false, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "text-1", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "text-2", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "text-3", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "text-4", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "text-5", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "food-1", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "food-2", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "food-3", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "food-4", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "food-5", "model": "qwen3.5-4b-chip-encoder8", "question_right": false, "facts": null, "wrong": ""}
+{"id": "transport-1", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "transport-2", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "transport-3", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "transport-4", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "transport-5", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "damage-1", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "damage-2", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "damage-3", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "damage-4", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "damage-5", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "public-1", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "public-2", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "public-3", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": "a mistake, its kind not recorded"}
+{"id": "public-4", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}
+{"id": "public-5", "model": "qwen3.5-4b-chip-encoder8", "question_right": true, "facts": null, "wrong": ""}

@@ -59,6 +59,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-31 | **The board is simulated with a memory that pauses at random,** with a choice of seed (`ARGS="--random --seed N"`) | Asked by the user: a real board's memory does that, and it had never been simulated with the whole chip. See [the board with a memory that pauses at random](#the-board-with-a-memory-that-pauses-at-random) |
 | 2026-12-31 | **The released package is checked as a tester would use it,** without a board and without changing the release | Asked by the user. It is complete and its commands are right, but its report cannot tell a failing encoder or language layer apart. See [the released package, as a tester gets it](#the-released-package-as-a-tester-gets-it) |
 | 2026-12-31 | **Package 0.1.1: a report that names what differs,** a check with language layers 0 to 3, and `config.json` in the package; the chip unchanged | Asked by the user, after the check of 0.1.0 above. The report's test found that 0.1.0 could not describe a picture on any board. See [a report that names what differs](#a-report-that-names-what-differs) |
+| 2026-12-31 | **The verdicts on the 4-bit and the 8-bit image encoder stored** in `images/scenes-judged.jsonl` (`qwen3.5-4b-chip-encoder4`: 18 with a mistake, 47 questions right; `qwen3.5-4b-chip-encoder8`: 19 and 48); the README names the most common kind of mistake | Asked by the user: the README's 18 had no verdicts behind it in the repository. They were rebuilt from the record of the judging of 2026-12-21: its two shuffled lists and the count it printed, which together give each scene's version. Its facts were not counted, and the kinds of mistake were not noted; they stay unknown rather than being judged again now |
 
 ## Choice of model
 
@@ -743,6 +744,8 @@ only the weights of the encoder change.
 - **What it saves (estimate):** half of the weight reading, so 4 to 6 s for the encoder instead of 7 to 9, and **24 to 31 s per picture**. In memory 0.18 GB instead of 0.33. The engine
   can use the weights in the format it already has; only the patch embedding would still need 8-bit weights.
 - **How it was judged:** by Claude against the pictures, both versions shuffled, verdicts stored before looking up which was which. The key facts were not counted this time.
+  These verdicts were stored only on 2026-12-31, in `images/scenes-judged.jsonl` as `qwen3.5-4b-chip-encoder4` (4 bits) and
+  `qwen3.5-4b-chip-encoder8` (8 bits, judged again), rebuilt from the record of this judging.
 
 ### The image encoder in integers
 

@@ -28,4 +28,8 @@ Agreed on 2026-12-21, before any model saw the test images.
 `scenes.jsonl` has 50 images from ten areas. Instead of an event, each line has three `facts` that a good description mentions, and
 one `question` with its `answer`. Agreed on 2026-12-21, before any model saw them. A fact counts when it is said in other words too.
 
-`scenes-judged.jsonl` has the verdict on every answer: right or wrong, facts mentioned, and what was wrong or invented.
+`scenes-judged.jsonl` has the verdict on every answer: right or wrong, facts mentioned, and what was wrong or invented. For
+`qwen3.5-4b-chip-encoder4` (the image encoder in 4-bit weights) and `qwen3.5-4b-chip-encoder8` (the descriptions of
+`qwen3.5-4b-chip`, 8-bit encoder weights, judged again with them, shuffled, on 2026-12-21) the facts were not counted (`null`), and
+only whether a description has a mistake was noted, not its kind. Those verdicts were added on 2026-12-31 from the record of that
+judging.
