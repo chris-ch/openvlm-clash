@@ -11,11 +11,11 @@
 // Register addresses are bytes; memory addresses are physical, in bytes, and a file may not leave its window. All numbers are
 // decimal. After an error it answers "error <reason>" and stops. See host/chip.py.
 //
-//   Vdesign <bytes> <physical address> [<bytes> <physical address>] [random]
+//   Vdesign <bytes> <physical address> [<bytes> <physical address>] [random [<seed>]]
 //
 // The memory is one window, or two, as the board's two windows of 2 GB (at 0 and at 0x8_0000_0000).
 // Each memory port delivers 16 bytes per cycle, 100 cycles after a request; a write reaches the memory when it is answered, 100
-// cycles after it is complete. With "random", the ports also pause and answer later at random. Only port 0 may write, as the
+// cycles after it is complete. With "random", the ports also pause and answer later at random, from <seed> (12345 if none). Only port 0 may write, as the
 // memory ports send all writes through it.
 #include <sys/mman.h>
 #include <cstdio>
@@ -45,8 +45,9 @@ int main(int argc, char** argv) {
     if (w.bytes == MAP_FAILED) { std::cerr << "not enough memory\n"; return 2; }
     windows.push_back(w);
   }
-  if (windows.empty()) { std::cerr << "usage: Vdesign <bytes> <physical address> [<bytes> <physical address>] [random]\n"; return 2; }
+  if (windows.empty()) { std::cerr << "usage: Vdesign <bytes> <physical address> [<bytes> <physical address>] [random [<seed>]]\n"; return 2; }
   pauses = a < argc && std::string(argv[a]) == "random";
+  if (pauses && a + 1 < argc) dice = static_cast<uint32_t>(std::stoul(argv[a + 1]));
   // The bytes at a physical address, if all `bytes` of them are in one window.
   auto where = [&](uint64_t at, uint64_t bytes) -> uint8_t* {
     for (const Window& w : windows)

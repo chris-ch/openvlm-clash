@@ -107,9 +107,11 @@ class SimulatedBoard:
     `make hardware-memory-test-simulator`). Files given to load and save must
     be inside the repository, which the simulator's container sees at the same path."""
 
-    def __init__(self, places: Places, random: bool = False, design: str = "board") -> None:
+    def __init__(self, places: Places, random: bool = False, design: str = "board", seed: int | None = None) -> None:
+        """`random`: a memory that pauses and answers late at random, from `seed` (the simulator's own if None)."""
         self.places = places
         arguments = [str(a) for start, bytes_ in places.windows() for a in (bytes_, start)] + ["random"] * random
+        arguments += [str(seed)] * (random and seed is not None)
         self.process = subprocess.Popen([ROOT / "tools" / "simulator.sh", design, "run", *arguments], text=True, bufsize=1,
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 

@@ -56,6 +56,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-30 | **Only Qwen3.5-4B kept:** the code and make targets of the models tried before it removed (InternVL3.5, Qwen3-VL-2B and -4B, Qwen3.5-2B, the comparison with Qwen3-1.7B), and their 23 GB of downloads deleted; `make setup` and `make describe` now for Qwen3.5-4B | Asked by the user. They were kept only so that every result above could be repeated, which nobody had decided was worth it; they led `make setup` and `make describe` to an old model. The results stay here as history, and can be repeated at commit 4ce9b8b |
 | 2026-12-31 | **The README says that Qwen3.5-4B misses our limit for mistakes,** CLAUDE.md drops what concerns one computer (now in the ignored `CLAUDE.local.md`), one link fixed | Asked by the user after a review of the public repository, see [the review](#a-review-of-the-public-repository) |
 | 2026-12-31 | **The netlist after synthesis is simulated** (`make check-netlist`), with every mode of its cells compared with Xilinx's own models | Asked by the user: in openllm-clash, only this showed the fault of Vivado's wide products. See [the netlist of the released chip](#the-netlist-of-the-released-chip) |
+| 2026-12-31 | **The board is simulated with a memory that pauses at random,** with a choice of seed (`ARGS="--random --seed N"`) | Asked by the user: a real board's memory does that, and it had never been simulated with the whole chip. See [the board with a memory that pauses at random](#the-board-with-a-memory-that-pauses-at-random) |
 
 ## Choice of model
 
@@ -1706,7 +1707,7 @@ and `..._DDR_HIGH: 0x800000000, 0x800000000`). They do not follow each other.
 - The extra cycles come from the memory ports and the simulated AXI memory; with 32 layers each pass reads far more beats in a row,
   so the share should be smaller (not measured yet). Simulation speed: 284,000 cycles per second.
 - This closes the risk "the chip and the memory ports were never simulated together", for one memory that answers 100 cycles late.
-  `--random` (pauses at random) is not run yet.
+  `--random` (pauses at random) was not run then; *run on 2026-12-31, see [below](#the-board-with-a-memory-that-pauses-at-random).*
 
 ### The software in host/
 
@@ -1773,7 +1774,7 @@ Python with uv, its own project, so that it runs on the board without the model 
   Python's again, image vectors, words and memory. Encoder 21,486,335 cycles, all 113,549,462 (one window before: 21,502,847 and
   113,566,408; the pieces are cut a little differently), in 403 s.
 - **Not checked yet:** a whole description with two windows (6 hours of simulation; the chip's work does not change, only where
-  the memory is); `--random`; a real board.
+  the memory is); a real board. *`--random` was run on 2026-12-31, see [below](#the-board-with-a-memory-that-pauses-at-random).*
 - **The bitstream built again** (`make bitstream`, 1 h 40 min, of which 1 h 8 min routing against 38 min before), measured by
   Vivado: 166.665 MHz met, slack +0.035 ns (before +0.041), hold +0.010 ns; 83,993 LUTs (72%, before 86,809: placement varies
   from run to run, and the cutter and windows are small), 112,693 registers, block RAM, UltraRAM and DSPs unchanged (135.5, 44,
@@ -2260,6 +2261,48 @@ Verilog, also where `wideProduct` and `sliceProduct` split the wide products, an
   other layers, at other positions, or for other values would not be found. The weights differ per layer, but the hardware is
   the same for every layer.
 - It is simulated with the simulated board's memory, which answers in the same way each time, as for `make board-check`.
+
+## The board with a memory that pauses at random
+
+2026-12-31. **Measured on the laptop.** Asked by the user. The memory of a real board does not answer in the same way every time.
+`make board-check ARGS=--random` simulates that: the four memory ports accept addresses and data only some of the time (3 cycles
+in 4), deliver each beat only some of the time (15 in 16), answer one read in 8 with 200 cycles more, and writes 400 cycles late.
+It had never been run with the whole chip.
+
+**The Verilog is the release's.** The board's sources have not changed since commit 44a6b9e (22:11 on 2026-12-29), before the
+synthesis of the released chip (22:13 to 22:16): since then only the memory test was added, which the board does not use. The
+board simulator was built again from today's sources (`make hardware-board-simulator`, 9 minutes), and the Verilog that Clash wrote
+is identical, file for file, to what was there. And on the case below, the netlist of the released chip and this Verilog take the
+same 79,606,979 cycles.
+
+**A seed:** the pauses come from a fixed generator, so `--random` alone always gives the same pauses. `tools/board-simulator.cpp` now
+takes a seed after `random`, and `host/check.py` takes `--seed` (12345, the old one, by default).
+
+**A mistake of mine on the way:** four runs side by side wrote the memory they read back into the same files of the case's folder
+(`found.bin`), and a run that passed deleted it. One run stopped, and the others may have read another run's file, so none of
+those four counted. `host/check.py` now gives each run its own files; then the four were run again.
+
+**The case of `make check-netlist`** (`language-memory-picture-4-8-1`: the encoder with its first layer, language layers 0 to 3 on 8
+positions, the word table), four runs side by side, 630 MB each:
+
+| Pauses | Encoder | All | Result | Time |
+| --- | --- | --- | --- | --- |
+| None (above) | 64,291,265 | 79,606,979 | the same as Python's | 307 s |
+| Seed 1 | 103,009,585 | 129,766,963 | the same as Python's | 1,074 s |
+| Seed 2 | 102,983,889 | 129,724,610 | the same as Python's | 1,073 s |
+| Seed 3 | 103,009,169 | 129,743,554 | the same as Python's | 1,084 s |
+| Seed 12345 | 102,979,154 | 129,711,478 | the same as Python's | 1,075 s |
+
+**A longer case** (`make chip35-language-memory ARGS="--scene 0 --picture --layers 4 --positions 264 --encoder-layers 1"`, then
+`make board-check NAME=language-memory-picture-4-264-1 ARGS="--random --seed 7"`): the same encoder, then language layers 0 to 3 on
+the whole prompt of scene 0, 264 positions in 66 passes (all 256 image vectors), and the word table. **The same as Python's:** image
+vectors, memory and the words of the last pass, 723,911,112 cycles in 49 minutes (encoder 102,977,560; passes 9.3 million each, the
+last 17.5 million). Without pauses it was not run; an estimate from the cycles above is about 430 million.
+
+- **What this closes:** the chip, its memory ports and the software of `host/` give the same results however late the memory
+  answers, in these cases: both stages, both kinds of attention, a full attention layer over 264 positions, the word table.
+- **Not covered:** the pauses of a real memory, which follow other rules than these; more layers; the netlist with pauses (each
+  run would take about 8 hours); the real board.
 
 ## Which device could analyse any image?
 

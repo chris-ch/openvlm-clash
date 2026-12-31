@@ -7,6 +7,7 @@ The folder holds layout.txt, before.bin, passes.txt, best.txt and after.bin, and
 board is simulated (make hardware-board-simulator first), or with --netlist the netlist after synthesis (make check-netlist).
 """
 import argparse
+import os
 import sys
 import time
 from pathlib import Path
@@ -48,6 +49,7 @@ def main() -> None:
     parser.add_argument("folder", type=Path)
     parser.add_argument("--board", action="store_true", help="the real board instead of the simulation")
     parser.add_argument("--random", action="store_true", help="a simulated memory that pauses and answers late at random")
+    parser.add_argument("--seed", type=int, help="with --random: the seed of the pauses (the simulator's own, 12345, by default)")
     parser.add_argument("--netlist", action="store_true", help="the board as Vivado synthesised it (make check-netlist), far slower")
     arguments = parser.parse_args()
     folder = arguments.folder.resolve()
@@ -55,17 +57,20 @@ def main() -> None:
     passes = [tuple(map(int, line.split())) for line in (folder / "passes.txt").read_text().splitlines()]
     wanted = best_lists(folder / "best.txt")
     places = Places.of(fields)
-    board = Board(places) if arguments.board else SimulatedBoard(places, arguments.random, "netlist" if arguments.netlist else "board")
+    board = Board(places) if arguments.board else SimulatedBoard(places, arguments.random, "netlist" if arguments.netlist else "board",
+                                                                       arguments.seed)
     same, began = True, time.monotonic()
     try:
         chip = Chip(board)
         board.load(0, folder / "before.bin")
         if "encoder_patches" in fields:
             chip.encode(encoder_setting(fields))
-            found = folder / "found-vectors.bin"
+            found = folder / f"found-vectors-{os.getpid()}.bin"  # each run its own, so that runs can go side by side
             vectors = (folder / "vectors.bin").read_bytes()
             board.save(fields["encoder_vectors"], len(vectors) // BEAT, found)
             here = found.read_bytes() == vectors
+            if here:
+                found.unlink()
             same &= here
             print(f"encoder: {chip.cycles:,} cycles; image vectors {'the same as' if here else 'differ from'} Python's", flush=True)
         for n, (first, count, words) in enumerate(passes):
@@ -77,7 +82,7 @@ def main() -> None:
                 same &= here
                 line += f"; position {first + lane}: word {found[0].word if found else None}" + ("" if here else ", the best words differ")
             print(line, flush=True)
-        found = folder / "found.bin"
+        found = folder / f"found-{os.getpid()}.bin"
         board.save(0, fields["total"], found)
         memory, expected = (np.fromfile(path, np.uint8).reshape(-1, BEAT) for path in (found, folder / "after.bin"))
         for name, start, end in zip(PARTS, (fields[p] for p in PARTS), [fields[p] for p in PARTS[1:]] + [fields["total"]]):

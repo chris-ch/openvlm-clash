@@ -117,7 +117,10 @@ Registers, where the chip has the same one at the same address with the same bit
 - `make check-netlist`: the netlist that Vivado synthesised for the bitstream, in Verilator, after each mode of its cells was compared
   with Xilinx's own models (`make hardware-netlist-simulator`): both stages on a small case (`make netlist-case`), against Python. It
   is the netlist after synthesis, not after place and route. See [results](results.md#the-netlist-of-the-released-chip).
-- Not checked yet: a memory that pauses at random (`ARGS=--random`), and anything on a real board.
+- `make board-check ARGS="--random --seed N"`: the whole design with a memory that pauses and answers late at random, on the case
+  of `make check-netlist` with four seeds and on a longer one through both stages (264 positions): the same as Python's, only
+  the cycles differ. See [results](results.md#the-board-with-a-memory-that-pauses-at-random).
+- Not checked yet: anything on a real board.
 
 ## Built
 
