@@ -54,6 +54,8 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-30 | **Our own memory test,** in place of openllm-clash's | Asked by the user, so that the board stage needs nothing of openllm-clash. Its jobs fit our memory ports and two windows; see [our own memory test](#our-own-memory-test) |
 | 2026-12-30 | **A package for testers** (`make board-download`, [board-testers.md](board-testers.md)), as for openllm-clash | Asked by the user, so that someone with a KR260 can run the board stage without Vivado or a GPU. Publishing it as a GitHub release, and making the repository public, stay with the user |
 | 2026-12-30 | **Only Qwen3.5-4B kept:** the code and make targets of the models tried before it removed (InternVL3.5, Qwen3-VL-2B and -4B, Qwen3.5-2B, the comparison with Qwen3-1.7B), and their 23 GB of downloads deleted; `make setup` and `make describe` now for Qwen3.5-4B | Asked by the user. They were kept only so that every result above could be repeated, which nobody had decided was worth it; they led `make setup` and `make describe` to an old model. The results stay here as history, and can be repeated at commit 4ce9b8b |
+| 2026-12-31 | **The README says that Qwen3.5-4B misses our limit for mistakes,** CLAUDE.md drops what concerns one computer (now in the ignored `CLAUDE.local.md`), one link fixed | Asked by the user after a review of the public repository, see [the review](#a-review-of-the-public-repository) |
+| 2026-12-31 | **The netlist after synthesis is simulated** (`make check-netlist`), with every mode of its cells compared with Xilinx's own models | Asked by the user: in openllm-clash, only this showed the fault of Vivado's wide products. See [the netlist of the released chip](#the-netlist-of-the-released-chip) |
 
 ## Choice of model
 
@@ -1154,7 +1156,7 @@ Now every step is in integers. Both get the same image vectors, from the simulat
 ### The vector unit for both halves, built and measured
 
 2026-12-22. The vector unit of the encoder grown for the language part ([`Curves.hs`](../haskell/src/OpenVLM/Vision/Curves.hs),
-[`VectorUnit.hs`](../haskell/src/OpenVLM/Vision/VectorUnit.hs)): one table for GELU, SiLU, sigmoid and softplus; the product of a curve and a
+[`VectorUnit.hs`](https://github.com/chris-ch/openvlm-clash/blob/6ab5a13/haskell/src/OpenVLM/Vision/VectorUnit.hs), as it was then; today [`haskell/src/OpenVLM/VectorUnit.hs`](../haskell/src/OpenVLM/VectorUnit.hs)): one table for GELU, SiLU, sigmoid and softplus; the product of a curve and a
 second vector (SiLU(gate) times up, attention times sigmoid(gate)); the norms of 128 and 256 values. The norm of 2,560 values is done by the vector
 unit of openllm-clash, used as a library: it has the sizes 128, 256, 512 and 2,048, so it is told 2,048 and the weights of the norm make up for the
 difference. The larger small constant for the results of the state unit comes in as one more measured group of four values; the library is not changed.
@@ -2135,6 +2137,129 @@ be repeated at commit 4ce9b8b,** with the targets they name.
   The answer reads the sign as "MARTIN ANNS CROSSING", not "Martin Annis", and uses Markdown (bold, blank lines). The model, not
   the integers, is a likely cause; not checked against the unrounded model.
 - **Checked:** all remaining Python modules import, `make host-test` 23 of 23.
+
+## A review of the public repository
+
+2026-12-31. Asked by the user after a review of the public repository. The leftover branches had already been deleted by the user.
+
+- **Accuracy in the README.** It gave the target of at most 10 descriptions with a mistake in 50, and Qwen3.5-4B's 14, without
+  saying that 14 misses the target. It now says so, with a row in its table: 18 of 50, the number for the version closest to the
+  chip that was judged, [4-bit weights in both stages and 8-bit activations](#does-the-image-encoder-survive-4-bit-weights),
+  judged by Claude. The integer arithmetic itself was never judged by reading (see [both halves in integers](#both-halves-in-integers-together));
+  only its predictions were compared. The unchanged model had 14, 14 and 22 in three judgings, which shows how much the judging moves.
+- **Links.** One link pointed to a file that no longer exists, `haskell/src/OpenVLM/Vision/VectorUnit.hs` (in [the vector unit for both
+  halves](#the-vector-unit-for-both-halves-built-and-measured)). The text describes that file as it was on 2026-12-22, so the link now goes to
+  it at commit 6ab5a13, the last that has it, with a second link to today's `haskell/src/OpenVLM/VectorUnit.hs`. A check of every
+  relative link and anchor in the 14 Markdown files of the repository found nothing else (27 anchors among them).
+- **CLAUDE.md is public.** "It may become public" is corrected. What concerns only the author's computer (the folder of the sister
+  project, the shared GPU and its overnight run) moved to `CLAUDE.local.md`, which `.gitignore` now names. The rules about the
+  project stay.
+
+## The netlist of the released chip
+
+2026-12-31. **Measured on the laptop.** Asked by the user. The check of `tools/board.tcl` for suspect DSP slices finds only the one
+known kind of fault of Vivado 2025.2. In openllm-clash, that fault showed only when the netlist after synthesis was simulated and
+compared with the Python model. So the same is done here.
+
+**Copied:** `tools/netlist.tcl`, `tools/netlist.py` and the netlist part of `tools/simulator.sh`, from openllm-clash commit 425b9d6, with
+the source noted in each. Nothing here needs that folder. Targets: `make hardware-netlist-simulator`, `make netlist-case` and
+`make check-netlist`.
+
+**The netlist is that of the release.** The release's `.sha256` file is the same as the one made here, and both parts pass it. The
+`openvlm.bit.bin` inside them is byte for byte `temp/board/openvlm.bit` (without its header, in 32-bit words with the bytes swapped,
+as bootgen writes it). That file is the bitstream of the implementation run of 2026-12-30 00:42, which was placed from the
+synthesis checkpoint `system_model_0.dcp` of 2026-12-29 22:16. `tools/netlist.tcl` writes the netlist from that checkpoint. Nothing
+was built again.
+
+**The models of the cells.** Verilator cannot run all of Xilinx's models, so `tools/netlist.py` has its own for most cells, and uses
+Xilinx's DSP48E2 and URAM288 with small changes. Its note said it: a cell without a model stops the build, but a new mode of a
+block RAM would go unnoticed. So `tools/cells.py` and `tools/cells.tcl` (new, not in openllm-clash) now compare them, on every
+netlist build:
+
+- A **mode** is a kind of cell with its settings (all parameters except the contents) and, for each input bit, whether the netlist
+  ties it to 0 or 1, leaves it open, or drives it.
+- For each mode found in the netlist, one cell with the settings and contents of its first instance runs in Vivado's simulator,
+  as Xilinx's model and as ours side by side, for 3,000 cycles. The inputs the netlist drives get random values: addresses
+  often the same, so that reads meet writes, and asynchronous resets rarely. Every output bit that the netlist uses is compared
+  in every cycle.
+- An input the netlist leaves open gets 0 in our model, as in Verilator, and stays open in Xilinx's.
+- The build stops if one bit differs, or if a cell cannot be read. All 214,246 cells of the netlist are counted in a mode.
+
+| Cells | Kinds | Modes | Cells in the netlist |
+| --- | --- | --- | --- |
+| Block RAM (RAMB36E2, RAMB18E2) | 2 | 16 | 147 |
+| UltraRAM (URAM288) | 1 | 5 (2 apart from the wiring of constants: the input register on or off) | 44 |
+| DSP slices (DSP48E2) | 1 | 54 | 819 |
+| LUT memories (RAM32M, RAM32M16, RAM64M, RAM64M8, RAM32X1D, RAM64X1D) | 6 | 27 | 996 |
+| Shift registers, flip-flops, LUTs, carry chains, multiplexers | 15 | 173 | 212,240 |
+| **All** | **25** | **275** | **214,246** |
+
+- **Modes of the block RAMs used:** two ports of 36 bits and of 18 bits; one read port and one write port of 72 bits and of
+  36 bits; 9 bits wide, as read-only memory; with and without the output register. All enables are tied on, all resets off,
+  no cascades, no ECC. Writes only into ports in READ_FIRST.
+- **Modes of the UltraRAMs:** port A only reads, port B only writes, 72 bits, the output register on, enables on, resets off,
+  the input register on in 16 of 44.
+- **No cell of the netlist leaves an input open.** So the change to Xilinx's DSP and UltraRAM models, which treats every input as
+  connected, changes nothing here.
+
+**Two models were wrong for this netlist, and neither would have stopped the build:**
+
+- **Block RAMs 9 bits wide** (8 RAMB36E2, read-only): the copied model knew only one port of 72 bits or two of 36. It would have
+  read the wrong words.
+- **A RAMB18E2 with one read port and one write port of 36 bits** (1 cell): my first new model took the 8 byte enables of a RAMB36E2.
+
+The block RAM model now follows the width of each port and its enables. Three LUT memories had no model at all (RAM32X1D,
+RAM64X1D, RAM32M) and now have one. Then all 275 modes behave like Xilinx's models: 12.2 million output bits compared, none
+different. Reads met writes often; Xilinx's model never gave x.
+
+**Smaller problems on the way:** xsim needs the C start files, which Vivado's own compiler does not look for where Ubuntu keeps
+them (`tools/cells.tcl` sets `LIBRARY_PATH`). Verilator needs `--default-language 1364-2005`, because one of our wires is called
+`inside`.
+
+**Sizes and speed:**
+
+- Writing the netlist: 30 s, 2.7 GB; 75 MB of Verilog.
+- The comparison of the cells: about 2.5 minutes.
+- The Verilator build: 14 minutes; the whole computer was at 29.5 of its 30 GB at the peak.
+- The simulation: about 4,700 cycles per second with 4 threads, 450 MB, 57 times slower than the simulation from the Verilog.
+
+**First case, language layer 0 alone** (`make check-netlist NAME=language-memory-scene-1-8`): scene 0, a linear attention layer,
+8 positions in two passes, the whole word table. **Memory and the 20 best words are the same as Python's**, 8,095,895 cycles in
+1,721 s.
+
+**The case of `make check-netlist`** (`make netlist-case`, `language-memory-picture-4-8-1`) goes through both stages:
+
+- the whole encoder with its first layer, on the 1,024 patches of scene 0;
+- language layers 0 to 3 (three with linear attention, one with full attention), on the first 8 positions, 4 of them image vectors;
+- the whole word table.
+
+For it, `language_memory.py` now gives the memory room for all 256 image vectors when fewer positions are read. On the board
+simulated from the Verilog (`make board-check NAME=language-memory-picture-4-8-1`), it is the same as Python's: image vectors,
+memory and words, 79,606,979 cycles in 307 s. Expected on the netlist, from the speed of the first case: about 4 h 40 min.
+
+**Measured, `make check-netlist`: the netlist of the released chip gives exactly what Python gives.**
+
+| On the netlist after synthesis | Result | Cycles |
+| --- | --- | --- |
+| Encoder: patches, its first layer, the merger | 256 image vectors the same as Python's | 64,291,265 |
+| Language decoder, pass 1: positions 0 to 3, layers 0 to 3 | the same memory | 4,921,737 |
+| Pass 2: positions 4 to 7, then the word table | the 20 best words of each position the same | 10,393,977 |
+| **All, and the memory at the end** | **the same as Python's** | **79,606,979 in 16,682 s** (4 h 38 min) |
+
+The cycles are the same, to the last one, as from the Verilog. So in this case the chip that Vivado synthesised behaves like the
+Verilog, also where `wideProduct` and `sliceProduct` split the wide products, and no fault of the kind found in openllm-clash shows.
+
+
+**What this covers, and what not:**
+
+- It is the netlist after synthesis. What `opt_design`, placement, `phys_opt_design` and routing change afterwards is not simulated,
+  and neither are timing, clock domains, or the processor and its connections in the block design.
+- The cells are Xilinx's simulation models, or ours compared with them on random inputs. The hardware is assumed to do what those
+  models do.
+- One small case, not a whole picture: 1 of 24 encoder layers, 4 of 32 language layers, 8 positions. A fault that shows only in
+  other layers, at other positions, or for other values would not be found. The weights differ per layer, but the hardware is
+  the same for every layer.
+- It is simulated with the simulated board's memory, which answers in the same way each time, as for `make board-check`.
 
 ## Which device could analyse any image?
 

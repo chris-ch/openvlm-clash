@@ -27,7 +27,7 @@ unexport VIRTUAL_ENV
 
 .DEFAULT_GOAL := help
 .PHONY: help setup image describe scenes chip35-together board-package board-download board-copy \
-        chip35-model chip35-language chip35-language-memory chip35-scenes chip35-state chip35-inputs chip35-encoder chip35-encoder-scenes chip35-encoder-integers hardware-test hardware-test-language hardware-simulator hardware-simulate hardware-picture hardware-chip-simulator hardware-chip-picture hardware-board-simulator host-test board-check board-memory describe-board hardware-size hardware-paths bitstream bitstream-again hardware-parts hardware-vectors
+        chip35-model chip35-language chip35-language-memory chip35-scenes chip35-state chip35-inputs chip35-encoder chip35-encoder-scenes chip35-encoder-integers hardware-test hardware-test-language hardware-simulator hardware-simulate hardware-picture hardware-chip-simulator hardware-chip-picture hardware-board-simulator host-test board-check board-memory describe-board netlist-case hardware-netlist-simulator check-netlist hardware-size hardware-paths bitstream bitstream-again hardware-parts hardware-vectors
 
 help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' Makefile
@@ -166,6 +166,17 @@ memory-test: ## The memory test on the simulated board: fill, check, the border 
 
 board-check: ## One case through the whole simulated board, as the software drives it (after hardware-board-simulator; NAME=language-memory-picture-1-264-0 by default, ARGS=--random)
 	$(HOST) python host/check.py data/results/$(or $(NAME),language-memory-picture-1-264-0) $(ARGS)
+
+NETLIST_CASE := language-memory-picture-4-8-1
+
+netlist-case: ## The case of check-netlist: the whole encoder with its first layer, then language layers 0 to 3 (3 linear, 1 normal) on the first 8 positions of scene 0, 4 of them image vectors, and the word table (after chip35-model and chip35-encoder; needs the GPU)
+	$(OFFLINE) $(PYTHON) python/language_memory.py --scene 0 --picture --layers 4 --positions 8 --encoder-layers 1
+
+hardware-netlist-simulator: ## The board as Vivado synthesised it in the last `make bitstream` (its checkpoint in temp/board), with Verilator, after comparing each mode of its cells with Xilinx's models (needs Vivado; about 20 minutes, 12 GB)
+	tools/simulator.sh netlist build
+
+check-netlist: ## One case through the netlist of the chip, as make board-check (after netlist-case and hardware-netlist-simulator; NAME= for another case; about 5 hours)
+	$(HOST) python host/check.py --netlist data/results/$(or $(NAME),$(NETLIST_CASE)) $(ARGS)
 
 UNIT := state_unit
 

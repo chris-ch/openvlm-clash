@@ -4,7 +4,7 @@ Python: the image vectors that the encoder writes, the 20 best words of every pa
     uv run --project host python host/check.py data/results/language-memory-picture-1-264-0
 
 The folder holds layout.txt, before.bin, passes.txt, best.txt and after.bin, and for a picture also vectors.bin. Without --board, the
-board is simulated (make hardware-board-simulator first).
+board is simulated (make hardware-board-simulator first), or with --netlist the netlist after synthesis (make check-netlist).
 """
 import argparse
 import sys
@@ -48,13 +48,14 @@ def main() -> None:
     parser.add_argument("folder", type=Path)
     parser.add_argument("--board", action="store_true", help="the real board instead of the simulation")
     parser.add_argument("--random", action="store_true", help="a simulated memory that pauses and answers late at random")
+    parser.add_argument("--netlist", action="store_true", help="the board as Vivado synthesised it (make check-netlist), far slower")
     arguments = parser.parse_args()
     folder = arguments.folder.resolve()
     fields = layout(folder)
     passes = [tuple(map(int, line.split())) for line in (folder / "passes.txt").read_text().splitlines()]
     wanted = best_lists(folder / "best.txt")
     places = Places.of(fields)
-    board = Board(places) if arguments.board else SimulatedBoard(places, arguments.random)
+    board = Board(places) if arguments.board else SimulatedBoard(places, arguments.random, "netlist" if arguments.netlist else "board")
     same, began = True, time.monotonic()
     try:
         chip = Chip(board)

@@ -114,6 +114,9 @@ Registers, where the chip has the same one at the same address with the same bit
 - `make describe-board`: the software of `host/` from a JPEG to a description, on the simulated board, with all layers.
 - `make hardware-test`: the memory test's jobs on the model of DRAM, with and without pauses; `make memory-test`: the memory
   test on the simulated board.
+- `make check-netlist`: the netlist that Vivado synthesised for the bitstream, in Verilator, after each mode of its cells was compared
+  with Xilinx's own models (`make hardware-netlist-simulator`): both stages on a small case (`make netlist-case`), against Python. It
+  is the netlist after synthesis, not after place and route. See [results](results.md#the-netlist-of-the-released-chip).
 - Not checked yet: a memory that pauses at random (`ARGS=--random`), and anything on a real board.
 
 ## Built

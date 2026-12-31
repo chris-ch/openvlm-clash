@@ -18,6 +18,9 @@ make bitstream             # the chip for the board, about 2 h 30 min (needs Viv
 make bitstream-memory-test # the memory test for the board (needs Vivado)
 make board-memory          # the memory image of the model, 2.5 GB (needs the GPU)
 make board-check           # the small case on the simulated board, about 7 minutes: it has to say "the same as Python's"
+make hardware-netlist-simulator  # the chip as Vivado synthesised it, in Verilator, about 20 minutes (needs Vivado)
+make netlist-case          # a small case through both stages (needs the GPU)
+make check-netlist         # that case on the synthesised chip, about 5 hours: it has to say "the same as Python's"
 make board-package         # collects everything in temp/kr260/openvlm (3.4 GB)
 ```
 

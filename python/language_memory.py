@@ -215,7 +215,8 @@ def scene(language: Language, folder: Path, index: int, answer: int, positions: 
     """All 32 layers and the whole word table on one of the 50 scenes, as the board would run it: the prompt in passes of four
     positions, with the word table only in the last; then one pass for each of the first `answer` words of the answer, each with the
     word table. The words of the answer are those of the scene, not chosen, so that a difference cannot carry on. To look for a
-    difference: only the first `positions` of the prompt, with no answer, and only the first `layers` layers.
+    difference: only the first `positions` of the prompt, with no answer, and only the first `layers` layers. With a picture, the
+    encoder still writes all its vectors, and the memory has room for them.
 
     `picture`: the image vectors of the integer encoder (S16.16), and the layout and the memory before and after of that encoder, from
     encoder_memory.memories. The vectors go into x as they are, in place of the saved ones; the encoder's memory follows the language
@@ -231,17 +232,19 @@ def scene(language: Language, folder: Path, index: int, answer: int, positions: 
     x = language.embed(tokens[:end])
     image = tokens[:end].cuda() == chosen_scene["image word"]
     if picture:
-        x[image] = picture[0].to(x)
+        x[image] = picture[0][:int(image.sum())].to(x)
     else:
         x[image] = rounded(chosen_scene["vectors"][:int(image.sum())].cuda().double() * 2**16)
     cos, sin = language.rotation(chosen_scene["places"][:, :end])
     chosen = list(range(layers or language.layers))
-    layout = Layout(language, chosen, -(-end // 32) * 32, len(language.words))
+    # The encoder writes all image vectors, also those after the positions that the language decoder reads here.
+    where = (tokens.cuda() == chosen_scene["image word"]).nonzero().flatten().tolist()
+    room = max(end, where[-1] + 1) if picture else end
+    layout = Layout(language, chosen, -(-room // 32) * 32, len(language.words))
     memory = initial(language, layout, chosen, x, cos, sin)
     extra = f"positions: {end}\n"
     if picture:
         _, places, encoder_before, encoder_after = picture
-        where = image.nonzero().flatten().tolist()
         assert where == list(range(where[0], where[0] + len(where))), "the image vectors follow each other"
         memory[layout.hidden + 160 * where[0] : layout.hidden + 160 * (where[-1] + 1)] = 0
         memory = np.concatenate((memory, encoder_before[:places.vectors]))
@@ -258,6 +261,8 @@ def scene(language: Language, folder: Path, index: int, answer: int, positions: 
     passes = [(first, min(4, prompt - first), first + 4 >= prompt) for first in range(0, prompt, 4)]
     passes += [(p, 1, True) for p in range(prompt, end)]
     h = run(language, chosen, x, cos, sin, False)
+    if picture:  # the image vectors as the encoder wrote them, then what the passes leave
+        memory[layout.hidden + 160 * where[0] : layout.hidden + 160 * (where[-1] + 1)] = beats(words(picture[0]))
     memory[layout.hidden : layout.hidden + 160 * end] = beats(words(h))
     remembered(memory, layout, language, chosen, end)
     if picture:

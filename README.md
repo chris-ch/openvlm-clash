@@ -49,7 +49,8 @@ per picture.
 | Of which | 6.5 s for the picture, 17.2 s for reading it and the question, 14.7 s for the words | Estimated from the cycles of each step |
 | Picture | 512 × 512 pixels, 256 image vectors | |
 | Numbers | 4-bit weights, 8-bit activations, integers only | |
-| Quality | The chip's integers move the model's predictions on the 50 test scenes no more than chance, against the 4-bit model in floating point | Measured in Python |
+| Descriptions with a mistake | **18 of 50**, above our target of at most 10. Unchanged, Qwen3.5-4B had 14 where Qwen3-VL-2B had 23, judged together | Measured in Python on the version closest to the chip: 4-bit weights in both stages, 8-bit activations, in floating point. Judged by an AI assistant (Claude) |
+| The chip's integers | Change nothing visible: on the 50 test scenes, the model's guesses for the next word moved less than the limit we set before, and less than the test can tell apart from chance | Measured in Python |
 | Clock | 166.7 MHz | Met after place and route |
 | LUTs | 88,818 (76%) | After place and route |
 | DSPs | 819 (66%) | After place and route |
@@ -98,8 +99,11 @@ entrances ([results](doc/results.md)):
 
 - InternVL3.5-2B and Qwen3-VL-2B answered most simple questions, but 16 to 21 of their 50 descriptions had a mistake, against
   at most 10 allowed. They judge states such as an open gate badly.
-- **Qwen3.5-4B made clearly fewer mistakes** (14) and shows no visible loss with 4-bit weights and 8-bit activations. It needs
+- **Qwen3.5-4B made clearly fewer mistakes**, and shows no visible loss with 4-bit weights and 8-bit activations. It needs
   linear attention, which openllm-clash's chip did not have, so new hardware was designed for it.
+- **But it misses our own target.** About 14 to 22 of 50 descriptions contain a mistake in its unchanged form, depending on the
+  run, and 18 in the version closest to the chip: better than the others, but above our target of 10. The mistakes are mostly
+  small details: misread text on signs, a wrong count, a direction.
 
 The tests are small, and the descriptions were judged by an AI assistant; see the results for the limits. The code of the
 earlier models was removed on 2026-12-30; their tests can be repeated at commit 4ce9b8b.
@@ -125,6 +129,8 @@ make hardware-board-simulator  # the whole board in Verilator
 make board-check               # one case through the simulated board, compared with Python (about 7 minutes)
 make memory-test               # the memory test on the simulated board
 make bitstream                 # the chip for the KR260, about 2 h 30 min
+make hardware-netlist-simulator netlist-case
+make check-netlist             # that chip as Vivado synthesised it, against Python (about 5 hours)
 make bitstream-memory-test     # the memory test for the KR260
 make board-package             # everything the board needs, then: make board-copy BOARD=ubuntu@<address>
 make board-download            # the same as a download for testers
