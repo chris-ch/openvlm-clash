@@ -57,6 +57,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-31 | **The README says that Qwen3.5-4B misses our limit for mistakes,** CLAUDE.md drops what concerns one computer (now in the ignored `CLAUDE.local.md`), one link fixed | Asked by the user after a review of the public repository, see [the review](#a-review-of-the-public-repository) |
 | 2026-12-31 | **The netlist after synthesis is simulated** (`make check-netlist`), with every mode of its cells compared with Xilinx's own models | Asked by the user: in openllm-clash, only this showed the fault of Vivado's wide products. See [the netlist of the released chip](#the-netlist-of-the-released-chip) |
 | 2026-12-31 | **The board is simulated with a memory that pauses at random,** with a choice of seed (`ARGS="--random --seed N"`) | Asked by the user: a real board's memory does that, and it had never been simulated with the whole chip. See [the board with a memory that pauses at random](#the-board-with-a-memory-that-pauses-at-random) |
+| 2026-12-31 | **The released package is checked as a tester would use it,** without a board and without changing the release | Asked by the user. It is complete and its commands are right, but its report cannot tell a failing encoder or language layer apart. See [the released package, as a tester gets it](#the-released-package-as-a-tester-gets-it) |
 
 ## Choice of model
 
@@ -2303,6 +2304,34 @@ last 17.5 million). Without pauses it was not run; an estimate from the cycles a
   answers, in these cases: both stages, both kinds of attention, a full attention layer over 264 positions, the word table.
 - **Not covered:** the pauses of a real memory, which follow other rules than these; more layers; the netlist with pauses (each
   run would take about 8 hours); the real board.
+
+## The released package, as a tester gets it
+
+2026-12-31. Release v0.1.0 (package 9778be6), downloaded with `gh release download` into an empty folder, and the steps of its
+guide (`README.md` in the package, the same as [board-testers.md](board-testers.md)) followed as far as they go without a board.
+The release was not changed.
+
+**Measured:**
+- `sha256sum -c` says OK for both parts; `cat …part? | tar xz` gives the folder `openvlm`, 3.4 GB.
+- Every file the steps name is there. The software, `openvlm`, `setup.sh` and the guide are those of commit 9778be6, and the model,
+  the tokenizer and the check's memories are identical to the files tested here. The 6 compiled Python packages (numpy, pillow, tokenizers and three more) are for arm64 and
+  Python 3.12 (Ubuntu 24.04's); none is for x86.
+- `./openvlm report`, run here with stand-ins for `sudo`, `xmutil` and Python (this computer cannot run arm64 programs), runs the
+  memory test first, loads the memory test's chip for it, stops at the first failure, writes `report.txt` and returns 1.
+  `./openvlm` alone prints its commands.
+
+**What the report can and cannot tell:**
+- **Memory:** yes. The memory test runs first, alone, and prints each window, the border and the speeds.
+- **Encoder:** only its first steps. The check case (`language-memory-picture-1-264-0`) runs the encoder with **0 of its 24 layers**:
+  patches, positions and merger. Its attention layers first run on the board in the description, which compares with nothing.
+- **Language layers:** only layer 0, a linear-attention layer. The full-attention layers (every fourth) first run in the description.
+- **The description:** the report says "all done" whatever the words are. Only the guide's "58 words" lets the tester notice a
+  difference, and then nothing shows which stage went wrong.
+- Smaller points: `check` and `describe` print a Python traceback, not their one-line `error:`, when the board is refused before
+  they start (`Board()` is outside their `try`); the case folder holds a stray `found-vectors.bin` (2.6 MB) of an earlier run;
+  after a freeze, the end of `report.txt` may not have reached the SD card.
+
+Nothing of this has run on a real board.
 
 ## Which device could analyse any image?
 
