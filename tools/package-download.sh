@@ -13,7 +13,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 folder=$1 out=$2
 [[ -x $folder/openvlm ]] || { echo "error: no $folder: make board-package first" >&2; exit 1; }
 version=$(git describe --always --dirty --exclude '*')
-if [[ $version == *-dirty ]]; then echo "warning: there are changes that are not committed, the version is $version" >&2; fi
+if [[ $version == *-dirty ]]; then echo "error: there are changes that are not committed: commit them first, so that the version says what is in the package" >&2; exit 1; fi
 echo "$version $(git log -1 --format=%cs)" >"$folder/VERSION"
 rm -f "$folder/packages/.lock"
 
@@ -25,7 +25,7 @@ OpenVLM Clash, https://github.com/chris-ch/openvlm-clash: MIT licence, see LICEN
 
 data/ contains Qwen3.5-4B by the Qwen team, https://huggingface.co/Qwen/Qwen3.5-4B: Apache License 2.0, see LICENSE-Qwen3.5.
 The model was changed: data/board/model.bin has its weights rounded to 4 bits and arranged for this chip, and data/results
-holds memory images made from it. The files in data/qwen3.5-4b are unchanged. This project is not affiliated with or endorsed
+holds memory images made from it, data/expected its results for the street picture. The files in data/qwen3.5-4b are unchanged. This project is not affiliated with or endorsed
 by the Qwen team or AMD.
 
 data/images/street-1.jpg is "Martin Annis Crossing (1)" by Peacearth, CC BY-SA 4.0, from

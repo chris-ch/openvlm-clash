@@ -40,6 +40,14 @@ class ChipError(Exception):
     pass
 
 
+def verdict(path: Path | None, part: str, same: bool) -> None:
+    """One line for the summary of `./openvlm report` (board/openvlm): the part (memory, encoder, language or words), then
+    "same" or "differs". A part with no line was not run."""
+    if path is not None:
+        with open(path, "a") as file:
+            file.write(f"{part} {'same' if same else 'differs'}\n")
+
+
 @dataclass(frozen=True)
 class Candidate:
     word: int   # row of the word table

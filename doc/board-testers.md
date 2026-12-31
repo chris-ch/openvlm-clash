@@ -45,13 +45,28 @@ cd openvlm
 ./openvlm report
 ```
 
-This runs, in this order, and stops at the first failure:
+This runs, in this order:
 
 | Part | What it does | What we hope for |
 | --- | --- | --- |
 | Memory test | Fills and reads back the chip's memory, about 2.6 GB, and measures its speed | 0 wrong beats, "the border agrees" |
-| Check | One small case through the chip, compared with the Python model bit for bit | "the same as Python's" |
-| Description | The street picture in `data/images` to its description, loading the 2.5 GB model first | 58 words, about 38.5 s of chip time |
+| Check | One case through the chip: the encoder's first layer, then language layers 0 to 3 (both kinds of attention) on 264 positions, compared with the Python model bit for bit | "the same as Python's" |
+| Description | The street picture in `data/images` to its description, loading the 2.5 GB model first. Its image vectors (all 24 layers of the encoder) and its words are compared with the Python model's | 58 words, "the same as Python's", about 38.5 s of chip time |
+
+If the memory test finds a wrong beat, the rest does not run. If the image vectors differ, the language layers go on with the
+Python model's, so that they are judged on their own. Everything is written to the SD card after each part, in case the board
+freezes. The report ends with a summary, one line per part:
+
+```text
+--- summary
+memory:          same as Python's
+encoder:         same as Python's
+language layers: same as Python's
+words:           same as Python's
+--- everything is the same as Python's
+```
+
+Each line says "same as Python's", "differs" or "not run".
 
 If all is well, try your own pictures: `./openvlm describe PICTURE.jpg`, or `--json` for one line of JSON, or
 `--question "..."` for another question. Please use pictures without recognisable people.

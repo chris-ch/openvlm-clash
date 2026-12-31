@@ -5,7 +5,7 @@
 #   ./openvlm memory-test         check the memory through the chip's ports and measure its speed (overwrites the model in memory)
 #   ./openvlm check               one small case through the chip, compared with Python bit for bit (a few seconds)
 #   ./openvlm describe PICTURE    a JPEG to its description; --json for one line of JSON, --question "..." for another question
-#   ./openvlm report              the memory test, the check and the street picture, with the times, into report.txt
+#   ./openvlm report              the memory test, the check and the street picture compared with Python, into report.txt
 #   ./openvlm undo                remove the chip and give Linux all its memory back; then restart the board
 #
 # Not tried on a real board yet.
@@ -22,13 +22,54 @@ load() {
   answer=$(sudo xmutil loadapp "${1:-openvlm}" 2>&1)
   if [[ ! $answer =~ "Loaded with slot_handle "[0-9] ]]; then
     echo "error: the chip is not loaded: $answer" >&2
-    exit 1
+    return 1
   fi
 }
+memory_test() { load openvlm-memory-test && run host/memory_test.py --board "$@"; }
+check() { load && run host/check.py --board "data/results/$(cat data/results/CASE)" "$@"; }
+describe() { load && run host/describe.py --board "$@"; }
+# One step of the report: its name, then what it runs. Everything is written to the SD card after it, in case the board freezes.
+step() {
+  local code=0
+  echo "--- $1"
+  shift
+  "$@" || code=$?
+  sync
+  return $code
+}
+# The verdict of one part from the lines that the steps wrote: "same", "differs" or "not run".
+verdict() {
+  local found
+  found=$(sed -n "s/^$1 //p" "$summary" 2>/dev/null)
+  if [[ -z $found ]]; then echo "not run"
+  elif grep -q differs <<<"$found"; then echo "differs"
+  else echo "same as Python's"
+  fi
+}
+report() {
+  about
+  # The check only if the memory is right, the picture only if the check finished (whatever it found).
+  step "memory-test" memory_test --summary "$summary" &&
+    { step "check" check --summary "$summary" || grep -qs '^language ' "$summary"; } &&
+    step "describe data/images/street-1.jpg" describe data/images/street-1.jpg --expected data/expected/street-1 --summary "$summary"
+  echo "--- summary"
+  local part verdicts=()
+  for part in memory encoder language words; do
+    verdicts+=("$(verdict $part)")
+    printf '%-16s %s\n' "$( [[ $part == language ]] && echo "language layers" || echo $part):" "${verdicts[-1]}"
+  done
+  if [[ ${verdicts[*]} == "same as Python's same as Python's same as Python's same as Python's" ]]; then
+    echo "--- everything is the same as Python's"
+  else
+    echo "--- not everything is the same as Python's: please send report.txt"
+    return 1
+  fi
+}
+summary=report-summary.txt
 # What to know about the board, without its name, address or serial number.
 about() {
   echo "package: $(cat VERSION 2>/dev/null || echo unknown)"
-  echo "board: $(tr -d '\0' </proc/device-tree/model 2>/dev/null || echo unknown)"
+  echo "board: $(tr -d '\0' 2>/dev/null </proc/device-tree/model || echo unknown)"
   echo "Linux: $(uname -r), $(sed -n 's/^PRETTY_NAME=//p' /etc/os-release), $(free -m | awk '/^Mem:/ {print $2}') MB for Linux"
 }
 
@@ -40,16 +81,14 @@ case $command in
     sudo cp -r firmware/openvlm firmware/openvlm-memory-test /lib/firmware/xilinx/
     sudo board/setup.sh
     ;;
-  memory-test) load openvlm-memory-test; run host/memory_test.py --board "$@" ;;
-  check) load; run host/check.py --board "data/results/$(cat data/results/CASE)" ;;
-  describe) load; run host/describe.py --board "$@" ;;
+  memory-test) memory_test "$@" ;;
+  check) check ;;
+  describe) describe "$@" ;;
   report)
+    sudo rm -f "$summary"
     result=0
-    { about &&
-      echo "--- memory-test" && ./openvlm memory-test &&
-      echo "--- check" && ./openvlm check &&
-      echo "--- describe data/images/street-1.jpg" && ./openvlm describe data/images/street-1.jpg &&
-      echo "--- all done" || { echo "--- stopped: the last step failed"; false; }; } 2>&1 | tee report.txt || result=1
+    report 2>&1 | tee report.txt || result=1
+    sync
     echo "The results are in $PWD/report.txt"
     exit $result
     ;;

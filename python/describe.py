@@ -2,6 +2,10 @@
 (encoder.py) gives the image vectors, the integer language decoder (language.py) reads the prompt at once and then writes one word
 after the other, each the best of the whole word table, as the board does. Needs the GPU, and the 4-bit weights of
 `make chip35-model` and `make chip35-encoder`.
+
+With --expected FOLDER it also saves what the board must find for this picture (`make board-expected`, for the report of the
+package): the colours that go into the encoder (colours.bin), the image vectors that come out of it (vectors.bin, as the encoder
+writes them into the memory) and the rows of the words of the answer (words.txt, without the stop word).
 """
 
 import argparse
@@ -12,6 +16,7 @@ import sys
 import time
 from pathlib import Path
 
+import numpy as np
 import torch
 from PIL import Image
 from transformers import AutoProcessor, logging
@@ -19,6 +24,7 @@ from transformers import AutoProcessor, logging
 from board_memory import vision
 from descriptions import STOPS, described
 from encoder import Encoder
+from encoder_memory import beats, words as integers
 from formats import SIDE, VECTORS, load_image
 from language import Language
 from scenes import DESCRIBE
@@ -46,6 +52,7 @@ def main() -> None:
     parser.add_argument("--model", type=Path, default=Path("data/qwen3.5-4b"), help="folder of the unchanged model")
     parser.add_argument("--weights", type=Path, default=Path("data/qwen3.5-4b-chip/weights.safetensors"), help="4-bit weights of the language decoder")
     parser.add_argument("--encoder", type=Path, default=Path("data/qwen3.5-4b-chip/encoder.safetensors"), help="4-bit weights of the encoder")
+    parser.add_argument("--expected", type=Path, help="folder for what the board must find: colours, image vectors, words")
     arguments = parser.parse_args()
     logging.set_verbosity_error()
     logging.disable_progress_bar()
@@ -75,7 +82,12 @@ def main() -> None:
     status = (lambda line: None) if arguments.json else (lambda line: print(line, file=sys.stderr, flush=True))
     # Whatever the model library prints goes to stderr, so that the answer alone is on stdout.
     with contextlib.redirect_stdout(sys.stderr):
-        answer = work(arguments, processor, inputs, status, shown)
+        answer, colours, vectors = work(arguments, processor, inputs, status, shown)
+    if arguments.expected:
+        arguments.expected.mkdir(parents=True, exist_ok=True)
+        beats(colours.cpu().numpy().astype(np.uint8)).tofile(arguments.expected / "colours.bin")
+        beats(integers(vectors)).tofile(arguments.expected / "vectors.bin")
+        (arguments.expected / "words.txt").write_text("".join(f"{word}\n" for word in answer))
     text = tokenizer.decode(answer).strip()
     seconds = time.monotonic() - began
     if arguments.json:
@@ -85,14 +97,15 @@ def main() -> None:
         print(text[len(printed):] + f"\n\n[{len(answer)} words; {seconds:.0f} s on this PC]")
 
 
-def work(arguments, processor, inputs, status, shown) -> list[int]:
-    """The words of the answer, without the stop word."""
+def work(arguments, processor, inputs, status, shown) -> tuple[list[int], torch.Tensor, torch.Tensor]:
+    """The words of the answer, without the stop word; the colours that went into the encoder, and its image vectors."""
     status("The picture, through the integer encoder ...")
     source = vision(arguments.model)
     encoder = Encoder(source, arguments.encoder)
     encoder.source = source.model.visual.cuda()
     with torch.inference_mode():
         vectors = encoder(inputs["pixel_values"], inputs["image_grid_thw"]).long().cpu()
+    colours = encoder.inputs[0].cpu()
     del source, encoder
     gc.collect()
     torch.cuda.empty_cache()
@@ -105,7 +118,7 @@ def work(arguments, processor, inputs, status, shown) -> list[int]:
     language = Language(arguments.weights, arguments.model)
     stops = {processor.tokenizer.convert_tokens_to_ids(word) for word in STOPS}
     status("The answer, one word after the other:\n")
-    return described(language, [scene], [vectors], stops, arguments.words, shown)[0]
+    return described(language, [scene], [vectors], stops, arguments.words, shown)[0], colours, vectors
 
 
 if __name__ == "__main__":

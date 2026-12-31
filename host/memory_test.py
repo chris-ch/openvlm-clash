@@ -16,10 +16,11 @@ import random
 import sys
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 
-from chip import BEAT, LOWER, REGISTERS as CHIP, STATUS, UPPER, WINDOW, Board, ChipError, Places, SimulatedBoard
+from chip import BEAT, LOWER, REGISTERS as CHIP, STATUS, UPPER, WINDOW, Board, ChipError, Places, SimulatedBoard, verdict
 
 IDENTIFICATION, VERSION = 0x4F564D54, 1  # "OVMT"
 # As haskell/src/OpenVLM/Board/RegisterMap.hs (TestRegister); a test checks that they agree.
@@ -99,6 +100,7 @@ def main() -> None:
     parser.add_argument("--board", action="store_true", help="the real board instead of the simulation")
     parser.add_argument("--megabytes", type=int, help="of each window to check (default: all on the board, 2 in the simulation)")
     parser.add_argument("--random", action="store_true", help="simulate a memory that pauses and answers late")
+    parser.add_argument("--summary", type=Path, help="add the verdict of the memory to this file")
     args = parser.parse_args()
     sizes = (WINDOW, WINDOW - LOWER) if args.board else (2**21, 2**21)  # upper, lower
     if args.megabytes:
@@ -115,7 +117,7 @@ def main() -> None:
             test.windows(UPPER)
             cycles = test.run("check", 0, upper).cycles
             clock = cycles / (time.monotonic() - began)
-            print(f"the chip's clock runs at about {clock / 1e6:.0f} MHz (by the processor's clock, to about 2%)")
+            print(f"the chip's clock runs at about {clock / 1e6:.0f} MHz (by the processor's clock, to about 2%)", flush=True)
             if abs(clock / CLOCK - 1) > 0.05:
                 raise ChipError(f"the clock should run at {CLOCK / 1e6:.1f} MHz")
 
@@ -136,12 +138,13 @@ def main() -> None:
         for length in SHORT:
             speed(f"bursts of {length} beat{'s' * (length > 1)}:", test.run("check", 0, min(upper, 2**20), length, length), clock)
         print(f"RESULT {wrong} wrong beats; the border {'agrees' if agrees else 'DISAGREES'}; long reads bring a beat in {rate:.1%} "
-              "of the cycles (the simulated board assumes 100%)")
+              "of the cycles (the simulated board assumes 100%)", flush=True)
     except (ChipError, OSError) as error:
         sys.exit(f"error: {error}")
     finally:
         if board:
             board.close()
+    verdict(args.summary, "memory", wrong == 0 and agrees)
     sys.exit(0 if wrong == 0 and agrees else 1)
 
 

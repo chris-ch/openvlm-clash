@@ -1,5 +1,6 @@
 """Run one case of python/language_memory.py on the whole board, through its registers as the software would, and compare with
 Python: the image vectors that the encoder writes, the 20 best words of every pass that asks for them, and the memory at the end.
+If the image vectors differ, Python's are written in their place, so that the language layers are judged on their own.
 
     uv run --project host python host/check.py data/results/language-memory-picture-1-264-0
 
@@ -14,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from chip import BEAT, ENCODER, LANGUAGE, Board, Chip, ChipError, Places, SimulatedBoard
+from chip import BEAT, ENCODER, LANGUAGE, Board, Chip, ChipError, Places, SimulatedBoard, verdict
 
 # The parts of the language decoder's memory, in order, as layout.txt names their starts.
 PARTS = ("weights", "hidden", "angles", "keys", "states", "history", "words", "size")  # after "size": the encoder's memory
@@ -51,16 +52,18 @@ def main() -> None:
     parser.add_argument("--random", action="store_true", help="a simulated memory that pauses and answers late at random")
     parser.add_argument("--seed", type=int, help="with --random: the seed of the pauses (the simulator's own, 12345, by default)")
     parser.add_argument("--netlist", action="store_true", help="the board as Vivado synthesised it (make check-netlist), far slower")
+    parser.add_argument("--summary", type=Path, help="add the verdicts of the encoder and the language layers to this file")
     arguments = parser.parse_args()
     folder = arguments.folder.resolve()
     fields = layout(folder)
     passes = [tuple(map(int, line.split())) for line in (folder / "passes.txt").read_text().splitlines()]
     wanted = best_lists(folder / "best.txt")
     places = Places.of(fields)
-    board = Board(places) if arguments.board else SimulatedBoard(places, arguments.random, "netlist" if arguments.netlist else "board",
-                                                                       arguments.seed)
-    same, began = True, time.monotonic()
+    board, chip, encoder, language = None, None, True, True
+    began = time.monotonic()
     try:
+        board = Board(places) if arguments.board else SimulatedBoard(places, arguments.random, "netlist" if arguments.netlist else "board",
+                                                                           arguments.seed)
         chip = Chip(board)
         board.load(0, folder / "before.bin")
         if "encoder_patches" in fields:
@@ -68,18 +71,20 @@ def main() -> None:
             found = folder / f"found-vectors-{os.getpid()}.bin"  # each run its own, so that runs can go side by side
             vectors = (folder / "vectors.bin").read_bytes()
             board.save(fields["encoder_vectors"], len(vectors) // BEAT, found)
-            here = found.read_bytes() == vectors
-            if here:
+            encoder = found.read_bytes() == vectors
+            if encoder:
                 found.unlink()
-            same &= here
-            print(f"encoder: {chip.cycles:,} cycles; image vectors {'the same as' if here else 'differ from'} Python's", flush=True)
+            print(f"encoder: {chip.cycles:,} cycles; image vectors {'the same as' if encoder else 'differ from'} Python's", flush=True)
+            if not encoder:
+                board.write(fields["encoder_vectors"], vectors)
+                print("the language layers go on with Python's image vectors", flush=True)
         for n, (first, count, words) in enumerate(passes):
             lists = chip.think(language_setting(fields, first, count, bool(words)))
             line = f"pass {n + 1} of {len(passes)}, positions {first} to {first + count - 1}: {chip.cycles:,} cycles"
             for lane, found in enumerate(lists):
                 expected = wanted.pop(0)
                 here = [(c.word, c.value) for c in found] == expected
-                same &= here
+                language &= here
                 line += f"; position {first + lane}: word {found[0].word if found else None}" + ("" if here else ", the best words differ")
             print(line, flush=True)
         found = folder / f"found-{os.getpid()}.bin"
@@ -88,14 +93,22 @@ def main() -> None:
         for name, start, end in zip(PARTS, (fields[p] for p in PARTS), [fields[p] for p in PARTS[1:]] + [fields["total"]]):
             wrong = np.flatnonzero((memory[start:end] != expected[start:end]).any(1))
             if len(wrong):
-                same = False
-                print(f"{name}: {len(wrong)} beats differ, the first at {start + wrong[0]}")
-        if same:
+                if name == "size":
+                    encoder = False
+                else:
+                    language = False
+                print(f"{'the encoder' if name == 'size' else name}: {len(wrong)} beats differ, the first at {start + wrong[0]}", flush=True)
+        if encoder and language:
             found.unlink()
-    except ChipError as error:
+    except (ChipError, OSError) as error:
         sys.exit(f"error: {error}")
     finally:
-        board.close()
+        if board is not None:
+            board.close()
+    if "encoder_patches" in fields:
+        verdict(arguments.summary, "encoder", encoder)
+    verdict(arguments.summary, "language", language)
+    same = encoder and language
     print(f"{chip.total_cycles:,} cycles in {time.monotonic() - began:.0f} s; "
           + ("memory and words are the same as Python's" if same else "something differs"))
     sys.exit(0 if same else 1)

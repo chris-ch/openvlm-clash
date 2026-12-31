@@ -26,7 +26,7 @@ clock = $(if $(filter file,$(origin MHZ)),$(1),$(MHZ))
 unexport VIRTUAL_ENV
 
 .DEFAULT_GOAL := help
-.PHONY: help setup image describe scenes chip35-together board-package board-download board-copy \
+.PHONY: help setup image describe scenes chip35-together board-expected board-report-test board-package board-download board-copy \
         chip35-model chip35-language chip35-language-memory chip35-scenes chip35-state chip35-inputs chip35-encoder chip35-encoder-scenes chip35-encoder-integers hardware-test hardware-test-language hardware-simulator hardware-simulate hardware-picture hardware-chip-simulator hardware-chip-picture hardware-board-simulator host-test board-check board-memory describe-board netlist-case hardware-netlist-simulator check-netlist hardware-size hardware-paths bitstream bitstream-again hardware-parts hardware-vectors
 
 help: ## List the targets
@@ -145,6 +145,12 @@ board-memory: ## The memory of the board before the first picture, for host/: th
 describe-board: ## A picture to its description by the software of host/, on the simulated board (after board-memory and hardware-board-simulator; IMAGE=, ARGS=--json; many hours)
 	$(HOST) python host/describe.py $(IMAGE) $(ARGS)
 
+board-expected: ## Python's image vectors and words for the street picture, which ./openvlm report compares with the board's, to data/board/street-1 (needs the GPU, after chip35-model and chip35-encoder)
+	$(OFFLINE) $(PYTHON) python/describe.py data/images/street-1.jpg --expected data/board/street-1 --json
+
+board-report-test: ## ./openvlm report of the package without a board: stand-ins for sudo, xmutil and the board, with Python's results and with one fault at a time (PACKAGE=temp/kr260/openvlm)
+	$(HOST) python host/tests/fake/report.py $(or $(PACKAGE),temp/kr260/openvlm)
+
 board-package: ## Collect the chip, the memory test, the software, the memory image and a check for the board in temp/kr260/openvlm (after bitstream, bitstream-memory-test and board-memory; needs Vivado's bootgen and dtc; about 3.5 GB)
 	tools/package-board.sh temp/kr260/openvlm
 
@@ -164,8 +170,8 @@ hardware-memory-test-simulator: ## Compile the memory test of the board (OpenVLM
 memory-test: ## The memory test on the simulated board: fill, check, the border of the windows, the speed (after hardware-memory-test-simulator; ARGS=--random)
 	$(HOST) python host/memory_test.py $(ARGS)
 
-board-check: ## One case through the whole simulated board, as the software drives it (after hardware-board-simulator; NAME=language-memory-picture-1-264-0 by default, ARGS=--random)
-	$(HOST) python host/check.py data/results/$(or $(NAME),language-memory-picture-1-264-0) $(ARGS)
+board-check: ## One case through the whole simulated board, as the software drives it (after hardware-board-simulator; NAME=language-memory-picture-4-264-1 by default, the case of the package; ARGS=--random)
+	$(HOST) python host/check.py data/results/$(or $(NAME),language-memory-picture-4-264-1) $(ARGS)
 
 NETLIST_CASE := language-memory-picture-4-8-1
 

@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Collects everything the KR260 needs in one folder (make board-package): the chip and the memory test as Linux loads them, the
-# software of host/ with its Python packages, the memory image of make board-memory, the tokenizer, a picture, and one small case
-# to check the chip.
+# software of host/ with its Python packages, the memory image of make board-memory, the tokenizer, a picture with Python's results
+# for it (make board-expected), and one case to check the chip. Only the files named here go in: the folder is emptied first, and
+# the list of what is in it is checked at the end.
 #
 #   tools/package-board.sh <folder>
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 folder=$1
-case=language-memory-picture-1-264-0  # the case of make board-check
+case=language-memory-picture-4-264-1  # the case of make board-check: encoder layer 0, language layers 0 to 3, 264 positions
+expected=data/board/street-1           # make board-expected
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -23,6 +25,10 @@ built temp/board bitstream haskell/src/OpenVLM/Board.hs
 built temp/board-memory-test bitstream-memory-test haskell/src/OpenVLM/Board/MemoryTest.hs
 [[ -f data/board/model.bin && -f data/board/layout.txt ]] || { echo "error: no data/board: make board-memory first" >&2; exit 1; }
 [[ -f data/results/$case/before.bin ]] || { echo "error: no data/results/$case, the case of make board-check" >&2; exit 1; }
+[[ -f $expected/words.txt ]] || { echo "error: no $expected: make board-expected first" >&2; exit 1; }
+# The software and the guide as committed, so that the package's version says what is in it.
+git diff --quiet HEAD -- host board doc/board-testers.md \
+  || { echo "error: host/, board/ or doc/board-testers.md have changes that are not committed" >&2; exit 1; }
 
 # bootgen and dtc come with Vivado.
 if ! command -v bootgen >/dev/null || ! command -v dtc >/dev/null; then
@@ -31,7 +37,7 @@ if ! command -v bootgen >/dev/null || ! command -v dtc >/dev/null; then
 fi
 
 rm -rf "$folder"
-mkdir -p "$folder"/{host,board,data/board,data/images,data/qwen3.5-4b,data/results}
+mkdir -p "$folder"/{host,board,data/board,data/images,data/qwen3.5-4b,data/results/$case,data/expected/street-1}
 
 # A chip as xmutil loads it, from the folder of its build: the bitstream as Linux's FPGA manager takes it, the overlay with the
 # clock that Vivado measured, and the description that xmutil wants.
@@ -52,24 +58,42 @@ firmware() {
 firmware temp/board openvlm
 firmware temp/board-memory-test openvlm-memory-test
 
-# The software, and what it reads.
-cp host/*.py "$folder/host/"
+# The software, and what it reads. A big file is a hard link if it can be.
+put() { ln "$1" "$2" 2>/dev/null || cp "$1" "$2"; }
+cp host/{check,chip,describe,memory,memory_test,picture,prompt}.py "$folder/host/"
 cp board/openvlm board/setup.sh "$folder/board/"
 mv "$folder/board/openvlm" "$folder/openvlm"
 cp data/qwen3.5-4b/{tokenizer.json,chat_template.jinja,LICENSE} "$folder/data/qwen3.5-4b/"
 cp data/images/street-1.jpg "$folder/data/images/"
 grep '"street-1"' images/scenes.jsonl >"$folder/data/images/list.jsonl"  # its source, author and licence
 cp data/board/layout.txt "$folder/data/board/"
-ln data/board/model.bin "$folder/data/board/model.bin" 2>/dev/null || cp data/board/model.bin "$folder/data/board/"
-mkdir -p "$folder/data/results/$case"
-for file in data/results/$case/*; do
-  ln "$file" "$folder/$file" 2>/dev/null || cp "$file" "$folder/$file"
+put data/board/model.bin "$folder/data/board/model.bin"
+for file in layout.txt passes.txt best.txt before.bin after.bin vectors.bin; do
+  put "data/results/$case/$file" "$folder/data/results/$case/$file"
 done
 echo "$case" >"$folder/data/results/CASE"
+for file in colours.bin vectors.bin words.txt; do
+  cp "$expected/$file" "$folder/data/expected/street-1/$file"
+done
 git log -1 --format='%h %cs' >"$folder/VERSION"
 
 # The board may have no internet, so its Python packages come along: Ubuntu 24.04 has Python 3.12.
 uv export --project host --no-dev --no-hashes --quiet | grep -E '^[a-z]' >"$work/needed.txt"
 uv pip install --quiet --no-deps --only-binary :all: --python-platform aarch64-manylinux_2_28 --python-version 3.12 \
   --target "$folder/packages" -r "$work/needed.txt"
+# Nothing else: the files of the package, outside packages/, and those that package-download.sh adds.
+wanted="board/setup.sh data/board/layout.txt data/board/model.bin data/expected/street-1/colours.bin
+data/expected/street-1/vectors.bin data/expected/street-1/words.txt data/images/list.jsonl data/images/street-1.jpg
+data/qwen3.5-4b/chat_template.jinja data/qwen3.5-4b/LICENSE data/qwen3.5-4b/tokenizer.json data/results/CASE
+data/results/$case/after.bin data/results/$case/before.bin data/results/$case/best.txt data/results/$case/layout.txt
+data/results/$case/passes.txt data/results/$case/vectors.bin firmware/openvlm-memory-test/openvlm-memory-test.bit.bin
+firmware/openvlm-memory-test/openvlm-memory-test.dtbo firmware/openvlm-memory-test/shell.json firmware/openvlm/openvlm.bit.bin
+firmware/openvlm/openvlm.dtbo firmware/openvlm/shell.json host/check.py host/chip.py host/describe.py host/memory.py
+host/memory_test.py host/picture.py host/prompt.py openvlm VERSION"
+found=$(cd "$folder" && find . -path ./packages -prune -o -type f -print | sed 's|^\./||' | sort)
+if [[ $found != "$(tr ' ' '\n' <<<"$wanted" | sort)" ]]; then
+  echo "error: the package does not hold exactly the files it should:" >&2
+  diff <(tr ' ' '\n' <<<"$wanted" | sort) <(echo "$found") >&2
+  exit 1
+fi
 du -sh "$folder"
