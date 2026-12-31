@@ -49,6 +49,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("package", type=Path)
     parser.add_argument("--copy", type=Path, default=Path("temp/report-test"))
+    parser.add_argument("--show", action="store_true", help="print every report.txt")
     arguments = parser.parse_args()
     copy = arguments.copy.resolve() / "openvlm"
     shutil.rmtree(copy.parent, ignore_errors=True)
@@ -72,7 +73,7 @@ def main() -> None:
         failed += not good
         print(f"{fault or 'no fault':9} {'right' if good else 'WRONG'}: " + "; ".join(f"{p} {v}" for p, v in found.items())
               + f"; exit {run.returncode}; {summary[-1]}", flush=True)
-        if not good:
+        if not good or arguments.show:
             print(report, run.stderr, sep="\n")
         for found_file in copy.glob("data/results/*/found-*.bin"):
             found_file.unlink()

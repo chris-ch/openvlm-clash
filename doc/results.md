@@ -58,6 +58,7 @@ A log of what we found, measured and decided. Newest entries go at the end of ea
 | 2026-12-31 | **The netlist after synthesis is simulated** (`make check-netlist`), with every mode of its cells compared with Xilinx's own models | Asked by the user: in openllm-clash, only this showed the fault of Vivado's wide products. See [the netlist of the released chip](#the-netlist-of-the-released-chip) |
 | 2026-12-31 | **The board is simulated with a memory that pauses at random,** with a choice of seed (`ARGS="--random --seed N"`) | Asked by the user: a real board's memory does that, and it had never been simulated with the whole chip. See [the board with a memory that pauses at random](#the-board-with-a-memory-that-pauses-at-random) |
 | 2026-12-31 | **The released package is checked as a tester would use it,** without a board and without changing the release | Asked by the user. It is complete and its commands are right, but its report cannot tell a failing encoder or language layer apart. See [the released package, as a tester gets it](#the-released-package-as-a-tester-gets-it) |
+| 2026-12-31 | **Package 0.1.1: a report that names what differs,** a check with language layers 0 to 3, and `config.json` in the package; the chip unchanged | Asked by the user, after the check of 0.1.0 above. The report's test found that 0.1.0 could not describe a picture on any board. See [a report that names what differs](#a-report-that-names-what-differs) |
 
 ## Choice of model
 
@@ -2332,6 +2333,58 @@ The release was not changed.
   after a freeze, the end of `report.txt` may not have reached the SD card.
 
 Nothing of this has run on a real board.
+
+## A report that names what differs
+
+2026-12-31, asked by the user after [the check of 0.1.0](#the-released-package-as-a-tester-gets-it). The chip is the same: no new
+bitstream, the same two chip files as in 0.1.0.
+
+**What changed in the package:**
+- **The check** is the case `language-memory-picture-4-264-1`: the encoder's first layer, then language layers 0 to 3 (three
+  linear-attention layers and one full-attention layer) on the 264 positions of scene 0, the 256 image vectors among them. It is
+  the case that gave the same results as Python's with a memory that pauses at random (seed 7, above).
+- **The street picture is compared with Python's** (`make board-expected`, new `--expected` of `python/describe.py`): its 256
+  image vectors after all 24 layers of the encoder, and its 58 words. Python took 303 s here (measured).
+  - Python's 58 words are those of the simulated board on 2026-12-25.
+  - Python's image vectors are byte for byte those of the case `encoder-picture` (1,024 patches, 24 layers), which the
+    simulated encoder gave bit for bit.
+  - The colours that `host/picture.py` makes from the JPEG are byte for byte those that went into Python's encoder.
+- **When the image vectors differ,** `check` and `describe` write Python's in their place and go on, so that the language layers and
+  the words are judged on their own.
+- **The summary:** each step writes its verdicts to `report-summary.txt`, and the report ends with memory, encoder, language
+  layers and words, each "same as Python's", "differs" or "not run". Only if all four are the same does it end with
+  "everything is the same as Python's"; otherwise "not everything is the same as Python's". If the memory test finds a fault,
+  nothing else runs; if the check stops with an error rather than a difference, the picture does not run.
+- **`sync` after each step,** and every line of the memory test is flushed, so that `report.txt` is on the card if the board freezes.
+- `check` and `describe` now give their one-line `error:` when the board is refused at the start, not a traceback.
+- **The package holds only named files:** `tools/package-board.sh` copies a list and checks at the end that the folder holds exactly
+  those (outside `packages/`). `make board-package` refuses changes to `host/`, `board/` or the guide that are not committed, and
+  `make board-download` refuses any.
+
+**A fault of 0.1.0, found by the test below:** `host/prompt.py` reads `data/qwen3.5-4b/config.json` (the number of the image word),
+which the package did not hold. **Every description on a real board would have stopped with "error: No such file or directory".**
+The memory test and the check did not need it. My mistake: the package was never run end to end, and the tests of `host/` read
+the file from the repository. `config.json` is now in the package (7 KB, unchanged, the Qwen licence).
+
+**The test without a board** (`make board-report-test`, new `host/tests/fake/`): the package's own `./openvlm report`, its software
+run with this computer's Python, and stand-ins for `sudo`, `xmutil` and the board. The stand-in answers through the same registers
+and memory as the chip, but it does not compute: it gives Python's results, or the same with one fault. It uses the chip that the
+stand-in `xmutil` last loaded, and for the street picture it compares the colours that the software writes with Python's.
+**Measured, 38 s for all five:**
+
+| Fault | memory | encoder | language layers | words | Last line, exit code |
+| --- | --- | --- | --- | --- | --- |
+| none | same as Python's | same as Python's | same as Python's | same as Python's | "everything is the same as Python's", 0 |
+| one wrong beat in the memory test | differs | not run | not run | not run | "not everything …", 1 |
+| one byte of image vector 7, in both runs of the encoder | same as Python's | differs | same as Python's | same as Python's | "not everything …", 1 |
+| one beat of the keys of the language layers | same as Python's | same as Python's | differs | same as Python's | "not everything …", 1 |
+| the eleventh word of the street picture | same as Python's | same as Python's | same as Python's | differs | "not everything …", 1 |
+
+The first run of the test also showed what happens on an error: the stand-in answered faster than the chip's clock allows, the
+memory test stopped with "the clock should run at 166.7 MHz", and the summary said "not run" for all four parts.
+
+**Not covered:** the chip itself (the stand-in only replays Python's results), the arm64 Python packages (this computer cannot run
+them), `/dev/mem` and `xmutil` themselves, and a real board.
 
 ## Which device could analyse any image?
 

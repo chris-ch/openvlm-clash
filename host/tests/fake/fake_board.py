@@ -15,6 +15,7 @@ Nothing of the chip itself is tested here: only the software and the report.
 """
 import mmap
 import os
+import time
 from pathlib import Path
 
 import numpy as np
@@ -74,6 +75,7 @@ class FakeBoard(chip.Board):
         total = 0
         if check and self.registers.get(r["window"]):  # the sum around the border, as the chip reads it
             total = int(np.frombuffer(self.read(first, count), "<u4").sum(dtype=np.uint64)) % 2**32
+        time.sleep((count + 100) / memory_test.CLOCK)  # the memory test measures the chip's clock by the processor's
         for name, value in dict(cycles=count + 100, delay=100, beats=count, wrong=int(check and self.fault == "memory"),
                                 sum=total).items():
             self.registers[r[name]] = value

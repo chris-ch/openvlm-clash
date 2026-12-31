@@ -17,11 +17,14 @@ board-download` makes that package.
 make bitstream             # the chip for the board, about 2 h 30 min (needs Vivado)
 make bitstream-memory-test # the memory test for the board (needs Vivado)
 make board-memory          # the memory image of the model, 2.5 GB (needs the GPU)
-make board-check           # the small case on the simulated board, about 7 minutes: it has to say "the same as Python's"
+make chip35-language-memory ARGS="--scene 0 --picture --layers 4 --positions 264 --encoder-layers 1"  # the check's case (GPU)
+make board-check           # that case on the simulated board, about 50 minutes with ARGS=--random: "the same as Python's"
+make board-expected        # Python's image vectors and words for the street picture, which the report compares (GPU)
 make hardware-netlist-simulator  # the chip as Vivado synthesised it, in Verilator, about 20 minutes (needs Vivado)
 make netlist-case          # a small case through both stages (needs the GPU)
 make check-netlist         # that case on the synthesised chip, about 5 hours: it has to say "the same as Python's"
-make board-package         # collects everything in temp/kr260/openvlm (3.4 GB)
+make board-package         # collects everything in temp/kr260/openvlm (3.7 GB)
+make board-report-test     # ./openvlm report of that folder without a board, with stand-ins, correct and with four faults
 ```
 
 `make board-package` turns both bitstreams into the files Linux loads, and writes the overlay that sets the chip's clock (166.665
@@ -69,11 +72,11 @@ little, and `./openvlm setup` stops if it finds it.
 | Command | What it does | What to expect |
 | --- | --- | --- |
 | `./openvlm memory-test` | Fills both windows of the chip's memory and reads them back, checks that the chip and the software find the beats around the border in the same place, and measures the speed | "0 wrong beats; the border agrees"; the speed of long reads and of short bursts. It overwrites the model in memory: the next description loads it again |
-| `./openvlm check` | The small case of `make board-check` through the real chip, compared with Python bit for bit | "memory and words are the same as Python's"; about 0.7 s of chip time |
+| `./openvlm check` | The case of `make board-check` through the real chip: the encoder's first layer, then language layers 0 to 3 on 264 positions, compared with Python bit for bit | "memory and words are the same as Python's"; about 2.6 s of chip time (estimate) |
 | `./openvlm describe data/images/street-1.jpg` | The street picture to its description | The same 58 words as on the simulated board; about 38.5 s of chip time, more if the memory is slower than simulated |
 | `./openvlm describe PICTURE --json` | Any JPEG; one line of JSON with the description and the chip's time | |
 | `./openvlm describe PICTURE --question "..."` | Another question about the picture | |
-| `./openvlm report` | The memory test, the check and the street picture, with the board's details, into `report.txt` | Send `report.txt` back: it has no name, address or serial number |
+| `./openvlm report` | The memory test, the check and the street picture compared with Python's image vectors and words, with the board's details, into `report.txt`; `sync` after each part | A summary at the end: memory, encoder, language layers and words, each "same as Python's", "differs" or "not run". Send `report.txt` back: it has no name, address or serial number |
 
 The first description loads the 2.5 GB model from the SD card, which takes a while (perhaps a minute; not measured). The model then
 stays in the chip's memory until the board is switched off: the next descriptions see that it is there and skip the loading.

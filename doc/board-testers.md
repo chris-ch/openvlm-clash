@@ -27,7 +27,7 @@ board it may work, or fail. Both help: even the memory test alone is worth sendi
 
 ## Steps
 
-Download all the files of the newest [release](https://github.com/chris-ch/openvlm-clash/releases): the parts of the package
+Download all the files of the [release](https://github.com/chris-ch/openvlm-clash/releases/tag/v0.1.1): the parts of the package
 and its `.sha256` file. Copy them to the board, then on the board:
 
 ```shell

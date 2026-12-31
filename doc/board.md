@@ -120,6 +120,10 @@ Registers, where the chip has the same one at the same address with the same bit
 - `make board-check ARGS="--random --seed N"`: the whole design with a memory that pauses and answers late at random, on the case
   of `make check-netlist` with four seeds and on a longer one through both stages (264 positions): the same as Python's, only
   the cycles differ. See [results](results.md#the-board-with-a-memory-that-pauses-at-random).
+- `make board-report-test`: `./openvlm report` of the package without a board, with stand-ins for `sudo`, `xmutil` and the board
+  that answer with Python's results, once correct and once each with a wrong memory beat, image vector, language layer and word:
+  its summary names the part that differs, and only that one. The chip itself is not in this test. See
+  [results](results.md#a-report-that-names-what-differs).
 - Not checked yet: anything on a real board.
 
 ## Built

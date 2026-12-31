@@ -63,7 +63,7 @@ put() { ln "$1" "$2" 2>/dev/null || cp "$1" "$2"; }
 cp host/{check,chip,describe,memory,memory_test,picture,prompt}.py "$folder/host/"
 cp board/openvlm board/setup.sh "$folder/board/"
 mv "$folder/board/openvlm" "$folder/openvlm"
-cp data/qwen3.5-4b/{tokenizer.json,chat_template.jinja,LICENSE} "$folder/data/qwen3.5-4b/"
+cp data/qwen3.5-4b/{config.json,tokenizer.json,chat_template.jinja,LICENSE} "$folder/data/qwen3.5-4b/"  # what host/prompt.py reads
 cp data/images/street-1.jpg "$folder/data/images/"
 grep '"street-1"' images/scenes.jsonl >"$folder/data/images/list.jsonl"  # its source, author and licence
 cp data/board/layout.txt "$folder/data/board/"
@@ -84,7 +84,7 @@ uv pip install --quiet --no-deps --only-binary :all: --python-platform aarch64-m
 # Nothing else: the files of the package, outside packages/, and those that package-download.sh adds.
 wanted="board/setup.sh data/board/layout.txt data/board/model.bin data/expected/street-1/colours.bin
 data/expected/street-1/vectors.bin data/expected/street-1/words.txt data/images/list.jsonl data/images/street-1.jpg
-data/qwen3.5-4b/chat_template.jinja data/qwen3.5-4b/LICENSE data/qwen3.5-4b/tokenizer.json data/results/CASE
+data/qwen3.5-4b/chat_template.jinja data/qwen3.5-4b/config.json data/qwen3.5-4b/LICENSE data/qwen3.5-4b/tokenizer.json data/results/CASE
 data/results/$case/after.bin data/results/$case/before.bin data/results/$case/best.txt data/results/$case/layout.txt
 data/results/$case/passes.txt data/results/$case/vectors.bin firmware/openvlm-memory-test/openvlm-memory-test.bit.bin
 firmware/openvlm-memory-test/openvlm-memory-test.dtbo firmware/openvlm-memory-test/shell.json firmware/openvlm/openvlm.bit.bin

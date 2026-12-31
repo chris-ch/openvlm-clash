@@ -29,7 +29,7 @@ loaded.
 > [openllm-clash](https://github.com/chris-ch/openllm-clash), whose first blocks this chip started from, runs on a real KR260.
 >
 > **Do you have a KR260?** Please try it: see the [tester's guide](doc/board-testers.md) and the
-> [ready-made package](https://github.com/chris-ch/openvlm-clash/releases). Even the memory test alone helps.
+> [ready-made package](https://github.com/chris-ch/openvlm-clash/releases/tag/v0.1.1). Even the memory test alone helps.
 
 ## What it is for
 
@@ -126,13 +126,16 @@ make describe IMAGE=~/photo.jpg  # your own picture, in the chip's integers (QUE
 make board-memory              # the board's memory before the first picture (2.5 GB)
 
 make hardware-board-simulator  # the whole board in Verilator
-make board-check               # one case through the simulated board, compared with Python (about 7 minutes)
+make chip35-language-memory ARGS="--scene 0 --picture --layers 4 --positions 264 --encoder-layers 1"
+make board-check               # that case through the simulated board, compared with Python (about 30 minutes, estimate)
 make memory-test               # the memory test on the simulated board
 make bitstream                 # the chip for the KR260, about 2 h 30 min
 make hardware-netlist-simulator netlist-case
 make check-netlist             # that chip as Vivado synthesised it, against Python (about 5 hours)
 make bitstream-memory-test     # the memory test for the KR260
+make board-expected            # Python's results for the street picture, for the board's report
 make board-package             # everything the board needs, then: make board-copy BOARD=ubuntu@<address>
+make board-report-test         # its ./openvlm report without a board, correct and with four faults
 make board-download            # the same as a download for testers
 ```
 
